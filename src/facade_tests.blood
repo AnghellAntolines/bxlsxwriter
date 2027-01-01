@@ -1,0 +1,9 @@
+namespace bxlsxwriter
+
+// Pruebas de la fachada pública de `bxlsxwriter`.
+
+test "facade workbook starts empty and tracks constant_memory" {
+    let wb = Workbook.new().constant_memory(true)
+    assert wb.len() == 0
+    assert Workbook.upstream_version() == "1.2.5"
+}

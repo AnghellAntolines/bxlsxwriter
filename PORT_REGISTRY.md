@@ -1,0 +1,100 @@
+# Registro de Portado (`libxlsxwriter` v1.2.5 → `bxlsxwriter`)
+
+Este documento es el registro oficial 1:1 del portado de `upstream/libxlsxwriter` (`v1.2.5`, 26 archivos C / 34,552 líneas + cabeceras) a Blood puro (`bxlsxwriter`).
+
+> Estrategia de ejecución en lotes cortos para IAs pequeñas (esfuerzo medio): consulta [PLAN_MIGRACION.md](PLAN_MIGRACION.md).
+
+## Leyenda de estado
+
+- `[ ] Pendiente` — aún no portado.
+- `[~] En progreso` — implementación parcial o en pruebas.
+- `[x] Portado` — lógica completa, `blood check && blood lint && blood test` en verde.
+- `[★] Optimizado` — portado + validado en `bench/run_compare.py` superando a C.
+
+---
+
+## Resumen por fases
+
+| Fase | Objetivo | Módulos | Estado |
+|---|---|---|---|
+| **Fase 0** | Estructura, `upstream`, medidores (`bench/`), fachada mínima y smoke tests | `package.blood`, `lib.blood`, `bench/*`, `facade.blood` | `[x] Completada` |
+| **Fase 1** | Base OOXML: tipos, utilidades, hash, XML writer, ZIP/Deflate packager, shared strings | `common`, `utility`, `hash_table`, `xmlwriter`, `packager`, `shared_strings` | `[ ] Pendiente` |
+| **Fase 2** | Núcleo de libro y hojas: formatos, estilos, tema, relaciones, content types, core/app/custom, workbook, worksheet | `format`, `styles`, `theme`, `relationships`, `content_types`, `core`, `app`, `custom`, `workbook`, `worksheet` | `[ ] Pendiente` |
+| **Fase 3** | Elementos enriquecidos: tablas, dibujos, comentarios, VML, gráficos y hojas de gráfico, metadata, rich values | `table`, `drawing`, `comment`, `vml`, `chart`, `chartsheet`, `metadata`, `rich_value*` | `[ ] Pendiente` |
+| **Fase 4** | Fachada amigable completa (`src/facade*.blood`), ejemplos y benchmarks superando a C | `facade*.blood`, `examples/*`, `bench/*` | `[ ] Pendiente` |
+
+---
+
+## Inventario completo de módulos (`upstream/libxlsxwriter/src/`)
+
+Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** en **26 archivos `.c`** (+ `include/xlsxwriter/common.h` y utilidades de terceros).
+
+### Fase 1 — Infraestructura, XML y empaquetado ZIP
+
+| Archivo C (`upstream`) | Líneas C | Módulo destino (`src/`) | Responsabilidad principal | Estado | Notas de rendimiento en Blood |
+|---|---:|---|---|---|---|
+| `include/xlsxwriter/common.h` | — | `src/types.blood`, `src/error.blood`, `src/consts.blood` | Enums, códigos de error `lxw_error`, constantes OOXML | `[ ] Pendiente` | Enums nativos sin macros C |
+| `src/utility.c` | 814 | `src/utility.blood` | Coordenadas A1 (`lxw_rowcol_to_cell`), fechas Excel, rutas, helpers UTF-8 | `[ ] Pendiente` | Conversión A1 directa en buffer sin `malloc` por celda |
+| `src/hash_table.c` | 224 | `src/hash_table.blood` | Tabla hash interna (o reemplazo directo con `Map<K, V>`) | `[ ] Pendiente` | Evaluar `std.Map` vs tabla abierta según `bench` |
+| `src/xmlwriter.c` | 449 | `src/xmlwriter.blood` | Escritor XML en streaming, escape de atributos y texto | `[ ] Pendiente` | Escribir directo a `std.bytes.Bytes` con fast-path ASCII |
+| `src/packager.c` | 2,271 | `src/packager.blood` | Generación de archivo `.xlsx` (ZIP32/ZIP64, CRC32, Deflate) | `[ ] Pendiente` | Usar `std.compress.deflate` + escritura directa en memoria sin archivos temporales |
+| `src/shared_strings.c` | 279 | `src/shared_strings.blood` | Tabla de cadenas compartidas (`sst`) y deduplicación | `[ ] Pendiente` | Deduplicación O(1) con `Map<str, u32>` y `Bytes` plano |
+
+### Fase 2 — Libro, hojas, estilos y metadatos base
+
+| Archivo C (`upstream`) | Líneas C | Módulo destino (`src/`) | Responsabilidad principal | Estado | Notas de rendimiento en Blood |
+|---|---:|---|---|---|---|
+| `src/format.c` | 832 | `src/format.blood` | Propiedades de formato de celda (fuente, borde, relleno, alineación, número) | `[ ] Pendiente` | Structs compactos `Copy`/valor con hash rápido |
+| `src/styles.c` | 1,454 | `src/styles.blood` | Generación de `xl/styles.xml` (`fonts`, `fills`, `borders`, `cellXfs`, `dxfs`) | `[ ] Pendiente` | Deduplicación de formatos sin listas enlazadas |
+| `src/theme.c` | 349 | `src/theme.blood` | Generación de `xl/theme/theme1.xml` | `[ ] Pendiente` | Bloque estático/slice prearmado |
+| `src/relationships.c` | 269 | `src/relationships.blood` | Archivos `.rels` de paquete, workbook y hojas | `[ ] Pendiente` | `Vec` plano de relaciones |
+| `src/content_types.c` | 413 | `src/content_types.blood` | `[Content_Types].xml` | `[ ] Pendiente` | `Vec` plano de overrides/defaults |
+| `src/core.c` | 294 | `src/core.blood` | `docProps/core.xml` (título, autor, fechas) | `[ ] Pendiente` | Buffer XML directo |
+| `src/app.c` | 447 | `src/app.blood` | `docProps/app.xml` (propiedades de aplicación y hojas) | `[ ] Pendiente` | Buffer XML directo |
+| `src/custom.c` | 225 | `src/custom.blood` | `docProps/custom.xml` (propiedades personalizadas) | `[ ] Pendiente` | `Vec` de propiedades |
+| `src/workbook.c` | 2,913 | `src/workbook.blood` | Gestión de libro, hojas, nombres definidos, caché de formatos | `[ ] Pendiente` | Índices `u64` en lugar de punteros/listas C |
+| `src/worksheet.c` | 11,837 | `src/worksheet.blood` | Celdas, filas, columnas, rangos combinados, validación, autofiltro, formato condicional, imágenes, impresión | `[ ] Pendiente` | Estructura de filas/celdas contigua; modo streaming (`constant_memory`) sin allocations por celda |
+
+### Fase 3 — Tablas, dibujos, comentarios, VML, gráficos y rich values
+
+| Archivo C (`upstream`) | Líneas C | Módulo destino (`src/`) | Responsabilidad principal | Estado | Notas de rendimiento en Blood |
+|---|---:|---|---|---|---|
+| `src/table.c` | 305 | `src/table.blood` | Tablas de Excel (`xl/tables/table*.xml`) | `[ ] Pendiente` | `Vec` de columnas y totales |
+| `src/drawing.c` | 967 | `src/drawing.blood` | Dibujos e imágenes (`xl/drawings/drawing*.xml`) | `[ ] Pendiente` | Cero copias en buffers de imagen |
+| `src/comment.c` | 444 | `src/comment.blood` | Comentarios de celda (`xl/comments*.xml`) | `[ ] Pendiente` | `Vec` de comentarios |
+| `src/vml.c` | 1,063 | `src/vml.blood` | VML heredado para comentarios y botones (`xl/drawings/vmlDrawing*.vml`) | `[ ] Pendiente` | Escritura directa a `Bytes` |
+| `src/chart.c` | 7,051 | `src/chart.blood` | Gráficos (barras, líneas, área, pastel, dispersión, radar, ejes, series, leyendas) | `[ ] Pendiente` | Estructuras planas sin árbol dinámico de punteros |
+| `src/chartsheet.c` | 519 | `src/chartsheet.blood` | Hojas dedicadas de gráfico (`xl/chartsheets/sheet*.xml`) | `[ ] Pendiente` | Reutiliza configuración de página de `worksheet` |
+| `src/metadata.c` | 439 | `src/metadata.blood` | `xl/metadata.xml` (arreglos dinámicos y rich values) | `[ ] Pendiente` | Buffer XML directo |
+| `src/rich_value.c` | 191 | `src/rich_value.blood` | `xl/richData/rdrichvalue.xml` | `[ ] Pendiente` | — |
+| `src/rich_value_rel.c` | 142 | `src/rich_value_rel.blood` | `xl/richData/richValueRel.xml` | `[ ] Pendiente` | — |
+| `src/rich_value_structure.c` | 162 | `src/rich_value_structure.blood` | `xl/richData/rdrichvaluestructure.xml` | `[ ] Pendiente` | — |
+| `src/rich_value_types.c` | 199 | `src/rich_value_types.blood` | `xl/richData/rdpropertybag*.xml` | `[ ] Pendiente` | — |
+
+### Terceros en `upstream/libxlsxwriter/third_party/` (reemplazados por `std`)
+
+| Componente C (`upstream`) | Reemplazo en `bxlsxwriter` | Estado | Notas |
+|---|---|---|---|
+| `minizip/` (`zip.c`, `ioapi.c`) | Implementación ZIP pura sobre `std.compress.deflate` + `std.bytes.Bytes` | `[ ] Pendiente` | Sin archivos temporales ni FFI zlib |
+| `md5/` (`md5.c`) | Hash MD5 puro en `src/utility.blood` (para hashes de protección/hoja) | `[ ] Pendiente` | Puro Blood |
+| `tmpfileplus/` | Buffers en memoria `std.bytes.Bytes` (o streaming directo a `std.sys.Fs`) | `[ ] Pendiente` | Evita I/O temporal en disco |
+| `queue.h` / `tree.h` | `Vec<T>`, `Map<K, V>`, índices `u64` | `[ ] Pendiente` | Mayor localidad de caché que punteros C |
+
+---
+
+## Fase 4 — Fachada pública amigable (`src/facade*.blood`)
+
+| Módulo (`src/`) | Superficie pública prevista | Estado |
+|---|---|---|
+| `src/facade.blood` | `Workbook`, `Worksheet`, `XlsxError`, `SheetId`, `FormatId`, `save_to_file`, `to_bytes` | `[~] Esqueleto` |
+| `src/facade_format.blood` | `FormatSpec`, `Color`, `Align`, `Border`, `NumFormat` | `[ ] Pendiente` |
+| `src/facade_chart.blood` | `ChartSpec`, `ChartSeries`, `ChartAxis`, `ChartId` | `[ ] Pendiente` |
+| `src/facade_table.blood` | `TableSpec`, `TableColumn`, `ValidationSpec`, `CondFormatSpec` | `[ ] Pendiente` |
+| `src/facade_tests.blood` | Suite de pruebas públicas y verificación de encapsulación (`priv` del núcleo) | `[~] Esqueleto` |
+
+---
+
+## Registro de cambios del portado
+
+- **2027-01-01**: Creación inicial de `bxlsxwriter`, clonado de `upstream/libxlsxwriter` `v1.2.5` (34,552 líneas C), estructura de carpetas, documentación (`AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `PORT_REGISTRY.md`) y medidores comparativos (`bench/`).
+- **2027-01-01**: Se añade `PLAN_MIGRACION.md` con la cola de lotes cortos (F0–F5), reglas de tamaño para IAs pequeñas, contratos congelados, arquitectura destino de archivos y diseño de la fachada amigable. Sin cambios de código todavía.

@@ -1,0 +1,7 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas del núcleo (`priv`).
+
+test "core upstream version is 1.2.5" {
+    assert core_upstream_version() == "1.2.5"
+}

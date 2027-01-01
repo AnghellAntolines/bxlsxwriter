@@ -1,0 +1,9 @@
+namespace bxlsxwriter
+
+// Núcleo interno privado de `bxlsxwriter` (portado 1:1 desde `upstream/libxlsxwriter`).
+// Toda la API pública para consumidores reside en `src/facade*.blood`.
+
+/// Versión del portado de referencia (`libxlsxwriter`).
+priv fn core_upstream_version() -> str {
+    "1.2.5"
+}

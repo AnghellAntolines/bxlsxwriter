@@ -1,0 +1,9 @@
+namespace bxlsxwriter
+
+// Ejemplo mínimo de la fachada pública de `bxlsxwriter`.
+
+/// Crea un libro inicial usando la fachada de `bxlsxwriter`.
+pub fn example_hola_mundo() -> u64 {
+    let wb = Workbook.new()
+    wb.len()
+}

@@ -1,0 +1,44 @@
+namespace bxlsxwriter
+
+// Fachada pública amigable de `bxlsxwriter`.
+// Es la única superficie `pub` del paquete; delega en el núcleo privado (`priv`).
+
+/// Errores producidos por la fachada de `bxlsxwriter`.
+pub enum XlsxError {
+    NotImplemented { feature: str },
+    InvalidArgument { detail: str },
+    Io { detail: str },
+}
+
+/// Libro de cálculo XLSX (fachada pública).
+@derive(Copy)
+pub struct Workbook {
+    priv sheet_count: u64,
+    priv constant_memory: bool,
+}
+
+/// Crea un nuevo libro de cálculo vacío.
+pub fn Workbook.new() -> Workbook {
+    Workbook {
+        sheet_count: 0,
+        constant_memory: false,
+    }
+}
+
+/// Activa o desactiva el modo de memoria constante (streaming por filas).
+pub fn Workbook.constant_memory(move wb: Workbook, enabled: bool) -> Workbook {
+    Workbook {
+        sheet_count: wb.sheet_count,
+        constant_memory: enabled,
+    }
+}
+
+/// Devuelve la cantidad de hojas registradas en el libro.
+pub fn Workbook.len(wb: Workbook) -> u64 {
+    wb.sheet_count
+}
+
+/// Devuelve la versión de `libxlsxwriter` tomada como base para el portado.
+pub fn Workbook.upstream_version() -> str {
+    core_upstream_version()
+}
