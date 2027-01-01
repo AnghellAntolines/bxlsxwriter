@@ -496,33 +496,69 @@ priv fn write_table_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCo
     }
 }
 
-/// Genera y agrega los archivos `xl/drawings/vmlDrawingN.vml` al paquete ZIP (`packager.c: _write_vml_files`).
+/// Genera y agrega los archivos `xl/drawings/vmlDrawingN.vml` y los `.rels` de cabecera/pie
+/// (`packager.c: _write_vml_files` y `_write_vml_drawing_rels_file`).
 priv fn write_vml_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
     let vml_index: u32 = 1
 
     for i in 0..wb.sheets.len() {
         if wb.sheets.get_view(i) is .Some(sheet_ref) {
             if sheet_ref is SheetRef.Worksheet(ws) {
-                if !ws.has_vml {
-                    continue
-                }
-                let vml = vml_new()
-                for j in 0..ws.vml_comment_objs.len() {
-                    if ws.vml_comment_objs.get_cloned(j) is .Some(obj) {
-                        vml.comment_objs.push(move obj)
+                if ws.has_vml {
+                    let vml = vml_new()
+                    for j in 0..ws.vml_comment_objs.len() {
+                        if ws.vml_comment_objs.get_cloned(j) is .Some(obj) {
+                            vml.comment_objs.push(move obj)
+                        }
                     }
-                }
-                vml.vml_shape_id = ws.vml_shape_id
-                vml.comment_display_default = ws.comment_display_default
-                vml.vml_data_id_str = ws.vml_data_id_str.clone()
+                    vml.vml_shape_id = ws.vml_shape_id
+                    vml.comment_display_default = ws.comment_display_default
+                    vml.vml_data_id_str = ws.vml_data_id_str.clone()
 
-                let bytes = vml_assemble_xml_file(vml)
-                zip_add_or_fail(
-                    mut z,
-                    "xl/drawings/vmlDrawing${vml_index}.vml",
-                    bytes.view_of(),
-                )?
-                vml_index += 1
+                    let bytes = vml_assemble_xml_file(vml)
+                    zip_add_or_fail(
+                        mut z,
+                        "xl/drawings/vmlDrawing${vml_index}.vml",
+                        bytes.view_of(),
+                    )?
+                    vml_index += 1
+                }
+
+                if ws.has_header_vml {
+                    let rels = relationships_new()
+                    for j in 0..ws.vml_drawing_links.len() {
+                        let rel = ws.vml_drawing_links[j]
+                        relationships_add_worksheet(
+                            mut rels,
+                            rel.rel_type,
+                            rel.target,
+                            rel.target_mode,
+                        )
+                    }
+                    let rels_bytes = relationships_assemble_xml_file(rels)
+                    zip_add_or_fail(
+                        mut z,
+                        "xl/drawings/_rels/vmlDrawing${vml_index}.vml.rels",
+                        rels_bytes.view_of(),
+                    )?
+
+                    let vml = vml_new()
+                    for j in 0..ws.header_image_objs.len() {
+                        if ws.header_image_objs.get_cloned(j) is .Some(obj) {
+                            vml.image_objs.push(move obj)
+                        }
+                    }
+                    vml.vml_shape_id = ws.vml_header_id * 1024
+                    vml.vml_data_id_str = ws.vml_header_id_str.clone()
+
+                    let bytes = vml_assemble_xml_file(vml)
+                    zip_add_or_fail(
+                        mut z,
+                        "xl/drawings/vmlDrawing${vml_index}.vml",
+                        bytes.view_of(),
+                    )?
+                    vml_index += 1
+                }
             }
         }
     }
@@ -571,6 +607,8 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
                         || !ws.external_drawing_links.is_empty()
                         || !ws.external_table_links.is_empty()
                         || ws.external_vml_comment_link.is_some()
+                        || ws.external_vml_header_link.is_some()
+                        || ws.external_background_link.is_some()
                         || ws.external_comment_link.is_some()
                     if has_rels {
                         let rels = relationships_new()
@@ -598,6 +636,22 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
                                 vml_rel.rel_type,
                                 vml_rel.target,
                                 vml_rel.target_mode,
+                            )
+                        }
+                        if ws.external_vml_header_link is .Some(vml_rel) {
+                            relationships_add_worksheet(
+                                mut rels,
+                                vml_rel.rel_type,
+                                vml_rel.target,
+                                vml_rel.target_mode,
+                            )
+                        }
+                        if ws.external_background_link is .Some(bg_rel) {
+                            relationships_add_worksheet(
+                                mut rels,
+                                bg_rel.rel_type,
+                                bg_rel.target,
+                                bg_rel.target_mode,
                             )
                         }
                         for j in 0..ws.external_table_links.len() {

@@ -271,47 +271,14 @@ priv fn worksheet_set_margins(mut ws: WorksheetData, left: f64, right: f64, top:
     }
 }
 
-/// Valida y normaliza una cadena simple de encabezado o pie sin imágenes (`worksheet.c: worksheet_set_header_opt/footer_opt`).
-priv fn prepare_simple_header_footer(text: str) -> Result<str, LxwErrorCode> {
-    if utf16_strlen(text) > LXW_HEADER_FOOTER_MAX {
-        return .Err(LxwErrorCode.String255LengthExceeded)
-    }
-
-    let normalized = text.replace("&[Picture]", "&G")
-    let len = normalized.len()
-    let i: u64 = 0
-    while i + 1 < len {
-        if normalized.byte(i) == 38 && normalized.byte(i + 1) == 71 {
-            return .Err(LxwErrorCode.ParameterValidation)
-        }
-        i += 1
-    }
-
-    .Ok(normalized)
-}
-
-/// Establece el texto simple del encabezado de página sin imágenes (`worksheet.c: worksheet_set_header`).
+/// Establece el encabezado de página sin imágenes (`worksheet.c: worksheet_set_header`).
 priv fn worksheet_set_header(mut ws: WorksheetData, text: str) -> LxwErrorCode {
-    match prepare_simple_header_footer(text) {
-        .Err(err) => err,
-        .Ok(normalized) => {
-            ws.header = .Some(normalized)
-            ws.header_footer_changed = true
-            LxwErrorCode.NoError
-        },
-    }
+    worksheet_set_header_opt(mut ws, text, .None)
 }
 
-/// Establece el texto simple del pie de página sin imágenes (`worksheet.c: worksheet_set_footer`).
+/// Establece el pie de página sin imágenes (`worksheet.c: worksheet_set_footer`).
 priv fn worksheet_set_footer(mut ws: WorksheetData, text: str) -> LxwErrorCode {
-    match prepare_simple_header_footer(text) {
-        .Err(err) => err,
-        .Ok(normalized) => {
-            ws.footer = .Some(normalized)
-            ws.header_footer_changed = true
-            LxwErrorCode.NoError
-        },
-    }
+    worksheet_set_footer_opt(mut ws, text, .None)
 }
 
 /// Configura la visibilidad de las líneas de cuadrícula en pantalla e impresión (`worksheet.c: worksheet_gridlines`).

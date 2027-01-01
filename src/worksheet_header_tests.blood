@@ -1,0 +1,149 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias para imágenes de fondo, cabecera y pie de página.
+
+/// Crea un origen de imagen en memoria para pruebas de cabecera/pie.
+priv fn header_test_source(name: str, data: std.bytes.Bytes) -> HeaderFooterImageSource {
+    let copy = std.bytes.Bytes.with_capacity(data.len())
+    copy.push_bytes(data.view_of())
+    HeaderFooterImageSource { filename: name.clone(), data: copy }
+}
+
+test "header_footer_basename extrae nombres con / y \\" {
+    assert header_footer_basename("images/red.jpg") == "red.jpg"
+    assert header_footer_basename("a\\b\\blue.png") == "blue.png"
+    assert header_footer_basename("logo.png") == "logo.png"
+    assert header_footer_basename("dir/") == ""
+}
+
+test "worksheet_set_header_opt valida placeholders y registra imagenes en slots" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let png = test_make_png(32, 32, 0, 0, false)
+
+    // Sin opciones, un &G es inválido.
+    assert worksheet_set_header(mut ws, "&L&G") == LxwErrorCode.ParameterValidation
+    assert worksheet_set_footer(mut ws, "&L&[Picture]") == LxwErrorCode.ParameterValidation
+
+    // Normales sin imágenes.
+    assert worksheet_set_header(mut ws, "&CInforme") == LxwErrorCode.NoError
+    assert ws.header is .Some(h) && h == "&CInforme"
+
+    // Número de placeholders distinto al de imágenes.
+    let opts_bad = HeaderFooterOptions {
+        margin: 0.0,
+        image_left: .Some(header_test_source("red.png", png)),
+        image_center: .None,
+        image_right: .Some(header_test_source("red.png", png)),
+    }
+    assert worksheet_set_header_opt(mut ws, "&L&G", .Some(opts_bad)) == LxwErrorCode.ParameterValidation
+
+    let opts = HeaderFooterOptions {
+        margin: 0.4,
+        image_left: .Some(header_test_source("images/red.png", png)),
+        image_center: .None,
+        image_right: .None,
+    }
+    assert worksheet_set_header_opt(mut ws, "&L&G", .Some(opts)) == LxwErrorCode.NoError
+    assert ws.header_footer_changed
+    assert ws.has_header_vml
+    assert ws.margin_header == 0.4
+    assert ws.header is .Some(h2) && h2 == "&L&G"
+    assert ws.header_footer_objs[0] is .Some(img) && img.description == "red.png"
+    assert ws.header_footer_objs[0] is .Some(img2) && img2.image_position == .Some("LH")
+
+    // Sustituir solo el pie no debe borrar las imágenes de cabecera.
+    let fopts = HeaderFooterOptions {
+        margin: 0.0,
+        image_left: .Some(header_test_source("blue.png", png)),
+        image_center: .None,
+        image_right: .None,
+    }
+    assert worksheet_set_footer_opt(mut ws, "&L&[Picture]", .Some(fopts)) == LxwErrorCode.NoError
+    assert ws.footer is .Some(f) && f == "&L&G"
+    assert ws.has_header_vml
+    assert ws.header_footer_objs[0] is .Some(_)
+    assert ws.header_footer_objs[3] is .Some(img3) && img3.image_position == .Some("LF")
+
+    // Reemplazar cabecera sin imágenes libera los slots de cabecera pero conserva el pie.
+    assert worksheet_set_header(mut ws, "&LSimple") == LxwErrorCode.NoError
+    assert ws.has_header_vml
+    assert ws.header_footer_objs[0] is .None
+    assert ws.header_footer_objs[3] is .Some(_)
+}
+
+test "worksheet_set_header_opt rechaza imagenes corruptas" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let garbage = std.bytes.Bytes.with_capacity(4)
+    garbage.push_bytes([1, 2, 3, 4])
+    let opts = HeaderFooterOptions {
+        margin: 0.0,
+        image_left: .Some(header_test_source("bad.png", garbage)),
+        image_center: .None,
+        image_right: .None,
+    }
+    assert worksheet_set_header_opt(mut ws, "&L&G", .Some(opts)) == LxwErrorCode.ImageDimensions
+    assert ws.header.is_none()
+}
+
+test "worksheet_set_background y _buffer validan y actualizan el modelo" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let png = test_make_png(64, 20, 0, 0, false)
+
+    let empty: [u8] = []
+    assert worksheet_set_background_buffer(mut ws, empty) == LxwErrorCode.NullParameterIgnored
+    assert worksheet_set_background(mut ws, "", png.view_of()) == LxwErrorCode.NullParameterIgnored
+
+    let garbage: [u8] = [9, 9, 9, 9]
+    assert worksheet_set_background_buffer(mut ws, garbage) == LxwErrorCode.ImageDimensions
+    assert !ws.has_background_image
+
+    assert worksheet_set_background_buffer(mut ws, png.view_of()) == LxwErrorCode.NoError
+    assert ws.has_background_image
+    assert ws.background_image is .Some(img)
+        && img.image_type == ImageType.Png
+        && img.is_background
+        && img.extension == "png"
+}
+
+test "workbook_prepare_vml y drawings preparan cabecera, fondo y relaciones VML" {
+    let wb = workbook_new("")
+    let sheet = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    let png = test_make_png(32, 32,0, 0, false)
+    let _ = workbook_with_worksheet_mut(mut wb, sheet, { ws =>
+        let opts = HeaderFooterOptions {
+            margin: 0.0,
+            image_left: .Some(header_test_source("red.png", png.clone())),
+            image_center: .None,
+            image_right: .None,
+        }
+        let _ = worksheet_set_header_opt(mut ws, "&L&G", .Some(opts))
+        let _ = worksheet_set_background_buffer(mut ws, png.view_of())
+    })
+
+    workbook_prepare_drawings(mut wb)
+    workbook_prepare_vml(mut wb)
+
+    let .Some(ws) = workbook_worksheet(wb, sheet) else { assert false; return }
+    assert ws.has_header_vml
+    assert ws.has_background_image
+    assert ws.header_image_objs.len() == 1
+    assert ws.header_image_objs[0].image_position is .Some("LH")
+    assert ws.vml_drawing_links.len() == 1
+    assert ws.external_vml_header_link is .Some(l)
+        && l.target == "../drawings/vmlDrawing1.vml"
+    assert ws.external_background_link is .Some(bg)
+        && bg.rel_type == "/image"
+    assert ws.vml_header_id == 1
+    assert ws.vml_header_id_str is .Some(s) && s == "1"
+}
+
+test "fachada set_header_opt, set_footer_opt y set_background_buffer" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    let png = test_make_png(32, 32, 0, 0, false)
+    wb.set_background_buffer(ws, png.view_of())?
+    wb.set_header(ws, "&CInforme")?
+    wb.set_footer(ws, "&RPágina &P")?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 1000
+}

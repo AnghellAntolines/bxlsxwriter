@@ -1,0 +1,385 @@
+namespace bxlsxwriter
+
+// Imágenes de fondo y de cabecera/pie de página, con objetos VML asociados.
+// Portado directo desde `upstream/libxlsxwriter/src/worksheet.c`
+// (líneas 3554-3650, 3874-3919, 4857-4940, 9880-10160, 10986-11140).
+
+/// Imagen cargada en memoria para una posición de cabecera o pie.
+priv struct HeaderFooterImageSource {
+    priv filename: str,
+    priv data: std.bytes.Bytes,
+}
+
+/// Opciones internas de cabecera/pie con margen e imágenes (`worksheet.h: lxw_header_footer_options`).
+priv struct HeaderFooterOptions {
+    priv margin: f64,
+    priv image_left: Option<HeaderFooterImageSource>,
+    priv image_center: Option<HeaderFooterImageSource>,
+    priv image_right: Option<HeaderFooterImageSource>,
+}
+
+/// Extrae el nombre base de una ruta con separadores `/` o `\` (`worksheet.c: lxw_basename`).
+priv fn header_footer_basename(path: str) -> str {
+    let len = path.len()
+    let i = len
+    while i > 0 {
+        i -= 1
+        let b = path.byte(i)
+        if b == 0x2F || b == 0x5C {
+            if i + 1 < len {
+                return path[i + 1..len].clone()
+            }
+            return ""
+        }
+    }
+    path.clone()
+}
+
+/// Devuelve la cadena de posición VML (`LH`, `CH`, `RH`, `LF`, `CF`, `RF`) para un índice 0..5.
+priv fn header_footer_position_str(index: u64) -> str {
+    match index {
+        0 => "LH",
+        1 => "CH",
+        2 => "RH",
+        3 => "LF",
+        4 => "CF",
+        _ => "RF",
+    }
+}
+
+/// Procesa una imagen para una posición de cabecera/pie y la guarda en su slot
+/// (`worksheet.c: _worksheet_set_header_footer_image`).
+priv fn worksheet_set_header_footer_image(
+    mut ws: WorksheetData,
+    filename: str,
+    data: [u8],
+    position_index: u64,
+) -> LxwErrorCode {
+    if filename.is_empty() {
+        return LxwErrorCode.NoError
+    }
+
+    let buf = std.bytes.Bytes.with_capacity(data.len())
+    buf.push_bytes(data)
+    let props = image_props_default(0, 0, move buf)
+    props.filename = filename.clone()
+    props.description = header_footer_basename(filename)
+    props.image_position = .Some(header_footer_position_str(position_index))
+    props.is_image_buffer = false
+
+    let err = get_image_properties(mut props, data)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    if position_index < ws.header_footer_objs.len() {
+        let _old = ws.header_footer_objs.replace(position_index, .Some(move props)) catch {
+            NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+        }
+        ws.has_header_vml = true
+    }
+    LxwErrorCode.NoError
+}
+
+/// Libera las imágenes de cabecera (first=0) o pie (first=3) y recalcula `has_header_vml`
+/// (`worksheet.c: _worksheet_free_header_footer_images`).
+priv fn worksheet_free_header_footer_images(mut ws: WorksheetData, first: u64) {
+    let i = first
+    while i < first + 3 && i < ws.header_footer_objs.len() {
+        let _old = ws.header_footer_objs.replace(i, .None) catch {
+            NotFound {} => break,
+        }
+        i += 1
+    }
+    ws.has_header_vml = false
+    for j in 0..ws.header_footer_objs.len() {
+        if ws.header_footer_objs[j] is .Some(_) {
+            ws.has_header_vml = true
+        }
+    }
+}
+
+/// Implementación común de `worksheet_set_header_opt` y `worksheet_set_footer_opt`.
+priv fn worksheet_set_header_footer_common(
+    mut ws: WorksheetData,
+    text: str,
+    options: Option<HeaderFooterOptions>,
+    is_header: bool,
+) -> LxwErrorCode {
+    if utf16_strlen(text) > LXW_HEADER_FOOTER_MAX {
+        return LxwErrorCode.String255LengthExceeded
+    }
+
+    let normalized = text.replace("&[Picture]", "&G")
+
+    let placeholder_count: u32 = 0
+    let len = normalized.len()
+    let i: u64 = 0
+    while i + 1 < len {
+        if normalized.byte(i) == 38 && normalized.byte(i + 1) == 71 {
+            placeholder_count += 1
+        }
+        i += 1
+    }
+
+    if placeholder_count > 0 && options.is_none() {
+        return LxwErrorCode.ParameterValidation
+    }
+
+    let image_count: u32 = 0
+    if options is .Some(opts) {
+        if opts.image_left is .Some(_) {
+            image_count += 1
+        }
+        if opts.image_center is .Some(_) {
+            image_count += 1
+        }
+        if opts.image_right is .Some(_) {
+            image_count += 1
+        }
+        if placeholder_count != image_count {
+            return LxwErrorCode.ParameterValidation
+        }
+    }
+
+    if is_header {
+        ws.header = .None
+        worksheet_free_header_footer_images(mut ws, 0)
+    } else {
+        ws.footer = .None
+        worksheet_free_header_footer_images(mut ws, 3)
+    }
+
+    if options is .Some(opts) {
+        if is_header {
+            if opts.margin > 0.0 {
+                ws.margin_header = opts.margin
+            }
+        } else {
+            if opts.margin > 0.0 {
+                ws.margin_footer = opts.margin
+            }
+        }
+
+        let base: u64 = if is_header { 0 } else { 3 }
+
+        if opts.image_left is .Some(img) {
+            let err = worksheet_set_header_footer_image(
+                mut ws,
+                img.filename,
+                img.data.view_of(),
+                base,
+            )
+            if err != LxwErrorCode.NoError {
+                return err
+            }
+        }
+        if opts.image_center is .Some(img) {
+            let err = worksheet_set_header_footer_image(
+                mut ws,
+                img.filename,
+                img.data.view_of(),
+                base + 1,
+            )
+            if err != LxwErrorCode.NoError {
+                return err
+            }
+        }
+        if opts.image_right is .Some(img) {
+            let err = worksheet_set_header_footer_image(
+                mut ws,
+                img.filename,
+                img.data.view_of(),
+                base + 2,
+            )
+            if err != LxwErrorCode.NoError {
+                return err
+            }
+        }
+    }
+
+    if is_header {
+        ws.header = .Some(normalized)
+    } else {
+        ws.footer = .Some(normalized)
+    }
+    ws.header_footer_changed = true
+    LxwErrorCode.NoError
+}
+
+/// Establece cabecera y opciones (`worksheet.c: worksheet_set_header_opt`).
+priv fn worksheet_set_header_opt(
+    mut ws: WorksheetData,
+    text: str,
+    options: Option<HeaderFooterOptions>,
+) -> LxwErrorCode {
+    worksheet_set_header_footer_common(mut ws, text, options, true)
+}
+
+/// Establece pie y opciones (`worksheet.c: worksheet_set_footer_opt`).
+priv fn worksheet_set_footer_opt(
+    mut ws: WorksheetData,
+    text: str,
+    options: Option<HeaderFooterOptions>,
+) -> LxwErrorCode {
+    worksheet_set_header_footer_common(mut ws, text, options, false)
+}
+
+/// Establece una imagen de fondo desde archivo (datos ya cargados)
+/// (`worksheet.c: worksheet_set_background`).
+priv fn worksheet_set_background(
+    mut ws: WorksheetData,
+    filename: str,
+    data: [u8],
+) -> LxwErrorCode {
+    if filename.is_empty() {
+        return LxwErrorCode.NullParameterIgnored
+    }
+
+    let buf = std.bytes.Bytes.with_capacity(data.len())
+    buf.push_bytes(data)
+    let props = image_props_default(0, 0, move buf)
+    props.filename = filename.clone()
+    props.is_image_buffer = false
+    props.is_background = true
+
+    let err = get_image_properties(mut props, data)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    ws.background_image = .Some(move props)
+    ws.has_background_image = true
+    LxwErrorCode.NoError
+}
+
+/// Establece una imagen de fondo desde un buffer (`worksheet.c: worksheet_set_background_buffer`).
+priv fn worksheet_set_background_buffer(
+    mut ws: WorksheetData,
+    data: [u8],
+) -> LxwErrorCode {
+    if data.is_empty() {
+        return LxwErrorCode.NullParameterIgnored
+    }
+
+    let buf = std.bytes.Bytes.with_capacity(data.len())
+    buf.push_bytes(data)
+    let props = image_props_default(0, 0, move buf)
+    props.filename = "image_buffer"
+    props.is_image_buffer = true
+    props.is_background = true
+
+    let err = get_image_properties(mut props, data)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    ws.background_image = .Some(move props)
+    ws.has_background_image = true
+    LxwErrorCode.NoError
+}
+
+/// Busca un índice de relación VML existente (`worksheet.c: _find_vml_drawing_rel_index`).
+priv fn find_vml_drawing_rel_index(ws: WorksheetData, target: str) -> u32 {
+    if target.is_empty() {
+        return 0
+    }
+    ws.vml_drawing_rel_ids.lookup(target) ?? 0
+}
+
+/// Obtiene o asigna un índice de relación VML (`worksheet.c: _get_vml_drawing_rel_index`).
+priv fn get_vml_drawing_rel_index(mut ws: WorksheetData, target: str) -> u32 {
+    if !target.is_empty() {
+        if ws.vml_drawing_rel_ids.lookup(target) is .Some(existing) {
+            return existing
+        }
+    }
+    ws.vml_drawing_rel_id += 1
+    let id = ws.vml_drawing_rel_id
+    if !target.is_empty() {
+        ws.vml_drawing_rel_ids.insert(target.clone(), id)
+    }
+    id
+}
+
+/// Prepara una imagen de fondo para el empaquetado (`worksheet.c: lxw_worksheet_prepare_background`).
+priv fn worksheet_prepare_background(
+    mut ws: WorksheetData,
+    image_ref_id: u32,
+    move props: ImageProps,
+) {
+    let ext = props.extension.clone()
+    ws.external_background_link = .Some(RelTuple {
+        rel_type: "/image",
+        target: "../media/image${image_ref_id}.${ext}",
+        target_mode: "",
+    })
+    ws.image_props.insert(0, move props) catch {
+        NotFound {} => return,
+    }
+}
+
+/// Prepara una imagen de cabecera/pie y su objeto VML
+/// (`worksheet.c: lxw_worksheet_prepare_header_image`).
+priv fn worksheet_prepare_header_image(
+    mut ws: WorksheetData,
+    image_ref_id: u32,
+    move props: ImageProps,
+) {
+    let md5 = props.md5.clone()
+    let ext = props.extension.clone()
+
+    if find_vml_drawing_rel_index(ws, md5) == 0 {
+        ws.vml_drawing_links.push(RelTuple {
+            rel_type: "/image",
+            target: "../media/image${image_ref_id}.${ext}",
+            target_mode: "",
+        })
+    }
+    let rel_index = get_vml_drawing_rel_index(mut ws, md5)
+
+    let name = props.description.clone()
+    let dot_pos: Option<u64> = .None
+    for i in 0..name.len() {
+        if name.byte(i) == 46 {
+            dot_pos = .Some(i)
+            break
+        }
+    }
+    if dot_pos is .Some(pos) {
+        name = name[0..pos].clone()
+    }
+
+    let vml_obj = vml_obj_new_header_image(
+        match props.image_position {
+            .Some(p) => p,
+            .None => "",
+        },
+        name,
+        rel_index,
+        props.width.to_u32(),
+        props.height.to_u32(),
+        props.x_dpi,
+        props.y_dpi,
+    )
+    ws.header_image_objs.push(move vml_obj)
+    ws.image_props.push(move props)
+}
+
+/// Prepara la relación VML de cabecera/pie de una hoja
+/// (`worksheet.c: lxw_worksheet_prepare_header_vml_objects`).
+priv fn worksheet_prepare_header_vml_objects(
+    mut ws: WorksheetData,
+    vml_header_id: u32,
+    vml_drawing_id: u32,
+) {
+    ws.vml_header_id = vml_header_id
+    ws.external_vml_header_link = .Some(RelTuple {
+        rel_type: "/vmlDrawing",
+        target: "../drawings/vmlDrawing${vml_drawing_id}.vml",
+        target_mode: "",
+    })
+    let id_str = ""
+    std.text.push_u64(mut id_str, vml_header_id.to_u64())
+    ws.vml_header_id_str = .Some(id_str)
+}

@@ -293,6 +293,7 @@ priv fn workbook_prepare_vml(mut wb: WorkbookData) {
     let comment_id: u32 = 0
     let vml_drawing_id: u32 = 0
     let vml_data_id: u32 = 1
+    let vml_header_id: u32 = 0
     let vml_shape_id: u32 = 1024
     let any_vml = wb.has_vml
     let any_comments = wb.has_comments
@@ -320,6 +321,17 @@ priv fn workbook_prepare_vml(mut wb: WorkbookData) {
                 let blocks = (1024 + count) / 1024
                 vml_data_id += blocks
                 vml_shape_id += 1024 * blocks
+            }
+
+            if ws.has_header_vml {
+                any_vml = true
+                vml_drawing_id += 1
+                vml_header_id += 1
+                worksheet_prepare_header_vml_objects(
+                    mut ws,
+                    vml_header_id,
+                    vml_drawing_id,
+                )
             }
         })
     }

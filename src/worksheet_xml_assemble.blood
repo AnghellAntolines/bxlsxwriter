@@ -309,8 +309,7 @@ priv fn write_data_validations(mut w: XmlWriter, ws: WorksheetData) {
 /// Escribe el elemento `<drawing r:id="..."/>` si la hoja tiene dibujos o gráficos asociados
 /// (`worksheet.c: _worksheet_write_drawings`, `_worksheet_write_drawing`).
 priv fn write_drawings(mut w: XmlWriter, mut ws: WorksheetData) {
-    let has_drawing = !ws.image_props.is_empty()
-        || !ws.chart_data.is_empty()
+    let has_drawing = ws.drawing.is_some()
         || ws.drawing_rel_id != 0
         || !ws.drawing_links.is_empty()
         || !ws.external_drawing_links.is_empty()

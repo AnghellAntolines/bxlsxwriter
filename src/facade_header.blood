@@ -1,0 +1,175 @@
+namespace bxlsxwriter
+
+// Fachada pública de imágenes de fondo y de cabecera/pie de página.
+
+/// Especificación fluida de opciones de cabecera o pie (`&G` / `&[Picture]`).
+pub struct HeaderFooterSpec {
+    priv margin: Option<f64>,
+    priv image_left: Option<str>,
+    priv image_center: Option<str>,
+    priv image_right: Option<str>,
+}
+
+/// Crea una especificación vacía de cabecera/pie.
+pub fn HeaderFooterSpec.new() -> HeaderFooterSpec {
+    HeaderFooterSpec {
+        margin: .None,
+        image_left: .None,
+        image_center: .None,
+        image_right: .None,
+    }
+}
+
+/// Define el margen de cabecera o pie en pulgadas.
+pub fn HeaderFooterSpec.margin(move spec: HeaderFooterSpec, margin: f64) -> HeaderFooterSpec {
+    spec.margin = .Some(margin)
+    spec
+}
+
+/// Define la imagen de la posición izquierda.
+pub fn HeaderFooterSpec.image_left(move spec: HeaderFooterSpec, path: str) -> HeaderFooterSpec {
+    spec.image_left = .Some(path.clone())
+    spec
+}
+
+/// Define la imagen de la posición central.
+pub fn HeaderFooterSpec.image_center(move spec: HeaderFooterSpec, path: str) -> HeaderFooterSpec {
+    spec.image_center = .Some(path.clone())
+    spec
+}
+
+/// Define la imagen de la posición derecha.
+pub fn HeaderFooterSpec.image_right(move spec: HeaderFooterSpec, path: str) -> HeaderFooterSpec {
+    spec.image_right = .Some(path.clone())
+    spec
+}
+
+/// Lee una imagen desde disco al modelo interno de cabecera/pie.
+priv fn header_footer_load_image(
+    path: Option<str>,
+) -> Option<HeaderFooterImageSource> needs { std.sys.Fs } fails { XlsxError } {
+    let .Some(p) = path else {
+        return .None
+    }
+    if p.is_empty() {
+        return .None
+    }
+    let owned_path = p.clone()
+    let raw = std.sys.Fs.read(owned_path) catch {
+        io_err => fail XlsxError.Io {
+            detail: "No se pudo leer la imagen de cabecera/pie '${owned_path}': ${io_err}",
+        },
+    }
+    let data = std.bytes.Bytes.with_capacity(raw.len())
+    data.push_bytes(raw.view_of())
+    .Some(HeaderFooterImageSource {
+        filename: owned_path,
+        data: data,
+    })
+}
+
+/// Convierte la especificación pública cargando sus imágenes a opciones internas.
+priv fn header_footer_build_options(
+    spec: HeaderFooterSpec,
+) -> HeaderFooterOptions needs { std.sys.Fs } fails { XlsxError } {
+    let margin_val = match spec.margin {
+        .Some(m) => m,
+        .None => 0.0,
+    }
+    let left = header_footer_load_image(spec.image_left)?
+    let center = header_footer_load_image(spec.image_center)?
+    let right = header_footer_load_image(spec.image_right)?
+    HeaderFooterOptions {
+        margin: margin_val,
+        image_left: left,
+        image_center: center,
+        image_right: right,
+    }
+}
+
+/// Establece el encabezado de página sin imágenes.
+pub fn Workbook.set_header(
+    mut wb: Workbook,
+    sheet: SheetId,
+    text: str,
+) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_header(mut ws, text)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al establecer encabezado de página")?
+}
+
+/// Establece el pie de página sin imágenes.
+pub fn Workbook.set_footer(
+    mut wb: Workbook,
+    sheet: SheetId,
+    text: str,
+) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_footer(mut ws, text)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al establecer pie de página")?
+}
+
+/// Establece el encabezado de página con opciones e imágenes.
+pub fn Workbook.set_header_opt(
+    mut wb: Workbook,
+    sheet: SheetId,
+    text: str,
+    spec: HeaderFooterSpec,
+) needs { std.sys.Fs } fails { XlsxError } {
+    let opts = header_footer_build_options(spec)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_header_opt(mut ws, text, .Some(opts))
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al establecer encabezado de página con opciones")?
+}
+
+/// Establece el pie de página con opciones e imágenes.
+pub fn Workbook.set_footer_opt(
+    mut wb: Workbook,
+    sheet: SheetId,
+    text: str,
+    spec: HeaderFooterSpec,
+) needs { std.sys.Fs } fails { XlsxError } {
+    let opts = header_footer_build_options(spec)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_footer_opt(mut ws, text, .Some(opts))
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al establecer pie de página con opciones")?
+}
+
+/// Establece una imagen de fondo de hoja leyendo el archivo desde `path`.
+pub fn Workbook.set_background(
+    mut wb: Workbook,
+    sheet: SheetId,
+    path: str,
+) needs { std.sys.Fs } fails { XlsxError } {
+    if path.is_empty() {
+        fail xlsx_error(
+            LxwErrorCode.NullParameterIgnored,
+            "La ruta de la imagen de fondo no puede estar vacía",
+        )
+    }
+    let raw = std.sys.Fs.read(path) catch {
+        io_err => fail XlsxError.Io {
+            detail: "No se pudo leer la imagen de fondo '${path}': ${io_err}",
+        },
+    }
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_background(mut ws, path, raw.view_of())
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al establecer imagen de fondo '${path}'")?
+}
+
+/// Establece una imagen de fondo de hoja desde un buffer en memoria.
+pub fn Workbook.set_background_buffer(
+    mut wb: Workbook,
+    sheet: SheetId,
+    data: [u8],
+) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_background_buffer(mut ws, data)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al establecer imagen de fondo desde buffer")?
+}

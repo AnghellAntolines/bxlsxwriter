@@ -23,6 +23,8 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
     let drawing_id: u32 = 0
     let image_md5s: Map<str, u32> = Map.new<str, u32>()
     let embedded_md5s: Map<str, u32> = Map.new<str, u32>()
+    let background_md5s: Map<str, u32> = Map.new<str, u32>()
+    let header_md5s: Map<str, u32> = Map.new<str, u32>()
 
     // Primera pasada: imágenes embebidas en todas las hojas para asignarles los ids 1..N
     // y escribir las celdas de error `#VALUE!` con `vm` (`workbook.c: _prepare_drawings`).
@@ -99,6 +101,31 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
                     drawing_id += 1
                 }
 
+                // Imagen de fondo (se inserta al inicio de image_props para conservar ids).
+                if ws.has_background_image {
+                    let old_bg = std.mem.replace(mut ws.background_image, .None)
+                    if old_bg is .Some(bg_props) {
+                        let props = bg_props
+                        workbook_store_image_type(mut wb, props.image_type)
+                        let md5 = props.md5.clone()
+                        let ref_id: u32 = 0
+                        if !md5.is_empty() {
+                            if background_md5s.lookup(md5) is .Some(existing_id) {
+                                ref_id = existing_id
+                                props.is_duplicate = true
+                            } else {
+                                image_ref_id += 1
+                                ref_id = image_ref_id
+                                background_md5s.insert(md5, ref_id)
+                            }
+                        } else {
+                            image_ref_id += 1
+                            ref_id = image_ref_id
+                        }
+                        worksheet_prepare_background(mut ws, ref_id, move props)
+                    }
+                }
+
                 for j in 0..ws.image_props.len() {
                     if ws.image_props[j].is_background {
                         continue
@@ -129,6 +156,33 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
                     chart_ref_id += 1
                     ws.chart_data[j].chart_ref_id = chart_ref_id
                     worksheet_prepare_chart(mut ws, chart_ref_id, drawing_id, j, false)
+                }
+
+                // Imágenes de cabecera/pie: objetos VML y medios compartidos.
+                for k in 0..ws.header_footer_objs.len() {
+                    if ws.header_footer_objs[k] is .Some(_) {
+                        let old_img = std.mem.replace(mut ws.header_footer_objs[k], .None)
+                        if old_img is .Some(hf_props) {
+                            let props = hf_props
+                            workbook_store_image_type(mut wb, props.image_type)
+                            let md5 = props.md5.clone()
+                            let ref_id: u32 = 0
+                            if !md5.is_empty() {
+                                if header_md5s.lookup(md5) is .Some(existing_id) {
+                                    ref_id = existing_id
+                                    props.is_duplicate = true
+                                } else {
+                                    image_ref_id += 1
+                                    ref_id = image_ref_id
+                                    header_md5s.insert(md5, ref_id)
+                                }
+                            } else {
+                                image_ref_id += 1
+                                ref_id = image_ref_id
+                            }
+                            worksheet_prepare_header_image(mut ws, ref_id, move props)
+                        }
+                    }
                 }
 
                 let _ = wb.sheets.replace(i, SheetRef.Worksheet(move ws)) catch {
