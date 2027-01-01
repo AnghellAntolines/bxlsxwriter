@@ -50,6 +50,7 @@ test "rich_value_from_workbook omite chartsheets y lee embedded_image_props de h
         quoted_name: "Chart1",
         index: 0,
         hidden: false,
+        ws: worksheet_data_new(0, "Chart1", "Chart1"),
     }
     wb.sheets.push(SheetRef.Chartsheet(cs))
 

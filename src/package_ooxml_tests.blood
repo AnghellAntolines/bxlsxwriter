@@ -46,12 +46,7 @@ priv fn test_write_string(
     format: Option<FormatId>,
 ) -> LxwErrorCode {
     let idx = sheet_id_u64(id)
-    let placeholder = SheetRef.Chartsheet(ChartsheetData {
-        name: "",
-        quoted_name: "",
-        index: 0,
-        hidden: false,
-    })
+    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
     let old = wb.sheets.replace(idx, move placeholder) catch {
         NotFound {} => return LxwErrorCode.MemoryMallocFailed,
     }
@@ -82,12 +77,7 @@ priv fn test_write_url(
     format: Option<FormatId>,
 ) -> LxwErrorCode {
     let idx = sheet_id_u64(id)
-    let placeholder = SheetRef.Chartsheet(ChartsheetData {
-        name: "",
-        quoted_name: "",
-        index: 0,
-        hidden: false,
-    })
+    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
     let old = wb.sheets.replace(idx, move placeholder) catch {
         NotFound {} => return LxwErrorCode.MemoryMallocFailed,
     }

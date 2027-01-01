@@ -24,17 +24,11 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
     let image_md5s: Map<str, u32> = Map.new<str, u32>()
 
     for i in 0..wb.sheets.len() {
-        let .Some(sr) = wb.sheets.get_view(i) else { continue }
-        if sr is SheetRef.Chartsheet(_) {
+        if wb.sheets.get_view(i).is_none() {
             continue
         }
 
-        let placeholder = SheetRef.Chartsheet(ChartsheetData {
-            name: "",
-            quoted_name: "",
-            index: 0,
-            hidden: false,
-        })
+        let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
         let old = wb.sheets.replace(i, move placeholder) catch {
             NotFound {} => continue,
         }
@@ -74,7 +68,7 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
                 for j in 0..ws.chart_data.len() {
                     chart_ref_id += 1
                     ws.chart_data[j].chart_ref_id = chart_ref_id
-                    worksheet_prepare_chart(mut ws, chart_ref_id, drawing_id, j)
+                    worksheet_prepare_chart(mut ws, chart_ref_id, drawing_id, j, false)
                 }
 
                 let _ = wb.sheets.replace(i, SheetRef.Worksheet(move ws)) catch {
@@ -82,6 +76,15 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
                 }
             },
             SheetRef.Chartsheet(cs) => {
+                let cs = cs
+                if !cs.ws.chart_data.is_empty() {
+                    drawing_id += 1
+                    for j in 0..cs.ws.chart_data.len() {
+                        chart_ref_id += 1
+                        cs.ws.chart_data[j].chart_ref_id = chart_ref_id
+                        worksheet_prepare_chart(mut cs.ws, chart_ref_id, drawing_id, j, true)
+                    }
+                }
                 let _ = wb.sheets.replace(i, SheetRef.Chartsheet(move cs)) catch {
                     NotFound {} => continue,
                 }

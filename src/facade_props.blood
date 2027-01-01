@@ -1,0 +1,117 @@
+namespace bxlsxwriter
+
+// Fachada pública de propiedades del documento (`docProps/core.xml` y `app.xml`).
+
+/// Propiedades del documento configurables mediante constructores fluidos.
+pub struct DocumentProperties {
+    priv title: Option<str>,
+    priv subject: Option<str>,
+    priv author: Option<str>,
+    priv manager: Option<str>,
+    priv company: Option<str>,
+    priv category: Option<str>,
+    priv keywords: Option<str>,
+    priv comments: Option<str>,
+    priv status: Option<str>,
+    priv hyperlink_base: Option<str>,
+}
+
+/// Crea propiedades de documento vacías.
+pub fn DocumentProperties.new() -> DocumentProperties {
+    DocumentProperties {
+        title: .None,
+        subject: .None,
+        author: .None,
+        manager: .None,
+        company: .None,
+        category: .None,
+        keywords: .None,
+        comments: .None,
+        status: .None,
+        hyperlink_base: .None,
+    }
+}
+
+/// Establece el título del documento.
+pub fn DocumentProperties.title(move p: DocumentProperties, title: str) -> DocumentProperties {
+    p.title = .Some(title.clone())
+    p
+}
+
+/// Establece el asunto del documento.
+pub fn DocumentProperties.subject(move p: DocumentProperties, subject: str) -> DocumentProperties {
+    p.subject = .Some(subject.clone())
+    p
+}
+
+/// Establece el autor del documento.
+pub fn DocumentProperties.author(move p: DocumentProperties, author: str) -> DocumentProperties {
+    p.author = .Some(author.clone())
+    p
+}
+
+/// Establece el administrador del documento.
+pub fn DocumentProperties.manager(move p: DocumentProperties, manager: str) -> DocumentProperties {
+    p.manager = .Some(manager.clone())
+    p
+}
+
+/// Establece la empresa del documento.
+pub fn DocumentProperties.company(move p: DocumentProperties, company: str) -> DocumentProperties {
+    p.company = .Some(company.clone())
+    p
+}
+
+/// Establece la categoría del documento.
+pub fn DocumentProperties.category(move p: DocumentProperties, category: str) -> DocumentProperties {
+    p.category = .Some(category.clone())
+    p
+}
+
+/// Establece las palabras clave del documento.
+pub fn DocumentProperties.keywords(move p: DocumentProperties, keywords: str) -> DocumentProperties {
+    p.keywords = .Some(keywords.clone())
+    p
+}
+
+/// Establece los comentarios/descripción del documento.
+pub fn DocumentProperties.comments(move p: DocumentProperties, comments: str) -> DocumentProperties {
+    p.comments = .Some(comments.clone())
+    p
+}
+
+/// Establece el estado del contenido del documento.
+pub fn DocumentProperties.status(move p: DocumentProperties, status: str) -> DocumentProperties {
+    p.status = .Some(status.clone())
+    p
+}
+
+/// Establece la URL base de hipervínculos del documento.
+pub fn DocumentProperties.hyperlink_base(move p: DocumentProperties, base: str) -> DocumentProperties {
+    p.hyperlink_base = .Some(base.clone())
+    p
+}
+
+/// Convierte las propiedades públicas en `DocProperties` internas.
+priv fn doc_props_from_public(p: view DocumentProperties) -> DocProperties {
+    DocProperties {
+        title: match p.title { .Some(s) => .Some(s.clone()), .None => .None },
+        subject: match p.subject { .Some(s) => .Some(s.clone()), .None => .None },
+        author: match p.author { .Some(s) => .Some(s.clone()), .None => .None },
+        manager: match p.manager { .Some(s) => .Some(s.clone()), .None => .None },
+        company: match p.company { .Some(s) => .Some(s.clone()), .None => .None },
+        category: match p.category { .Some(s) => .Some(s.clone()), .None => .None },
+        keywords: match p.keywords { .Some(s) => .Some(s.clone()), .None => .None },
+        comments: match p.comments { .Some(s) => .Some(s.clone()), .None => .None },
+        status: match p.status { .Some(s) => .Some(s.clone()), .None => .None },
+        hyperlink_base: match p.hyperlink_base { .Some(s) => .Some(s.clone()), .None => .None },
+        created: .None,
+        modified: .None,
+    }
+}
+
+/// Asigna las propiedades de documento al libro.
+pub fn Workbook.set_properties(mut wb: Workbook, props: DocumentProperties) {
+    let internal = doc_props_from_public(props)
+    let _ = workbook_set_properties(mut wb.inner, internal)
+}

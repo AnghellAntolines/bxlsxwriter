@@ -1,0 +1,226 @@
+namespace bxlsxwriter
+
+// Hojas dedicadas de gráfico (`chartsheet.c` completo).
+
+/// Crea un `ChartsheetData` para una hoja de gráfico (`chartsheet.c: lxw_chartsheet_new`).
+priv fn chartsheet_new(index: u16, name: str, quoted_name: str) -> ChartsheetData {
+    let ws = worksheet_data_new(index, name, quoted_name)
+    ws.is_chartsheet = true
+    ws.zoom_scale_normal = false
+    ws.orientation = false
+    ChartsheetData {
+        name: name.clone(),
+        quoted_name: quoted_name.clone(),
+        index: index,
+        hidden: false,
+        ws: ws,
+    }
+}
+
+/// Inserta un gráfico en una hoja de gráfico (`chartsheet.c: chartsheet_set_chart_opt`).
+priv fn chartsheet_insert_chart_opt(
+    mut cs: ChartsheetData,
+    chart_id: ChartId,
+    options: Option<ChartOptions>,
+) -> LxwErrorCode {
+    let opts = match options {
+        .Some(o) => o,
+        .None => chart_options_default(),
+    }
+    let x_scale = if opts.x_scale == 0.0 { 1.0 } else { opts.x_scale }
+    let y_scale = if opts.y_scale == 0.0 { 1.0 } else { opts.y_scale }
+    cs.ws.chart_data.push(ChartPlacement {
+        chart_id: chart_id,
+        row: 0,
+        col: 0,
+        x_offset: opts.x_offset,
+        y_offset: opts.y_offset,
+        x_scale: x_scale,
+        y_scale: y_scale,
+        object_position: ObjectPosition.Default,
+        description: opts.description.clone(),
+        decorative: opts.decorative,
+        chart_ref_id: 0,
+    })
+    LxwErrorCode.NoError
+}
+
+/// Valida e inserta un gráfico del libro en una hoja de gráfico (`chartsheet.c: chartsheet_set_chart_opt`).
+priv fn workbook_set_chartsheet_chart_opt(
+    mut wb: WorkbookData,
+    sheet: SheetId,
+    chart_id: ChartId,
+    options: Option<ChartOptions>,
+) -> LxwErrorCode {
+    let cidx = chart_id_u64(chart_id)
+    if cidx >= wb.charts.len() {
+        return LxwErrorCode.ParameterValidation
+    }
+    if wb.charts[cidx].in_use {
+        return LxwErrorCode.ParameterValidation
+    }
+    if wb.charts[cidx].series_list.is_empty() {
+        return LxwErrorCode.ParameterValidation
+    }
+    for i in 0..wb.charts[cidx].series_list.len() {
+        let series = wb.charts[cidx].series_list[i]
+        if series.values.formula.is_empty() && series.values.sheetname.is_empty() {
+            return LxwErrorCode.ParameterValidation
+        }
+        if wb.charts[cidx].chart_group == ChartType.Scatter
+            && series.categories.formula.is_empty() && series.categories.sheetname.is_empty() {
+            return LxwErrorCode.ParameterValidation
+        }
+    }
+
+    let sidx = sheet_id_u64(sheet)
+    if sidx >= wb.sheets.len() {
+        return LxwErrorCode.WorksheetIndexOutOfRange
+    }
+    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
+    let old = wb.sheets.replace(sidx, move placeholder) catch {
+        NotFound {} => return LxwErrorCode.WorksheetIndexOutOfRange,
+    }
+    let err = match move old {
+        SheetRef.Chartsheet(cs) => {
+            let err = chartsheet_insert_chart_opt(mut cs, chart_id, options)
+            let _ = wb.sheets.replace(sidx, SheetRef.Chartsheet(move cs)) catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            err
+        },
+        SheetRef.Worksheet(ws) => {
+            let _ = wb.sheets.replace(sidx, SheetRef.Worksheet(move ws)) catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            LxwErrorCode.ParameterValidation
+        },
+    }
+    if err == LxwErrorCode.NoError {
+        wb.charts[cidx].in_use = true
+        wb.charts[cidx].is_chartsheet = true
+    }
+    err
+}
+
+/// Marca la hoja de gráfico como seleccionada (`chartsheet.c: chartsheet_select`).
+priv fn chartsheet_select(mut cs: ChartsheetData) {
+    cs.ws.selected = true
+    cs.ws.hidden = false
+    cs.hidden = false
+}
+
+/// Marca la hoja de gráfico como activa (`chartsheet.c: chartsheet_activate`).
+priv fn chartsheet_activate(mut cs: ChartsheetData, mut active_sheet: u16) {
+    cs.ws.selected = true
+    cs.ws.active = true
+    cs.ws.hidden = false
+    cs.hidden = false
+    active_sheet = cs.index
+}
+
+/// Fija la hoja de gráfico como primera pestaña visible (`chartsheet.c: chartsheet_set_first_sheet`).
+priv fn chartsheet_set_first_sheet(mut cs: ChartsheetData, mut first_sheet: u16) {
+    cs.ws.hidden = false
+    cs.hidden = false
+    first_sheet = cs.index
+}
+
+/// Oculta la hoja de gráfico (`chartsheet.c: chartsheet_hide`).
+priv fn chartsheet_hide(mut cs: ChartsheetData, mut active_sheet: u16, mut first_sheet: u16) {
+    cs.hidden = true
+    cs.ws.hidden = true
+    cs.ws.selected = false
+    cs.ws.active = false
+    if first_sheet == cs.index {
+        first_sheet = 0
+    }
+    if active_sheet == cs.index {
+        active_sheet = 0
+    }
+}
+
+/// Asigna el color de pestaña de la hoja de gráfico (`chartsheet.c: chartsheet_set_tab_color`).
+priv fn chartsheet_set_tab_color(mut cs: ChartsheetData, color: ColorRgb) {
+    cs.ws.tab_color = color
+}
+
+/// Protege elementos de la hoja de gráfico (`chartsheet.c: chartsheet_protect`).
+priv fn chartsheet_protect(
+    mut cs: ChartsheetData,
+    password: Option<str>,
+    options: Option<ProtectionOptions>,
+) {
+    cs.ws.protection.objects = false
+    cs.ws.protection.no_content = false
+    if options is .Some(opts) {
+        cs.ws.protection.objects = opts.no_objects
+        cs.ws.protection.no_content = opts.no_content
+    }
+    if password is .Some(pw) {
+        let hash = hash_password(pw)
+        cs.ws.protection.hash = u16_to_upper_hex(hash)
+    } else if cs.ws.protection.objects && cs.ws.protection.no_content {
+        return
+    }
+    cs.ws.protection.no_sheet = true
+    cs.ws.protection.scenarios = true
+    cs.ws.protection.is_configured = true
+}
+
+/// Establece el zoom de la hoja de gráfico (`chartsheet.c: chartsheet_set_zoom`).
+priv fn chartsheet_set_zoom(mut cs: ChartsheetData, scale: u16) {
+    if scale < 10 || scale > 400 {
+        return
+    }
+    cs.ws.zoom = scale
+}
+
+/// Configura la hoja de gráfico en orientación vertical (`chartsheet.c: chartsheet_set_portrait`).
+priv fn chartsheet_set_portrait(mut cs: ChartsheetData) {
+    worksheet_set_portrait(mut cs.ws)
+}
+
+/// Configura la hoja de gráfico en orientación horizontal (`chartsheet.c: chartsheet_set_landscape`).
+priv fn chartsheet_set_landscape(mut cs: ChartsheetData) {
+    worksheet_set_landscape(mut cs.ws)
+}
+
+/// Establece el tipo de papel de la hoja de gráfico (`chartsheet.c: chartsheet_set_paper`).
+priv fn chartsheet_set_paper(mut cs: ChartsheetData, paper_size: u8) {
+    worksheet_set_paper(mut cs.ws, paper_size)
+}
+
+/// Establece los márgenes de página de la hoja de gráfico (`chartsheet.c: chartsheet_set_margins`).
+priv fn chartsheet_set_margins(mut cs: ChartsheetData, left: f64, right: f64, top: f64, bottom: f64) {
+    worksheet_set_margins(mut cs.ws, left, right, top, bottom)
+}
+
+/// Establece el encabezado de la hoja de gráfico (`chartsheet.c: chartsheet_set_header`).
+priv fn chartsheet_set_header(mut cs: ChartsheetData, text: str) -> LxwErrorCode {
+    worksheet_set_header(mut cs.ws, text)
+}
+
+/// Establece el pie de página de la hoja de gráfico (`chartsheet.c: chartsheet_set_footer`).
+priv fn chartsheet_set_footer(mut cs: ChartsheetData, text: str) -> LxwErrorCode {
+    worksheet_set_footer(mut cs.ws, text)
+}
+
+/// Ensambla el XML completo de `xl/chartsheets/sheetN.xml` (`chartsheet.c: lxw_chartsheet_assemble_xml_file`).
+priv fn chartsheet_assemble_xml_file(mut cs: ChartsheetData) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(512)
+    xml_declaration(mut w)
+    xml_start_tag(mut w, "chartsheet", [
+        xml_attr_str("xmlns", "http://schemas.openxmlformats.org/spreadsheetml/2006/main"),
+        xml_attr_str("xmlns:r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"),
+    ])
+    write_sheet_pr(mut w, cs.ws)
+    write_sheet_views(mut w, mut cs.ws)
+    write_sheet_protection(mut w, cs.ws.protection)
+    write_page_margins(mut w, cs.ws)
+    write_page_setup(mut w, cs.ws)
+    write_header_footer(mut w, cs.ws)
+    write_drawings(mut w, mut cs.ws)
+    xml_end_tag(mut w, "chartsheet")
+    xml_writer_into_bytes(move w)
+}

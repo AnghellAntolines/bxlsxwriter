@@ -116,12 +116,7 @@ priv fn workbook_insert_chart_opt(
     if sidx >= wb.sheets.len() {
         return LxwErrorCode.WorksheetIndexOutOfRange
     }
-    let placeholder = SheetRef.Chartsheet(ChartsheetData {
-        name: "",
-        quoted_name: "",
-        index: 0,
-        hidden: false,
-    })
+    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
     let old = wb.sheets.replace(sidx, move placeholder) catch {
         NotFound {} => return LxwErrorCode.WorksheetIndexOutOfRange,
     }
@@ -282,6 +277,17 @@ priv fn populate_chart_cache(mut chart: Chart, wb: WorkbookData) {
 
 /// Prepara los gráficos del libro: asigna `id` y rellena cachés de datos (`workbook.c: workbook_close`).
 priv fn workbook_prepare_charts(mut wb: WorkbookData) {
+    let chartsheet_flags = Vec.new<(u64, bool)>()
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sr) {
+            if sr is SheetRef.Chartsheet(cs) {
+                for j in 0..cs.ws.chart_data.len() {
+                    let cidx = chart_id_u64(cs.ws.chart_data[j].chart_id)
+                    chartsheet_flags.push((cidx, cs.ws.protection.is_configured))
+                }
+            }
+        }
+    }
     for j in 0..wb.charts.len() {
         let placeholder = chart_new(ChartType.None)
         let old = wb.charts.replace(j, move placeholder) catch {
@@ -292,6 +298,13 @@ priv fn workbook_prepare_charts(mut wb: WorkbookData) {
         populate_chart_cache(mut chart, wb)
         let _ = wb.charts.replace(j, move chart) catch {
             NotFound {} => chart_new(ChartType.None),
+        }
+    }
+    for i in 0..chartsheet_flags.len() {
+        let (ci, prot) = chartsheet_flags[i]
+        if ci < wb.charts.len() {
+            wb.charts[ci].is_chartsheet = true
+            wb.charts[ci].is_protected = prot
         }
     }
 }
@@ -314,10 +327,12 @@ priv fn worksheet_prepare_chart(
     chart_ref_id: u32,
     drawing_id: u32,
     placement_idx: u64,
+    is_chartsheet: bool,
 ) {
     if ws.drawing.is_none() {
         let d = drawing_new()
-        d.embedded = true
+        d.embedded = !is_chartsheet
+        d.orientation = if ws.orientation { LXW_PORTRAIT } else { LXW_LANDSCAPE }
         ws.drawing = .Some(move d)
         ws.external_drawing_links.push(RelTuple {
             rel_type: "/drawing",

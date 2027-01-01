@@ -13,12 +13,7 @@ priv fn test_wb_add_table(
     options: Option<TableOptions>,
 ) -> LxwErrorCode {
     let idx = sheet_id_u64(id)
-    let placeholder = SheetRef.Chartsheet(ChartsheetData {
-        name: "",
-        quoted_name: "",
-        index: 0,
-        hidden: false,
-    })
+    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
     let old = wb.sheets.replace(idx, move placeholder) catch {
         NotFound {} => return LxwErrorCode.MemoryMallocFailed,
     }
@@ -210,12 +205,7 @@ test "worksheet_assemble_xml_file y workbook_package emiten tableParts, rels, co
 
     // Añade un hyperlink externo primero (rId1) y dos tablas después (rId2, rId3)
     let idx = sheet_id_u64(s1)
-    let placeholder = SheetRef.Chartsheet(ChartsheetData {
-        name: "",
-        quoted_name: "",
-        index: 0,
-        hidden: false,
-    })
+    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
     let old = wb.sheets.replace(idx, move placeholder)?
     if move old is SheetRef.Worksheet(ws) {
         assert worksheet_write_url_opt(mut ws, mut wb.sst, 0, 0, "https://example.org", .None, .None, .None) == LxwErrorCode.NoError
@@ -248,12 +238,7 @@ test "worksheet_assemble_xml_file y workbook_package emiten tableParts, rels, co
 
     // Verifica que el XML de la hoja tiene <tableParts count="2"><tablePart r:id="rId2"/><tablePart r:id="rId3"/></tableParts>
     // y que sheet1.xml.rels tiene rId1 (hyperlink) seguido de rId2 y rId3 (tablas)
-    let placeholder2 = SheetRef.Chartsheet(ChartsheetData {
-        name: "",
-        quoted_name: "",
-        index: 0,
-        hidden: false,
-    })
+    let placeholder2 = SheetRef.Chartsheet(chartsheet_placeholder())
     let old2 = wb.sheets.replace(0, move placeholder2)?
     if move old2 is SheetRef.Worksheet(ws_after) {
         let rels = relationships_new()

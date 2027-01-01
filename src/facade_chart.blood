@@ -196,3 +196,25 @@ pub fn Workbook.insert_chart_a1(
     let err = workbook_insert_chart_opt(mut wb.inner, sheet, chart, r, c, .None)
     check_lxw_error(err, "Error al insertar gráfico en '${a1}'")?
 }
+
+/// Agrega una hoja de gráfico al libro (nombre vacío genera `ChartN`).
+pub fn Workbook.add_chartsheet(mut wb: Workbook, name: str) -> SheetId fails { XlsxError } {
+    let sheetname: Option<str> = if name.is_empty() {
+        .None
+    } else {
+        .Some(name.clone())
+    }
+    workbook_add_chartsheet(mut wb.inner, sheetname) catch {
+        err => fail xlsx_error(err, "No se pudo agregar la hoja de gráfico '${name}'"),
+    }
+}
+
+/// Asigna un gráfico a una hoja de gráfico.
+pub fn Workbook.set_chartsheet_chart(
+    mut wb: Workbook,
+    sheet: SheetId,
+    chart: ChartId,
+) fails { XlsxError } {
+    let err = workbook_set_chartsheet_chart_opt(mut wb.inner, sheet, chart, .None)
+    check_lxw_error(err, "Error al asignar el gráfico a la hoja de gráfico")?
+}

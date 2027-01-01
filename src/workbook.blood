@@ -15,13 +15,24 @@ priv struct DefinedName {
     priv normalised_sheetname: str,
 }
 
-/// Marcador mínimo para una hoja de gráfico (`chartsheet.h: struct lxw_chartsheet`).
-/// Se ampliará con su modelo completo en el lote correspondiente.
+/// Hoja de gráfico (`chartsheet.h: struct lxw_chartsheet`).
 priv struct ChartsheetData {
     priv name: str,
     priv quoted_name: str,
     priv index: u16,
     priv hidden: bool,
+    priv ws: WorksheetData,
+}
+
+/// Crea un `ChartsheetData` vacío usado como marcador temporal en extracciones de hojas.
+priv fn chartsheet_placeholder() -> ChartsheetData {
+    ChartsheetData {
+        name: "",
+        quoted_name: "",
+        index: 0,
+        hidden: false,
+        ws: worksheet_data_new(0, "", ""),
+    }
 }
 
 /// Referencia unificada a una hoja de cálculo o de gráfico (`workbook.h: struct lxw_sheet`).
@@ -274,12 +285,7 @@ priv fn workbook_add_chartsheet(
         fail err
     }
 
-    let cs = ChartsheetData {
-        name: name,
-        quoted_name: quoted_name,
-        index: wb.num_sheets,
-        hidden: false,
-    }
+    let cs = chartsheet_new(wb.num_sheets, name, quoted_name)
 
     let idx = wb.sheets.len()
     wb.sheets.push(SheetRef.Chartsheet(move cs))
@@ -362,12 +368,7 @@ priv fn workbook_with_worksheet_mut<T>(
         return .None
     }
 
-    let placeholder = SheetRef.Chartsheet(ChartsheetData {
-        name: "",
-        quoted_name: "",
-        index: 0,
-        hidden: false,
-    })
+    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
     let old = wb.sheets.replace(idx, move placeholder) catch { NotFound {} => return .None }
     match move old {
         SheetRef.Worksheet(ws) => {

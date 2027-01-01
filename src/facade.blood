@@ -169,12 +169,7 @@ priv fn take_worksheet(mut wb: Workbook, sheet: SheetId) -> WorksheetData fails 
         )
     }
 
-    let placeholder = SheetRef.Chartsheet(ChartsheetData {
-        name: "",
-        quoted_name: "",
-        index: 0,
-        hidden: false,
-    })
+    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
     let old = wb.inner.sheets.replace(idx, move placeholder) catch {
         NotFound {} => fail xlsx_error(
             LxwErrorCode.WorksheetIndexOutOfRange,

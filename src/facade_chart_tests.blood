@@ -22,3 +22,18 @@ test "facade chart column basico" {
     let bytes = wb.to_bytes()?
     assert bytes.len() > 2000
 }
+
+test "facade chartsheet basico" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    wb.write_number_a1(ws, "A1", 1.0, .None)?
+    wb.write_number_a1(ws, "A2", 2.0, .None)?
+    let chart = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .series(ChartSeriesSpec.new().values("=Datos!$$A$$1:$$A$$2")),
+    )
+    let cs = wb.add_chartsheet("Grafico")?
+    wb.set_chartsheet_chart(cs, chart)?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 2000
+}

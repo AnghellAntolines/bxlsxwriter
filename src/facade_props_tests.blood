@@ -1,0 +1,18 @@
+namespace bxlsxwriter
+
+test "facade document properties" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    wb.write_str_a1(ws, "A1", "Hola", .None)?
+    wb.set_properties(
+        DocumentProperties.new()
+            .title("Informe")
+            .author("Ana")
+            .company("Acme")
+            .subject("Ventas")
+            .keywords("xlsx,blood")
+            .comments("Prueba"),
+    )
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 500
+}
