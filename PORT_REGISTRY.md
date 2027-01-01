@@ -86,8 +86,8 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 | Módulo (`src/`) | Superficie pública prevista | Estado |
 |---|---|---|
-| `src/facade.blood` | `Workbook`, `Worksheet`, `XlsxError`, `SheetId`, `FormatId`, `save_to_file`, `to_bytes` | `[~] Esqueleto` |
-| `src/facade_format.blood` | `FormatSpec`, `Color`, `Align`, `Border`, `NumFormat` | `[ ] Pendiente` |
+| `src/facade.blood` | `Workbook`, `Worksheet`, `XlsxError`, `SheetId`, `FormatId`, `save_to_file`, `to_bytes` | `[~] Básica funcional` |
+| `src/facade_format.blood` | `FormatSpec`, `Color`, `Align`, `BorderStyle`, `Pattern` | `[x] Portado` |
 | `src/facade_chart.blood` | `ChartSpec`, `ChartSeries`, `ChartAxis`, `ChartId` | `[ ] Pendiente` |
 | `src/facade_table.blood` | `TableSpec`, `TableColumn`, `ValidationSpec`, `CondFormatSpec` | `[ ] Pendiente` |
 | `src/facade_tests.blood` | Suite de pruebas públicas y verificación de encapsulación (`priv` del núcleo) | `[~] Esqueleto` |
@@ -98,6 +98,7 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 - **2027-01-01**: Creación inicial de `bxlsxwriter`, clonado de `upstream/libxlsxwriter` `v1.2.5` (34,552 líneas C), estructura de carpetas, documentación (`AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `PORT_REGISTRY.md`) y medidores comparativos (`bench/`).
 - **2027-01-01**: Se añade `PLAN_MIGRACION.md` con la cola de lotes cortos (F0–F5), reglas de tamaño para IAs pequeñas, contratos congelados, arquitectura destino de archivos y diseño de la fachada amigable. Sin cambios de código todavía.
+- **2027-01-01 — Fase 4 (fachada básica)**: F4-01 y F4-02: `Workbook` real sobre `WorkbookData`, IDs públicos movidos a fachada, `FormatSpec`/`Color`/`Align`/`BorderStyle`/`Pattern`, escritura de celdas/fórmulas/URLs, layout/vista, `to_bytes` y `save` a disco. 233 pruebas en verde y `pub` solo en `src/facade*.blood`. Pendientes fachada de tablas/validación/condicional/gráficos y ejemplos (F4-05..F4-08).
 - **2027-01-01 — Fase 2 (núcleo funcional)**: Portados modelo de hoja/libro, escritura de celdas, fórmulas, fechas, URLs, comentarios básicos, columnas/filas/merge, vista/página/protección, nombres definidos, formatos/estilos, XML de libro y hoja y empaquetado OOXML básico. Validación dorada REAL: `simple01`, `simple02` y `simple03` coinciden con los `.xlsx` de upstream vía `scripts/compare_xlsx.py`. 221 pruebas Blood en verde. Funcionalidades enriquecidas quedan para Fase 3.
 - **2027-01-01 — Fase 1 (F1-01..F1-06)**: Portados completos `format.c`, `styles.c`, `theme.c`, `relationships.c`, `content_types.c`, `core.c`, `app.c` y `custom.c` con pruebas unitarias exactas de upstream; 118 pruebas Blood en verde y lint limpio. Fase 1 cerrada.
 - **2027-01-01 — F0-09/F0-10**: Creado `scripts/compare_xlsx.py` (comparador dorado de `.xlsx` con auto-prueba 5/5 y CLI). Fase 0 cerrada: 58 pruebas Blood en verde, contratos congelados documentados. Los lotes F0-06b corrigieron errores de compresión, duplicados/NUL y añadieron pruebas de 0 entradas, datos binarios y 65535 entradas.

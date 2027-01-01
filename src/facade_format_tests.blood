@@ -1,0 +1,164 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias de la fachada pública de formatos (`src/facade_format.blood`, lote F4-02).
+
+test "Color.hex y Color.rgb construyen colores válidos y manejan negro e inválidos" {
+    assert Color.hex("#DDEBF7") == Color.rgb(0xDD, 0xEB, 0xF7)
+    assert Color.hex("ddebf7") == Color.rgb_u32(0xDDEBF7)
+    assert Color.hex("#FF0000") == Color.red()
+    assert Color.hex("FFFFFF") == Color.white()
+
+    // El negro explícito debe distinguirse de LXW_COLOR_UNSET (0x000000)
+    assert Color.hex("#000000") == Color.black()
+    assert Color.hex("000000") == Color.black()
+    assert Color.rgb(0, 0, 0) == Color.black()
+    assert Color.rgb_u32(0) == Color.black()
+    assert Color.black().raw == LXW_COLOR_BLACK_FLAG
+
+    // Entradas inválidas devuelven negro
+    assert Color.hex("") == Color.black()
+    assert Color.hex("#12345") == Color.black()
+    assert Color.hex("#1234567") == Color.black()
+    assert Color.hex("#GGGGGG") == Color.black()
+    assert Color.hex("XYZ123") == Color.black()
+
+    // Colores predefinidos comunes
+    assert Color.blue().raw == 0x0000FF
+    assert Color.green().raw == 0x008000
+    assert Color.yellow().raw == 0xFFFF00
+    assert Color.orange().raw == 0xFF6600
+}
+
+test "FormatSpec por defecto produce Format equivalente a format_new" {
+    let fmt = format_from_spec(FormatSpec.new())
+    let def = format_new()
+
+    assert fmt == def
+    assert !fmt.bold
+    assert !fmt.italic
+    assert fmt.font_size == 11.0
+    assert fmt.locked
+    assert !fmt.hidden
+}
+
+test "FormatSpec fluido aplica fuente, subrayado y formato numérico" {
+    let spec = FormatSpec.new()
+        .bold()
+        .italic()
+        .strikeout()
+        .double_underline()
+        .font_name("Arial")
+        .font_size(14.5)
+        .font_color(Color.hex("#1F4E79"))
+        .num_format("#,##0.00")
+
+    let fmt = format_from_spec(spec)
+
+    assert fmt.bold
+    assert fmt.italic
+    assert fmt.font_strikeout
+    assert fmt.underline == LXW_UNDERLINE_DOUBLE
+    assert fmt.font_name == "Arial"
+    assert fmt.font_size == 14.5
+    assert fmt.font_color == 0x1F4E79
+    assert fmt.num_format == "#,##0.00"
+}
+
+test "FormatSpec aplica subrayado simple y respeta validación de font_size" {
+    let spec_ok = FormatSpec.new().underline().font_size(9.0)
+    let fmt_ok = format_from_spec(spec_ok)
+    assert fmt_ok.underline == LXW_UNDERLINE_SINGLE
+    assert fmt_ok.font_size == 9.0
+
+    // Fuera de rango [1.0, 409.0] conserva el valor por defecto (11.0)
+    let spec_bad = FormatSpec.new().font_size(500.0)
+    let fmt_bad = format_from_spec(spec_bad)
+    assert fmt_bad.font_size == 11.0
+}
+
+test "FormatSpec aplica relleno, patrón, alineación, rotación y sangría" {
+    let spec = FormatSpec.new()
+        .bg_color(Color.hex("#DDEBF7"))
+        .fg_color(Color.black())
+        .pattern(Pattern.Solid)
+        .align(Align.Center)
+        .valign(Align.VerticalCenter)
+        .text_wrap()
+        .rotation(-45)
+        .indent(2)
+
+    let fmt = format_from_spec(spec)
+
+    assert fmt.bg_color == 0xDDEBF7
+    assert fmt.fg_color == LXW_COLOR_BLACK_FLAG
+    assert fmt.pattern == LXW_PATTERN_SOLID
+    assert fmt.text_h_align == LXW_ALIGN_CENTER
+    assert fmt.text_v_align == LXW_ALIGN_VERTICAL_CENTER
+    assert fmt.text_wrap
+    assert fmt.rotation == 135
+    assert fmt.indent == 2
+}
+
+test "FormatSpec aplica rotación vertical 270 y alineación vertical vía align" {
+    let spec = FormatSpec.new()
+        .align(Align.VerticalTop)
+        .rotation(270)
+
+    let fmt = format_from_spec(spec)
+    assert fmt.text_v_align == LXW_ALIGN_VERTICAL_TOP
+    assert fmt.rotation == 255
+}
+
+test "FormatSpec aplica bordes globales, individuales y colores de borde" {
+    let spec = FormatSpec.new()
+        .border(BorderStyle.Thin)
+        .bottom(BorderStyle.Double)
+        .border_color(Color.gray())
+        .bottom_color(Color.red())
+
+    let fmt = format_from_spec(spec)
+
+    assert fmt.top == LXW_BORDER_THIN
+    assert fmt.left == LXW_BORDER_THIN
+    assert fmt.right == LXW_BORDER_THIN
+    assert fmt.bottom == LXW_BORDER_DOUBLE
+
+    assert fmt.top_color == 0x808080
+    assert fmt.left_color == 0x808080
+    assert fmt.right_color == 0x808080
+    assert fmt.bottom_color == 0xFF0000
+
+    let spec2 = FormatSpec.new()
+        .top(BorderStyle.Medium)
+        .left(BorderStyle.Dashed)
+        .right(BorderStyle.Dotted)
+        .top_color(Color.blue())
+        .left_color(Color.green())
+        .right_color(Color.navy())
+
+    let fmt2 = format_from_spec(spec2)
+    assert fmt2.top == LXW_BORDER_MEDIUM
+    assert fmt2.left == LXW_BORDER_DASHED
+    assert fmt2.right == LXW_BORDER_DOTTED
+    assert fmt2.bottom == LXW_BORDER_NONE
+    assert fmt2.top_color == 0x0000FF
+    assert fmt2.left_color == 0x008000
+    assert fmt2.right_color == 0x000080
+}
+
+test "FormatSpec aplica protección, quote_prefix, shrink y reading_order" {
+    let spec = FormatSpec.new()
+        .unlocked()
+        .hidden()
+        .quote_prefix()
+        .shrink()
+        .reading_order(2)
+
+    let fmt = format_from_spec(spec)
+
+    assert !fmt.locked
+    assert fmt.hidden
+    assert fmt.quote_prefix
+    assert fmt.shrink
+    assert fmt.reading_order == 2
+}

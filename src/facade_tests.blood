@@ -7,3 +7,120 @@ test "facade workbook starts empty and tracks constant_memory" {
     assert wb.len() == 0
     assert Workbook.upstream_version() == "1.2.5"
 }
+
+test "facade multiple sheets and add_format with FormatSpec" {
+    let wb = Workbook.new()
+    let s1 = wb.add_worksheet("")?
+    let s2 = wb.add_worksheet("Ventas")?
+    let s3 = wb.add_worksheet("Resumen")?
+    assert wb.len() == 3
+    assert s1 != s2
+    assert s2 != s3
+
+    let titulo = wb.add_format(
+        FormatSpec.new()
+            .bold()
+            .font_size(14.0)
+            .bg_color(Color.hex("#DDEBF7"))
+            .align(Align.Center)
+            .border(BorderStyle.Thin),
+    )
+    let moneda = wb.add_format(
+        FormatSpec.new()
+            .num_format("#,##0.00")
+            .font_color(Color.navy()),
+    )
+    assert titulo != moneda
+
+    wb.write_str_a1(s2, "A1", "Producto", .Some(titulo))?
+    wb.write_number_a1(s2, "B2", 1250.5, .Some(moneda))?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 0
+}
+
+test "facade write cells, formulas, urls, merge, layout, view and to_bytes" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    let fmt = wb.add_format(FormatSpec.new().bold().align(Align.Center))
+    let fecha_fmt = wb.add_format(FormatSpec.new().num_format("yyyy-mm-dd"))
+
+    wb.write_str(ws, 0, 0, "Hola", .Some(fmt))?
+    wb.write_str_a1(ws, "B1", "Mundo", .None)?
+    wb.write_number(ws, 1, 0, 42.5, .None)?
+    wb.write_number_a1(ws, "B2", 10.0, .None)?
+    wb.write_formula(ws, 2, 0, "=SUM(A2:B2)", .None)?
+    wb.write_formula_num(ws, 2, 1, "=A2*2", .None, 85.0)?
+    wb.write_formula_a1(ws, "C3", "=B2+1", .None)?
+    wb.write_formula_str(ws, 3, 0, "=UPPER(\"ok\")", .None, "OK")?
+    wb.write_boolean(ws, 3, 1, true, .None)?
+    wb.write_blank(ws, 3, 2, .Some(fmt))?
+    wb.write_unixtime(ws, 4, 0, 1704067200, .Some(fecha_fmt))?
+    wb.write_url(ws, 4, 1, "https://example.com", .None)?
+    wb.write_url_a1(ws, "C5", "https://blood-lang.org", .None)?
+
+    wb.merge_range(ws, 5, 0, 5, 2, "Total combinado", .Some(fmt))?
+    wb.merge_range_a1(ws, "A7:B7", "Rango A1", .Some(fmt))?
+
+    wb.set_column_width(ws, 0, 22.0)?
+    wb.set_column_width_range(ws, 1, 2, 18.0)?
+    wb.set_column(ws, 3, 4, 14.0, .Some(fmt))?
+    wb.set_row_height(ws, 0, 24.0)?
+    wb.set_row_format(ws, 5, 20.0, .Some(fmt))?
+    wb.hide_row(ws, 6)?
+    wb.hide_column(ws, 5)?
+
+    wb.freeze_panes(ws, 1, 1)?
+    wb.set_landscape(ws)?
+    wb.set_portrait(ws)?
+    wb.set_margins(ws, 0.5, 0.5, 0.75, 0.75)?
+    wb.set_zoom(ws, 115)?
+    wb.print_area_a1(ws, "A1:C7")?
+    wb.repeat_rows(ws, 0, 0)?
+    wb.set_tab_color(ws, Color.blue())?
+    wb.protect(ws, "secreto")?
+
+    let bytes = wb.to_bytes()?
+    let view = bytes.view_of()
+    assert bytes.len() > 100
+    assert view[0] == 80
+    assert view[1] == 75
+}
+
+test "facade split_panes and save to disk" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Panel")?
+    wb.write_str_a1(ws, "A1", "Prueba disco", .None)?
+    wb.split_panes(ws, 15.0, 20.0)?
+
+    let ruta = "/tmp/opencode_bxlsxwriter_facade_test.xlsx"
+    provide { std.sys.Host } {
+        wb.save(ruta)?
+        let contenido = std.sys.Fs.read(ruta)?
+        assert contenido.len() > 100
+        assert contenido[0] == 80
+        assert contenido[1] == 75
+    }
+}
+
+test "facade errors on invalid or duplicate sheet name and out of range" {
+    let wb = Workbook.new()
+    let s1 = wb.add_worksheet("Ventas")?
+
+    let dup_res = try wb.add_worksheet("Ventas")
+    assert dup_res.is_err()
+
+    let inv_char = try wb.add_worksheet("Hoja[1]")
+    assert inv_char.is_err()
+
+    let inv_quote = try wb.add_worksheet("'Inicio")
+    assert inv_quote.is_err()
+
+    let inv_len = try wb.add_worksheet("NombreDeHojaDemasiadoLargoParaExcel12345")
+    assert inv_len.is_err()
+
+    let oob_row = try wb.write_number(s1, 1048576, 0, 1.0, .None)
+    assert oob_row.is_err()
+
+    let oob_col = try wb.write_str(s1, 0, 16384, "X", .None)
+    assert oob_col.is_err()
+}

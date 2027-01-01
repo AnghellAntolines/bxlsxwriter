@@ -1,0 +1,639 @@
+namespace bxlsxwriter
+
+// Fachada pública amigable de formatos para `bxlsxwriter` (lote F4-02).
+// Toda la API pública (`pub`) reside aquí y delega en el núcleo privado (`src/format.blood`).
+
+/// Color RGB para formatos de celda (valor `Copy`).
+///
+/// Internamente codifica el negro explícito con `LXW_COLOR_BLACK_FLAG` (`0x1000000`)
+/// para distinguirlo del centinela `LXW_COLOR_UNSET` (`0x000000`).
+@derive(Copy, Eq)
+pub struct Color {
+    priv raw: ColorRgb,
+}
+
+/// Convierte un dígito ASCII hexadecimal a su valor numérico de 4 bits.
+priv fn hex_nibble(b: u8) -> Option<u32> {
+    if b >= 48 && b <= 57 {
+        .Some((b - 48).to_u32())
+    } else if b >= 65 && b <= 70 {
+        .Some((b - 65 + 10).to_u32())
+    } else if b >= 97 && b <= 102 {
+        .Some((b - 97 + 10).to_u32())
+    } else {
+        .None
+    }
+}
+
+/// Crea un color a partir de componentes RGB de 8 bits.
+pub fn Color.rgb(r: u8, g: u8, b: u8) -> Color {
+    let packed = (r.to_u32() << 16) | (g.to_u32() << 8) | b.to_u32()
+    Color.rgb_u32(packed)
+}
+
+/// Crea un color a partir de un entero RGB de 24 bits (`0xRRGGBB`).
+pub fn Color.rgb_u32(v: u32) -> Color {
+    let masked = v & LXW_COLOR_MASK
+    if masked == 0 {
+        Color { raw: LXW_COLOR_BLACK_FLAG }
+    } else {
+        Color { raw: masked }
+    }
+}
+
+/// Crea un color a partir de una cadena hexadecimal `#RRGGBB` o `RRGGBB`.
+///
+/// Si la cadena tiene un formato inválido, devuelve `Color.black()`.
+pub fn Color.hex(hex: str) -> Color {
+    let len = hex.len()
+    let offset: u64 = if len == 7 && hex.byte(0) == 35 {
+        1
+    } else if len == 6 {
+        0
+    } else {
+        return Color.black()
+    }
+    let acc: u32 = 0
+    for i in 0..6 {
+        let .Some(nib) = hex_nibble(hex.byte(offset + i)) else {
+            return Color.black()
+        }
+        acc = (acc << 4) | nib
+    }
+    Color.rgb_u32(acc)
+}
+
+/// Color negro (`#000000`).
+pub fn Color.black() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Black) }
+}
+
+/// Color azul (`#0000FF`).
+pub fn Color.blue() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Blue) }
+}
+
+/// Color marrón (`#800000`).
+pub fn Color.brown() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Brown) }
+}
+
+/// Color cian (`#00FFFF`).
+pub fn Color.cyan() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Cyan) }
+}
+
+/// Color gris (`#808080`).
+pub fn Color.gray() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Gray) }
+}
+
+/// Color verde (`#008000`).
+pub fn Color.green() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Green) }
+}
+
+/// Color lima (`#00FF00`).
+pub fn Color.lime() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Lime) }
+}
+
+/// Color magenta (`#FF00FF`).
+pub fn Color.magenta() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Magenta) }
+}
+
+/// Color azul marino (`#000080`).
+pub fn Color.navy() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Navy) }
+}
+
+/// Color naranja (`#FF6600`).
+pub fn Color.orange() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Orange) }
+}
+
+/// Color rosa (`#FF00FF`).
+pub fn Color.pink() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Pink) }
+}
+
+/// Color púrpura (`#800080`).
+pub fn Color.purple() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Purple) }
+}
+
+/// Color rojo (`#FF0000`).
+pub fn Color.red() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Red) }
+}
+
+/// Color plata (`#C0C0C0`).
+pub fn Color.silver() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Silver) }
+}
+
+/// Color blanco (`#FFFFFF`).
+pub fn Color.white() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.White) }
+}
+
+/// Color amarillo (`#FFFF00`).
+pub fn Color.yellow() -> Color {
+    Color { raw: defined_color_to_rgb(DefinedColor.Yellow) }
+}
+
+/// Alineación horizontal y vertical de texto en una celda.
+@derive(Copy, Eq)
+pub enum Align {
+    None,
+    Left,
+    Center,
+    Right,
+    Fill,
+    Justify,
+    CenterAcross,
+    Distributed,
+    VerticalTop,
+    VerticalBottom,
+    VerticalCenter,
+    VerticalJustify,
+    VerticalDistributed,
+}
+
+/// Estilo de borde de celda.
+@derive(Copy, Eq)
+pub enum BorderStyle {
+    None,
+    Thin,
+    Medium,
+    Dashed,
+    Dotted,
+    Thick,
+    Double,
+    Hair,
+    MediumDashed,
+    DashDot,
+    MediumDashDot,
+    DashDotDot,
+    MediumDashDotDot,
+    SlantDashDot,
+}
+
+/// Patrón de relleno de celda.
+@derive(Copy, Eq)
+pub enum Pattern {
+    None,
+    Solid,
+    MediumGray,
+    DarkGray,
+    LightGray,
+    DarkHorizontal,
+    DarkVertical,
+    DarkDown,
+    DarkUp,
+    DarkGrid,
+    DarkTrellis,
+    LightHorizontal,
+    LightVertical,
+    LightDown,
+    LightUp,
+    LightGrid,
+    LightTrellis,
+    Gray125,
+    Gray0625,
+}
+
+/// Convierte `Align` público en su constante numérica del núcleo (`LXW_ALIGN_*`).
+priv fn align_to_u8(align: Align) -> u8 {
+    match align {
+        Align.None => LXW_ALIGN_NONE,
+        Align.Left => LXW_ALIGN_LEFT,
+        Align.Center => LXW_ALIGN_CENTER,
+        Align.Right => LXW_ALIGN_RIGHT,
+        Align.Fill => LXW_ALIGN_FILL,
+        Align.Justify => LXW_ALIGN_JUSTIFY,
+        Align.CenterAcross => LXW_ALIGN_CENTER_ACROSS,
+        Align.Distributed => LXW_ALIGN_DISTRIBUTED,
+        Align.VerticalTop => LXW_ALIGN_VERTICAL_TOP,
+        Align.VerticalBottom => LXW_ALIGN_VERTICAL_BOTTOM,
+        Align.VerticalCenter => LXW_ALIGN_VERTICAL_CENTER,
+        Align.VerticalJustify => LXW_ALIGN_VERTICAL_JUSTIFY,
+        Align.VerticalDistributed => LXW_ALIGN_VERTICAL_DISTRIBUTED,
+    }
+}
+
+/// Convierte `BorderStyle` público en su constante numérica del núcleo (`LXW_BORDER_*`).
+priv fn border_style_to_u8(style: BorderStyle) -> u8 {
+    match style {
+        BorderStyle.None => LXW_BORDER_NONE,
+        BorderStyle.Thin => LXW_BORDER_THIN,
+        BorderStyle.Medium => LXW_BORDER_MEDIUM,
+        BorderStyle.Dashed => LXW_BORDER_DASHED,
+        BorderStyle.Dotted => LXW_BORDER_DOTTED,
+        BorderStyle.Thick => LXW_BORDER_THICK,
+        BorderStyle.Double => LXW_BORDER_DOUBLE,
+        BorderStyle.Hair => LXW_BORDER_HAIR,
+        BorderStyle.MediumDashed => LXW_BORDER_MEDIUM_DASHED,
+        BorderStyle.DashDot => LXW_BORDER_DASH_DOT,
+        BorderStyle.MediumDashDot => LXW_BORDER_MEDIUM_DASH_DOT,
+        BorderStyle.DashDotDot => LXW_BORDER_DASH_DOT_DOT,
+        BorderStyle.MediumDashDotDot => LXW_BORDER_MEDIUM_DASH_DOT_DOT,
+        BorderStyle.SlantDashDot => LXW_BORDER_SLANT_DASH_DOT,
+    }
+}
+
+/// Convierte `Pattern` público en su constante numérica del núcleo (`LXW_PATTERN_*`).
+priv fn pattern_to_u8(pat: Pattern) -> u8 {
+    match pat {
+        Pattern.None => LXW_PATTERN_NONE,
+        Pattern.Solid => LXW_PATTERN_SOLID,
+        Pattern.MediumGray => LXW_PATTERN_MEDIUM_GRAY,
+        Pattern.DarkGray => LXW_PATTERN_DARK_GRAY,
+        Pattern.LightGray => LXW_PATTERN_LIGHT_GRAY,
+        Pattern.DarkHorizontal => LXW_PATTERN_DARK_HORIZONTAL,
+        Pattern.DarkVertical => LXW_PATTERN_DARK_VERTICAL,
+        Pattern.DarkDown => LXW_PATTERN_DARK_DOWN,
+        Pattern.DarkUp => LXW_PATTERN_DARK_UP,
+        Pattern.DarkGrid => LXW_PATTERN_DARK_GRID,
+        Pattern.DarkTrellis => LXW_PATTERN_DARK_TRELLIS,
+        Pattern.LightHorizontal => LXW_PATTERN_LIGHT_HORIZONTAL,
+        Pattern.LightVertical => LXW_PATTERN_LIGHT_VERTICAL,
+        Pattern.LightDown => LXW_PATTERN_LIGHT_DOWN,
+        Pattern.LightUp => LXW_PATTERN_LIGHT_UP,
+        Pattern.LightGrid => LXW_PATTERN_LIGHT_GRID,
+        Pattern.LightTrellis => LXW_PATTERN_LIGHT_TRELLIS,
+        Pattern.Gray125 => LXW_PATTERN_GRAY_125,
+        Pattern.Gray0625 => LXW_PATTERN_GRAY_0625,
+    }
+}
+
+/// Especificación fluida de formato de celda.
+///
+/// Permite encadenar propiedades de fuente, relleno, alineación, bordes,
+/// formato numérico y protección antes de registrar el formato en un libro.
+pub struct FormatSpec {
+    priv is_bold: bool,
+    priv is_italic: bool,
+    priv is_strikeout: bool,
+    priv underline_style: u8,
+    priv font_name_val: str,
+    priv font_size_val: Option<f64>,
+    priv font_color_val: Option<Color>,
+    priv bg_color_val: Option<Color>,
+    priv fg_color_val: Option<Color>,
+    priv pattern_val: Option<Pattern>,
+    priv align_val: Option<Align>,
+    priv valign_val: Option<Align>,
+    priv is_text_wrap: bool,
+    priv rotation_val: Option<i16>,
+    priv indent_val: Option<u8>,
+    priv num_format_val: str,
+    priv bottom_val: Option<BorderStyle>,
+    priv top_val: Option<BorderStyle>,
+    priv left_val: Option<BorderStyle>,
+    priv right_val: Option<BorderStyle>,
+    priv bottom_color_val: Option<Color>,
+    priv top_color_val: Option<Color>,
+    priv left_color_val: Option<Color>,
+    priv right_color_val: Option<Color>,
+    priv is_unlocked: bool,
+    priv is_hidden: bool,
+    priv is_quote_prefix: bool,
+    priv is_shrink: bool,
+    priv reading_order_val: Option<u8>,
+}
+
+/// Crea una especificación de formato vacía con los valores por defecto de Excel.
+pub fn FormatSpec.new() -> FormatSpec {
+    FormatSpec {
+        is_bold: false,
+        is_italic: false,
+        is_strikeout: false,
+        underline_style: LXW_UNDERLINE_NONE,
+        font_name_val: "",
+        font_size_val: .None,
+        font_color_val: .None,
+        bg_color_val: .None,
+        fg_color_val: .None,
+        pattern_val: .None,
+        align_val: .None,
+        valign_val: .None,
+        is_text_wrap: false,
+        rotation_val: .None,
+        indent_val: .None,
+        num_format_val: "",
+        bottom_val: .None,
+        top_val: .None,
+        left_val: .None,
+        right_val: .None,
+        bottom_color_val: .None,
+        top_color_val: .None,
+        left_color_val: .None,
+        right_color_val: .None,
+        is_unlocked: false,
+        is_hidden: false,
+        is_quote_prefix: false,
+        is_shrink: false,
+        reading_order_val: .None,
+    }
+}
+
+/// Activa el estilo negrita en la fuente.
+pub fn FormatSpec.bold(move spec: FormatSpec) -> FormatSpec {
+    spec.is_bold = true
+    spec
+}
+
+/// Activa el estilo cursiva en la fuente.
+pub fn FormatSpec.italic(move spec: FormatSpec) -> FormatSpec {
+    spec.is_italic = true
+    spec
+}
+
+/// Activa el tachado en la fuente.
+pub fn FormatSpec.strikeout(move spec: FormatSpec) -> FormatSpec {
+    spec.is_strikeout = true
+    spec
+}
+
+/// Activa el subrayado simple en la fuente.
+pub fn FormatSpec.underline(move spec: FormatSpec) -> FormatSpec {
+    spec.underline_style = LXW_UNDERLINE_SINGLE
+    spec
+}
+
+/// Activa el subrayado doble en la fuente.
+pub fn FormatSpec.double_underline(move spec: FormatSpec) -> FormatSpec {
+    spec.underline_style = LXW_UNDERLINE_DOUBLE
+    spec
+}
+
+/// Establece el nombre de la fuente.
+pub fn FormatSpec.font_name(move spec: FormatSpec, name: str) -> FormatSpec {
+    spec.font_name_val = name.clone()
+    spec
+}
+
+/// Establece el tamaño de la fuente en puntos (rango válido `[1.0, 409.0]`).
+pub fn FormatSpec.font_size(move spec: FormatSpec, size: f64) -> FormatSpec {
+    spec.font_size_val = .Some(size)
+    spec
+}
+
+/// Establece el color de la fuente.
+pub fn FormatSpec.font_color(move spec: FormatSpec, color: Color) -> FormatSpec {
+    spec.font_color_val = .Some(color)
+    spec
+}
+
+/// Establece el color de fondo del relleno.
+pub fn FormatSpec.bg_color(move spec: FormatSpec, color: Color) -> FormatSpec {
+    spec.bg_color_val = .Some(color)
+    spec
+}
+
+/// Establece el color de primer plano del relleno.
+pub fn FormatSpec.fg_color(move spec: FormatSpec, color: Color) -> FormatSpec {
+    spec.fg_color_val = .Some(color)
+    spec
+}
+
+/// Establece el patrón de relleno de la celda.
+pub fn FormatSpec.pattern(move spec: FormatSpec, pat: Pattern) -> FormatSpec {
+    spec.pattern_val = .Some(pat)
+    spec
+}
+
+/// Establece la alineación horizontal o vertical de la celda.
+pub fn FormatSpec.align(move spec: FormatSpec, alignment: Align) -> FormatSpec {
+    spec.align_val = .Some(alignment)
+    spec
+}
+
+/// Establece la alineación vertical de la celda.
+pub fn FormatSpec.valign(move spec: FormatSpec, alignment: Align) -> FormatSpec {
+    spec.valign_val = .Some(alignment)
+    spec
+}
+
+/// Activa el ajuste automático de texto en varias líneas.
+pub fn FormatSpec.text_wrap(move spec: FormatSpec) -> FormatSpec {
+    spec.is_text_wrap = true
+    spec
+}
+
+/// Establece el ángulo de rotación del texto (`[-90, 90]` o `270` para vertical).
+pub fn FormatSpec.rotation(move spec: FormatSpec, angle: i16) -> FormatSpec {
+    spec.rotation_val = .Some(angle)
+    spec
+}
+
+/// Establece el nivel de sangría del texto.
+pub fn FormatSpec.indent(move spec: FormatSpec, level: u8) -> FormatSpec {
+    spec.indent_val = .Some(level)
+    spec
+}
+
+/// Establece la cadena de formato numérico (por ejemplo `"#,##0.00"`).
+pub fn FormatSpec.num_format(move spec: FormatSpec, format_str: str) -> FormatSpec {
+    spec.num_format_val = format_str.clone()
+    spec
+}
+
+/// Establece el estilo de los cuatro bordes de la celda.
+pub fn FormatSpec.border(move spec: FormatSpec, style: BorderStyle) -> FormatSpec {
+    spec.bottom_val = .Some(style)
+    spec.top_val = .Some(style)
+    spec.left_val = .Some(style)
+    spec.right_val = .Some(style)
+    spec
+}
+
+/// Establece el estilo del borde inferior.
+pub fn FormatSpec.bottom(move spec: FormatSpec, style: BorderStyle) -> FormatSpec {
+    spec.bottom_val = .Some(style)
+    spec
+}
+
+/// Establece el estilo del borde superior.
+pub fn FormatSpec.top(move spec: FormatSpec, style: BorderStyle) -> FormatSpec {
+    spec.top_val = .Some(style)
+    spec
+}
+
+/// Establece el estilo del borde izquierdo.
+pub fn FormatSpec.left(move spec: FormatSpec, style: BorderStyle) -> FormatSpec {
+    spec.left_val = .Some(style)
+    spec
+}
+
+/// Establece el estilo del borde derecho.
+pub fn FormatSpec.right(move spec: FormatSpec, style: BorderStyle) -> FormatSpec {
+    spec.right_val = .Some(style)
+    spec
+}
+
+/// Establece el color de los cuatro bordes de la celda.
+pub fn FormatSpec.border_color(move spec: FormatSpec, color: Color) -> FormatSpec {
+    spec.bottom_color_val = .Some(color)
+    spec.top_color_val = .Some(color)
+    spec.left_color_val = .Some(color)
+    spec.right_color_val = .Some(color)
+    spec
+}
+
+/// Establece el color del borde inferior.
+pub fn FormatSpec.bottom_color(move spec: FormatSpec, color: Color) -> FormatSpec {
+    spec.bottom_color_val = .Some(color)
+    spec
+}
+
+/// Establece el color del borde superior.
+pub fn FormatSpec.top_color(move spec: FormatSpec, color: Color) -> FormatSpec {
+    spec.top_color_val = .Some(color)
+    spec
+}
+
+/// Establece el color del borde izquierdo.
+pub fn FormatSpec.left_color(move spec: FormatSpec, color: Color) -> FormatSpec {
+    spec.left_color_val = .Some(color)
+    spec
+}
+
+/// Establece el color del borde derecho.
+pub fn FormatSpec.right_color(move spec: FormatSpec, color: Color) -> FormatSpec {
+    spec.right_color_val = .Some(color)
+    spec
+}
+
+/// Desbloquea la celda cuando la hoja está protegida.
+pub fn FormatSpec.unlocked(move spec: FormatSpec) -> FormatSpec {
+    spec.is_unlocked = true
+    spec
+}
+
+/// Oculta la fórmula de la celda cuando la hoja está protegida.
+pub fn FormatSpec.hidden(move spec: FormatSpec) -> FormatSpec {
+    spec.is_hidden = true
+    spec
+}
+
+/// Activa el prefijo de comilla simple para texto.
+pub fn FormatSpec.quote_prefix(move spec: FormatSpec) -> FormatSpec {
+    spec.is_quote_prefix = true
+    spec
+}
+
+/// Activa la reducción automática de fuente para ajustar el texto a la celda.
+pub fn FormatSpec.shrink(move spec: FormatSpec) -> FormatSpec {
+    spec.is_shrink = true
+    spec
+}
+
+/// Establece el orden de lectura de la celda.
+pub fn FormatSpec.reading_order(move spec: FormatSpec, order: u8) -> FormatSpec {
+    spec.reading_order_val = .Some(order)
+    spec
+}
+
+/// Convierte una especificación pública `FormatSpec` en un `Format` del núcleo,
+/// aplicando todas las propiedades mediante los setters validados de `src/format.blood`.
+priv fn format_from_spec(spec: FormatSpec) -> Format {
+    let fmt = format_new()
+
+    if spec.is_bold {
+        format_set_bold(mut fmt)
+    }
+    if spec.is_italic {
+        format_set_italic(mut fmt)
+    }
+    if spec.is_strikeout {
+        format_set_font_strikeout(mut fmt)
+    }
+    if spec.underline_style != LXW_UNDERLINE_NONE {
+        format_set_underline(mut fmt, spec.underline_style)
+    }
+    if !spec.font_name_val.is_empty() {
+        format_set_font_name(mut fmt, spec.font_name_val)
+    }
+    if spec.font_size_val is .Some(sz) {
+        format_set_font_size(mut fmt, sz)
+    }
+    if spec.font_color_val is .Some(c) {
+        format_set_font_color(mut fmt, c.raw)
+    }
+
+    if spec.bg_color_val is .Some(c) {
+        format_set_bg_color(mut fmt, c.raw)
+    }
+    if spec.fg_color_val is .Some(c) {
+        format_set_fg_color(mut fmt, c.raw)
+    }
+    if spec.pattern_val is .Some(p) {
+        format_set_pattern(mut fmt, pattern_to_u8(p))
+    }
+
+    if spec.align_val is .Some(a) {
+        format_set_align(mut fmt, align_to_u8(a))
+    }
+    if spec.valign_val is .Some(a) {
+        format_set_valign(mut fmt, align_to_u8(a))
+    }
+    if spec.is_text_wrap {
+        format_set_text_wrap(mut fmt)
+    }
+    if spec.rotation_val is .Some(angle) {
+        format_set_rotation(mut fmt, angle)
+    }
+    if spec.indent_val is .Some(lvl) {
+        format_set_indent(mut fmt, lvl)
+    }
+
+    if !spec.num_format_val.is_empty() {
+        format_set_num_format(mut fmt, spec.num_format_val)
+    }
+
+    if spec.bottom_val is .Some(b) {
+        format_set_bottom(mut fmt, border_style_to_u8(b))
+    }
+    if spec.top_val is .Some(b) {
+        format_set_top(mut fmt, border_style_to_u8(b))
+    }
+    if spec.left_val is .Some(b) {
+        format_set_left(mut fmt, border_style_to_u8(b))
+    }
+    if spec.right_val is .Some(b) {
+        format_set_right(mut fmt, border_style_to_u8(b))
+    }
+    if spec.bottom_color_val is .Some(c) {
+        format_set_bottom_color(mut fmt, c.raw)
+    }
+    if spec.top_color_val is .Some(c) {
+        format_set_top_color(mut fmt, c.raw)
+    }
+    if spec.left_color_val is .Some(c) {
+        format_set_left_color(mut fmt, c.raw)
+    }
+    if spec.right_color_val is .Some(c) {
+        format_set_right_color(mut fmt, c.raw)
+    }
+
+    if spec.is_unlocked {
+        format_set_unlocked(mut fmt)
+    }
+    if spec.is_hidden {
+        format_set_hidden(mut fmt)
+    }
+    if spec.is_quote_prefix {
+        format_set_quote_prefix(mut fmt)
+    }
+    if spec.is_shrink {
+        format_set_shrink(mut fmt)
+    }
+    if spec.reading_order_val is .Some(ord) {
+        format_set_reading_order(mut fmt, ord)
+    }
+
+    fmt
+}
