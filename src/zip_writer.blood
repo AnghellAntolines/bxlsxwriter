@@ -112,6 +112,7 @@ priv struct ZipEntryMeta {
 priv struct ZipWriter {
     priv buf: std.bytes.Bytes,
     priv entries: Vec<ZipEntryMeta>,
+    priv seen_names: Set<str>,
     priv use_zip64: bool,
     priv dos_time: u16,
     priv dos_date: u16,
@@ -129,6 +130,7 @@ priv fn zip_writer_new_zip64(use_zip64: bool) -> ZipWriter {
     ZipWriter {
         buf: std.bytes.Bytes.with_capacity(4096),
         entries: Vec.with_capacity(16),
+        seen_names: Set.new(),
         use_zip64,
         dos_time: ZIP_DOS_TIME_DEFAULT,
         dos_date: ZIP_DOS_DATE_DEFAULT,
@@ -148,10 +150,27 @@ priv fn zip_writer_entry_count(z: ZipWriter) -> u64 {
     z.entries.len()
 }
 
-/// Valida que el nombre de archivo de una entrada ZIP sea no vacío y quepa en 16 bits.
+/// Valida que el nombre de archivo de una entrada ZIP sea no vacío, sin bytes NUL y quepa en 16 bits.
 priv fn zip_validate_filename(filename: str) -> LxwErrorCode {
     let name_len = filename.len()
     if name_len == 0 || name_len > ZIP_MAX_FILENAME_LEN {
+        return LxwErrorCode.ZipParameterError
+    }
+    for i in 0..name_len {
+        if filename.byte(i) == 0 {
+            return LxwErrorCode.ZipParameterError
+        }
+    }
+    LxwErrorCode.NoError
+}
+
+/// Valida el nombre de archivo y verifica que no esté duplicado en el archivo ZIP.
+priv fn zip_validate_entry(z: ZipWriter, filename: str) -> LxwErrorCode {
+    let err = zip_validate_filename(filename)
+    if !lxw_error_is_ok(err) {
+        return err
+    }
+    if z.seen_names.contains(filename) {
         return LxwErrorCode.ZipParameterError
     }
     LxwErrorCode.NoError
@@ -166,7 +185,7 @@ priv fn zip_write_entry_raw(
     uncompressed_size: u64,
     payload: [u8],
 ) -> LxwErrorCode {
-    let err = zip_validate_filename(filename)
+    let err = zip_validate_entry(z, filename)
     if !lxw_error_is_ok(err) {
         return err
     }
@@ -202,6 +221,7 @@ priv fn zip_write_entry_raw(
 
     z.buf.push_bytes(payload)
 
+    let _inserted = z.seen_names.insert(filename.clone())
     z.entries.push(ZipEntryMeta {
         filename: filename.clone(),
         method,
@@ -219,14 +239,17 @@ priv fn zip_write_entry_raw(
 
 /// Añade una entrada al ZIP comprimida mediante raw deflate (`DEFLATE`, método 8).
 priv fn zip_add_entry(mut z: ZipWriter, filename: str, data: [u8]) -> LxwErrorCode {
-    let err = zip_validate_filename(filename)
+    let err = zip_validate_entry(z, filename)
     if !lxw_error_is_ok(err) {
         return err
     }
 
     let crc = crc32(data)
     z.compress_buf.clear()
-    let _written = std.compress.deflate.deflate_with_scratch_into(data, mut z.scratch, mut z.compress_buf)
+    let written = std.compress.deflate.deflate_with_scratch_into(data, mut z.scratch, mut z.compress_buf)
+    if written == 0 || written != z.compress_buf.len() {
+        return LxwErrorCode.ZipInternalError
+    }
     zip_write_entry_raw(mut z, filename, ZIP_METHOD_DEFLATED, crc, data.len(), z.compress_buf.view_of())
 }
 
@@ -238,14 +261,17 @@ priv fn zip_add_entry_stored(mut z: ZipWriter, filename: str, data: [u8]) -> Lxw
 
 /// Añade una entrada eligiendo automáticamente `DEFLATE` si reduce tamaño o `STORED` si no.
 priv fn zip_add_entry_auto(mut z: ZipWriter, filename: str, data: [u8]) -> LxwErrorCode {
-    let err = zip_validate_filename(filename)
+    let err = zip_validate_entry(z, filename)
     if !lxw_error_is_ok(err) {
         return err
     }
 
     let crc = crc32(data)
     z.compress_buf.clear()
-    let _written = std.compress.deflate.deflate_with_scratch_into(data, mut z.scratch, mut z.compress_buf)
+    let written = std.compress.deflate.deflate_with_scratch_into(data, mut z.scratch, mut z.compress_buf)
+    if written == 0 || written != z.compress_buf.len() {
+        return LxwErrorCode.ZipInternalError
+    }
     if z.compress_buf.len() < data.len() {
         zip_write_entry_raw(mut z, filename, ZIP_METHOD_DEFLATED, crc, data.len(), z.compress_buf.view_of())
     } else {

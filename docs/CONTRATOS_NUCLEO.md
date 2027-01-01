@@ -49,3 +49,24 @@ Este documento congela los tipos, códigos de error, constantes y firmas compart
 - **Longitudes y buffers:** `LXW_MD5_SIZE` (`16`), `LXW_SHEETNAME_MAX` (`31`), `LXW_MAX_SHEETNAME_LENGTH` (`127`), `LXW_MAX_COL_NAME_LENGTH` (`5`), `LXW_MAX_ROW_NAME_LENGTH` (`9`), `LXW_MAX_CELL_NAME_LENGTH` (`14`), `LXW_MAX_CELL_RANGE_LENGTH` (`28`), `LXW_MAX_FORMULA_RANGE_LENGTH` (`155`), `LXW_DATETIME_LENGTH` (`20`), `LXW_GUID_LENGTH` (`40`), `LXW_FILENAME_LENGTH` (`128`).
 - **Orientación y formato:** `LXW_PORTRAIT` (`1`), `LXW_LANDSCAPE` (`0`), `LXW_COLOR_UNSET`, `LXW_COLOR_MASK`, `LXW_COLOR_BLACK_FLAG`, `LXW_MIN_FONT_SIZE`, `LXW_MAX_FONT_SIZE`, `LXW_DEFAULT_FONT_NAME`, `LXW_DEFAULT_FONT_FAMILY`, `LXW_DEFAULT_FONT_THEME`.
 - **Esquemas OOXML:** `LXW_SCHEMA_MS`, `LXW_SCHEMA_ROOT`, `LXW_SCHEMA_DRAWING`, `LXW_SCHEMA_OFFICEDOC`, `LXW_SCHEMA_PACKAGE`, `LXW_SCHEMA_DOCUMENT`, `LXW_SCHEMA_CONTENT`.
+
+---
+
+## 4. Decisión sobre `hash_table.c` (lote F0-07)
+
+No se porta `src/hash_table.c` como archivo propio. El núcleo usa directamente las colecciones de `std` (`Map<K, V>`, `Set<K>`, `Vec<T>`) con índices planos `u64`:
+
+- Deduplicación de cadenas compartidas: `Map<str, u64>` (`src/shared_strings.blood`).
+- Nombres de entradas ZIP: `Set<str>` (`src/zip_writer.blood`).
+- Los mapas/índices de hojas, formatos, tablas y gráficos usarán `Vec<T>` + `Map` cuando el acceso sea por clave.
+
+Motivo: mejor localidad de caché, cero nodos enlazados y una sola implementación mantenida en `std`, tal como exige la regla de cero dependencias redundantes.
+
+## 5. Contratos congelados de módulos F0
+
+- `src/utility.blood`: coordenadas A1, rangos, UTF-8/UTF-16, comillas de hoja, `strerror`.
+- `src/utility_date.blood`: validación/serialización de fechas Excel 1900/1904, unixtime, versión y `hash_password`.
+- `src/md5.blood`: `Md5Ctx`, `md5_init/update/final`, `md5_bytes`, `md5_hex`, `md5_str_hex`.
+- `src/xmlwriter.blood`: `XmlWriter`, `XmlAttr`, funciones `xml_*`, escapes y `xml_attr_*`.
+- `src/zip_writer.blood`: `ZipWriter`, `zip_writer_new/new_zip64`, `zip_add_entry`, `zip_add_entry_stored`, `zip_add_entry_auto`, `zip_writer_finish`, `crc32`; rechaza nombres duplicados o con NUL.
+- `src/shared_strings.blood`: `Sst`, `sst_new`, `sst_get_index`, `sst_string_count`, `sst_unique_count`, `sst_element_index`, `sst_assemble_xml_file`.

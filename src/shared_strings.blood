@@ -1,0 +1,140 @@
+namespace bxlsxwriter
+
+// Tabla de cadenas compartidas (`xl/sharedStrings.xml`).
+// Portado directo desde `upstream/libxlsxwriter/src/shared_strings.c` y `shared_strings.h`.
+// Sustituye el árbol RB y la lista enlazada de C por `Vec<SstElement>` en orden de inserción
+// y `Map<str, u64>` para deduplicación O(1).
+
+/// Espacio de nombres XML principal de SpreadsheetML (`shared_strings.c: _write_sst`).
+priv const SST_XMLNS: str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+
+/// Elemento individual de la tabla de cadenas compartidas (`shared_strings.h: struct sst_element`).
+priv struct SstElement {
+    priv index: u64,
+    priv text: str,
+    priv is_rich: bool,
+}
+
+/// Tabla de cadenas compartidas (`shared_strings.h: struct lxw_sst`).
+priv struct Sst {
+    priv string_count: u32,
+    priv unique_count: u32,
+    priv elements: Vec<SstElement>,
+    priv index_by_text: Map<str, u64>,
+}
+
+/// Crea una nueva tabla de cadenas compartidas vacía (`shared_strings.c: lxw_sst_new`).
+priv fn sst_new() -> Sst {
+    Sst {
+        string_count: 0,
+        unique_count: 0,
+        elements: Vec.new<SstElement>(),
+        index_by_text: Map.new<str, u64>(),
+    }
+}
+
+/// Inserta o busca una cadena en la tabla y devuelve su índice único (`shared_strings.c: lxw_get_sst_index`).
+/// Incrementa `string_count` siempre; `unique_count` y el índice solo se incrementan si la cadena es nueva.
+/// La clave de deduplicación es únicamente `text` (igual que `_element_cmp` en C).
+priv fn sst_get_index(mut sst: Sst, text: str, is_rich: bool) -> u64 {
+    sst.string_count += 1
+
+    if sst.index_by_text.lookup(text) is .Some(existing_idx) {
+        return existing_idx
+    }
+
+    let idx = sst.unique_count.to_u64()
+    sst.elements.push(SstElement {
+        index: idx,
+        text: text.clone(),
+        is_rich: is_rich,
+    })
+    sst.index_by_text.insert(text.clone(), idx)
+    sst.unique_count += 1
+    idx
+}
+
+/// Devuelve el número total de referencias a cadenas registradas (`shared_strings.h: string_count`).
+priv fn sst_string_count(sst: Sst) -> u32 {
+    sst.string_count
+}
+
+/// Devuelve el número de cadenas únicas almacenadas (`shared_strings.h: unique_count`).
+priv fn sst_unique_count(sst: Sst) -> u32 {
+    sst.unique_count
+}
+
+/// Devuelve el índice único de un `SstElement` (`shared_strings.h: sst_element.index`).
+priv fn sst_element_index(elem: SstElement) -> u64 {
+    elem.index
+}
+
+/// Ensambla el archivo XML `sharedStrings.xml` completo en memoria (`shared_strings.c: lxw_sst_assemble_xml_file`).
+priv fn sst_assemble_xml_file(sst: Sst) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(256 + sst.elements.len() * 32)
+
+    xml_declaration(mut w)
+    write_sst_open_tag(mut w, sst.string_count, sst.unique_count)
+    write_sst_strings(mut w, sst.elements)
+    xml_end_tag(mut w, "sst")
+
+    xml_writer_into_bytes(move w)
+}
+
+/// Escribe la etiqueta de apertura `<sst ...>` (`shared_strings.c: _write_sst`).
+priv fn write_sst_open_tag(mut w: XmlWriter, string_count: u32, unique_count: u32) {
+    let count_str = ""
+    std.text.push_u64(mut count_str, string_count.to_u64())
+
+    let unique_str = ""
+    std.text.push_u64(mut unique_str, unique_count.to_u64())
+
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", SST_XMLNS),
+        xml_attr_str("count", count_str),
+        xml_attr_str("uniqueCount", unique_str),
+    ]
+    xml_start_tag(mut w, "sst", attrs)
+}
+
+/// Escribe todas las entradas `<si>` en orden de inserción (`shared_strings.c: _write_sst_strings`).
+priv fn write_sst_strings(mut w: XmlWriter, elements: Vec<SstElement>) {
+    for elem in elements {
+        if elem.is_rich {
+            xml_rich_si_element(mut w, elem.text)
+        } else {
+            write_si(mut w, elem.text)
+        }
+    }
+}
+
+/// Escribe una entrada `<si><t>...</t></si>` escapando caracteres de control (`shared_strings.c: _write_si`).
+priv fn write_si(mut w: XmlWriter, text: str) {
+    xml_start_tag(mut w, "si", [])
+
+    if has_control_characters(text) {
+        let escaped = escape_control_characters(text)
+        write_t(mut w, escaped)
+    } else {
+        write_t(mut w, text)
+    }
+
+    xml_end_tag(mut w, "si")
+}
+
+/// Escribe el elemento `<t>` preservando espacios iniciales o finales ASCII (`shared_strings.c: _write_t`).
+priv fn write_t(mut w: XmlWriter, text: str) {
+    let len = text.len()
+    let preserve = len > 0 && (is_ascii_space(text.byte(0)) || is_ascii_space(text.byte(len - 1)))
+
+    if preserve {
+        xml_data_element(mut w, "t", text, [xml_attr_str("xml:space", "preserve")])
+    } else {
+        xml_data_element(mut w, "t", text, [])
+    }
+}
+
+/// Indica si un byte es espacio en blanco ASCII según `isspace` de C (`' '`, `\t`, `\n`, `\v`, `\f`, `\r`).
+priv fn is_ascii_space(b: u8) -> bool {
+    b == 32 || (b >= 9 && b <= 13)
+}

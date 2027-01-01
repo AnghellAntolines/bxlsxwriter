@@ -248,3 +248,254 @@ test "zip reject empty filename" {
     assert zip_add_entry_auto(mut z, "", data) == LxwErrorCode.ZipParameterError
     assert zip_writer_entry_count(z) == 0
 }
+
+test "zip zero entries zip32 and forced zip64" {
+    let z32 = zip_writer_new()
+    let out32 = zip_writer_finish(move z32)
+    let raw32 = out32.view_of()
+    assert raw32.len() == 22
+    assert test_read_u32_le(raw32, 0) == ZIP_EOCD_SIG
+    assert test_read_u16_le(raw32, 8) == 0
+    assert test_read_u16_le(raw32, 10) == 0
+    assert test_read_u32_le(raw32, 12) == 0
+    assert test_read_u32_le(raw32, 16) == 0
+    assert test_read_u16_le(raw32, 20) == 0
+
+    let z64 = zip_writer_new_zip64(true)
+    let out64 = zip_writer_finish(move z64)
+    let raw64 = out64.view_of()
+    assert raw64.len() == 56 + 20 + 22
+    assert test_read_u32_le(raw64, 0) == ZIP_EOCD64_SIG
+    assert test_read_u64_le(raw64, 24) == 0
+    assert test_read_u64_le(raw64, 32) == 0
+    assert test_read_u64_le(raw64, 40) == 0
+    assert test_read_u64_le(raw64, 48) == 0
+    assert test_read_u32_le(raw64, 56) == ZIP_EOCD64_LOCATOR_SIG
+    assert test_read_u64_le(raw64, 64) == 0
+    assert test_read_u32_le(raw64, 76) == ZIP_EOCD_SIG
+    assert test_read_u16_le(raw64, 84) == 0xFFFF
+    assert test_read_u16_le(raw64, 86) == 0xFFFF
+    assert test_read_u32_le(raw64, 88) == 0xFFFFFFFF
+    assert test_read_u32_le(raw64, 92) == 0xFFFFFFFF
+}
+
+test "zip empty file stored deflate and auto" {
+    let z = zip_writer_new()
+    let empty: [u8] = []
+    assert crc32(empty) == 0x00000000
+
+    assert zip_add_entry_stored(mut z, "vacio_stored.txt", empty) == LxwErrorCode.NoError
+    assert zip_add_entry(mut z, "vacio_deflate.txt", empty) == LxwErrorCode.NoError
+    assert zip_add_entry_auto(mut z, "vacio_auto.txt", empty) == LxwErrorCode.NoError
+    assert zip_writer_entry_count(z) == 3
+
+    let out = zip_writer_finish(move z)
+    let raw = out.view_of()
+
+    // Entrada 1: STORED, 0 bytes, CRC 0.
+    assert test_read_u16_le(raw, 8) == ZIP_METHOD_STORED
+    assert test_read_u32_le(raw, 14) == 0
+    assert test_read_u32_le(raw, 18) == 0
+    assert test_read_u32_le(raw, 22) == 0
+    let e2_off = 30 + test_read_u16_le(raw, 26).to_u64()
+
+    // Entrada 2: DEFLATE, tamaño descomprimido 0, inflate_raw devuelve vacío.
+    assert test_read_u32_le(raw, e2_off) == ZIP_LOCAL_HEADER_SIG
+    assert test_read_u16_le(raw, e2_off + 8) == ZIP_METHOD_DEFLATED
+    assert test_read_u32_le(raw, e2_off + 14) == 0
+    let e2_comp = test_read_u32_le(raw, e2_off + 18).to_u64()
+    assert test_read_u32_le(raw, e2_off + 22) == 0
+    assert e2_comp > 0
+    let e2_name = test_read_u16_le(raw, e2_off + 26).to_u64()
+    let e2_data = e2_off + 30 + e2_name
+    let inflated: Vec<u8> = std.compress.deflate.inflate_raw(raw[e2_data..e2_data + e2_comp], std.u64.MAX) catch {
+        err => {
+            dbg(err)
+            assert false
+            Vec.new()
+        },
+    }
+    assert inflated.is_empty()
+
+    // Entrada 3: AUTO sobre vacío debe elegir STORED (deflate no reduce 0 bytes).
+    let e3_off = e2_data + e2_comp
+    assert test_read_u32_le(raw, e3_off) == ZIP_LOCAL_HEADER_SIG
+    assert test_read_u16_le(raw, e3_off + 8) == ZIP_METHOD_STORED
+    assert test_read_u32_le(raw, e3_off + 14) == 0
+    assert test_read_u32_le(raw, e3_off + 18) == 0
+    assert test_read_u32_le(raw, e3_off + 22) == 0
+}
+
+test "zip binary data all bytes and auto incompressible fallback" {
+    let z = zip_writer_new()
+    let bin_all: Vec<u8> = Vec.with_capacity(256)
+    for i in 0..256 {
+        bin_all.push(i.to_u8())
+    }
+
+    // Secuencia pseudoaleatoria (LCG) no comprimible para verificar fallback a STORED en auto.
+    let noise: Vec<u8> = Vec.with_capacity(128)
+    let state: u64 = 0x12345678
+    for _i in 0..128 {
+        state = (state * 1664525 + 1013904223) & 0xFFFFFFFF
+        noise.push(((state >> 24) & 0xFF).to_u8())
+    }
+
+    assert zip_add_entry(mut z, "all_bytes.bin", bin_all.view_of()) == LxwErrorCode.NoError
+    assert zip_add_entry_auto(mut z, "noise.bin", noise.view_of()) == LxwErrorCode.NoError
+
+    let out = zip_writer_finish(move z)
+    let raw = out.view_of()
+
+    // Verificar roundtrip de los 256 bytes en entrada 1.
+    let comp1 = test_read_u32_le(raw, 18).to_u64()
+    let name1 = test_read_u16_le(raw, 26).to_u64()
+    let data1 = 30 + name1
+    let inflated: Vec<u8> = std.compress.deflate.inflate_raw(raw[data1..data1 + comp1], std.u64.MAX) catch {
+        err => {
+            dbg(err)
+            assert false
+            Vec.new()
+        },
+    }
+    assert std.bytes.cmp(inflated.view_of(), bin_all.view_of()) == Ordering.Equal
+    assert test_read_u32_le(raw, 14) == crc32(bin_all.view_of())
+
+    // Entrada 2 (ruido incompresible en auto) debe usar STORED y conservar bytes exactos.
+    let e2_off = data1 + comp1
+    assert test_read_u32_le(raw, e2_off) == ZIP_LOCAL_HEADER_SIG
+    assert test_read_u16_le(raw, e2_off + 8) == ZIP_METHOD_STORED
+    assert test_read_u32_le(raw, e2_off + 18) == 128
+    assert test_read_u32_le(raw, e2_off + 22) == 128
+    let name2 = test_read_u16_le(raw, e2_off + 26).to_u64()
+    let data2 = e2_off + 30 + name2
+    assert std.bytes.cmp(raw[data2..data2 + 128], noise.view_of()) == Ordering.Equal
+}
+
+test "zip duplicate filename and nul byte rejected" {
+    let z = zip_writer_new()
+    let d1: [u8] = "uno"
+    let d2: [u8] = "dos"
+
+    assert zip_add_entry_stored(mut z, "dup.txt", d1) == LxwErrorCode.NoError
+    assert zip_add_entry_stored(mut z, "dup.txt", d2) == LxwErrorCode.ZipParameterError
+    assert zip_add_entry(mut z, "dup.txt", d2) == LxwErrorCode.ZipParameterError
+    assert zip_add_entry_auto(mut z, "dup.txt", d2) == LxwErrorCode.ZipParameterError
+    assert zip_add_entry_stored(mut z, "bad\0name.txt", d2) == LxwErrorCode.ZipParameterError
+    assert zip_writer_entry_count(z) == 1
+
+    let out = zip_writer_finish(move z)
+    let raw = out.view_of()
+    let eocd_off = raw.len() - 22
+    assert test_read_u16_le(raw, eocd_off + 8) == 1
+    assert test_read_u16_le(raw, eocd_off + 10) == 1
+}
+
+test "zip utf8 filename flag and exact byte length" {
+    let z = zip_writer_new()
+    let fname = "datos/añó_€_日本語.txt"
+    let fname_bytes: [u8] = fname
+    let payload: [u8] = "contenido utf8"
+
+    assert zip_add_entry_stored(mut z, fname, payload) == LxwErrorCode.NoError
+    let out = zip_writer_finish(move z)
+    let raw = out.view_of()
+
+    // LFH: bit 11 UTF-8 activo y longitud en bytes UTF-8.
+    assert test_read_u16_le(raw, 6) == ZIP_FLAG_UTF8
+    let lfh_name_len = test_read_u16_le(raw, 26).to_u64()
+    assert lfh_name_len == fname_bytes.len()
+    assert (std.text.from_utf8_slice(raw[30..30 + lfh_name_len]) ?? "") == fname
+
+    // CDFH: bit 11 UTF-8 activo y mismo nombre UTF-8.
+    let eocd_off = raw.len() - 22
+    let cd_off = test_read_u32_le(raw, eocd_off + 16).to_u64()
+    assert test_read_u16_le(raw, cd_off + 8) == ZIP_FLAG_UTF8
+    let cd_name_len = test_read_u16_le(raw, cd_off + 28).to_u64()
+    assert cd_name_len == fname_bytes.len()
+    assert (std.text.from_utf8_slice(raw[cd_off + 46..cd_off + 46 + cd_name_len]) ?? "") == fname
+}
+
+test "zip64 automatic central header thresholds" {
+    // Caso 1: solo offset >= 0xFFFFFFFF con use_zip64=false -> extra field de 12 bytes (4 + 8 offset).
+    let b1 = std.bytes.Bytes.new()
+    let m1 = ZipEntryMeta {
+        filename: "big_offset.bin",
+        method: ZIP_METHOD_STORED,
+        crc32: 0x11223344,
+        compressed_size: 100,
+        uncompressed_size: 100,
+        local_header_offset: 0x1_0000_0005,
+        dos_time: ZIP_DOS_TIME_DEFAULT,
+        dos_date: ZIP_DOS_DATE_DEFAULT,
+        use_zip64: false,
+    }
+    zip_write_central_header(mut b1, m1)
+    let r1 = b1.view_of()
+    assert test_read_u16_le(r1, 4) == ZIP_VERSION_45
+    assert test_read_u16_le(r1, 6) == ZIP_VERSION_45
+    assert test_read_u32_le(r1, 20) == 100
+    assert test_read_u32_le(r1, 24) == 100
+    assert test_read_u16_le(r1, 30) == 12
+    assert test_read_u32_le(r1, 42) == 0xFFFFFFFF
+    let ex1 = 46 + 14
+    assert test_read_u16_le(r1, ex1) == ZIP_EXTRA_ZIP64_ID
+    assert test_read_u16_le(r1, ex1 + 2) == 8
+    assert test_read_u64_le(r1, ex1 + 4) == 0x1_0000_0005
+
+    // Caso 2: solo tamaños >= 0xFFFFFFFF con use_zip64=false -> extra field de 20 bytes (4 + 16 sizes).
+    let b2 = std.bytes.Bytes.new()
+    let m2 = ZipEntryMeta {
+        filename: "big_size.bin",
+        method: ZIP_METHOD_DEFLATED,
+        crc32: 0x55667788,
+        compressed_size: 0x0000_0000_8000_0000,
+        uncompressed_size: 0x0000_0001_0000_0000,
+        local_header_offset: 4096,
+        dos_time: ZIP_DOS_TIME_DEFAULT,
+        dos_date: ZIP_DOS_DATE_DEFAULT,
+        use_zip64: false,
+    }
+    zip_write_central_header(mut b2, m2)
+    let r2 = b2.view_of()
+    assert test_read_u16_le(r2, 4) == ZIP_VERSION_45
+    assert test_read_u32_le(r2, 20) == 0xFFFFFFFF
+    assert test_read_u32_le(r2, 24) == 0xFFFFFFFF
+    assert test_read_u16_le(r2, 30) == 20
+    assert test_read_u32_le(r2, 42) == 4096
+    let ex2 = 46 + 12
+    assert test_read_u16_le(r2, ex2) == ZIP_EXTRA_ZIP64_ID
+    assert test_read_u16_le(r2, ex2 + 2) == 16
+    assert test_read_u64_le(r2, ex2 + 4) == 0x0000_0001_0000_0000
+    assert test_read_u64_le(r2, ex2 + 12) == 0x0000_0000_8000_0000
+}
+
+test "zip64 automatic trigger at 65535 entries" {
+    let z = zip_writer_new()
+    let payload: [u8] = "x"
+    for i in 0..65535 {
+        let name = "f$i"
+        assert zip_add_entry_stored(mut z, name, payload) == LxwErrorCode.NoError
+    }
+    assert zip_writer_entry_count(z) == 65535
+
+    let out = zip_writer_finish(move z)
+    let raw = out.view_of()
+
+    let eocd_off = raw.len() - 22
+    let loc_off = eocd_off - 20
+    let eocd64_off = loc_off - 56
+
+    assert test_read_u32_le(raw, eocd_off) == ZIP_EOCD_SIG
+    assert test_read_u16_le(raw, eocd_off + 8) == 0xFFFF
+    assert test_read_u16_le(raw, eocd_off + 10) == 0xFFFF
+    assert test_read_u32_le(raw, eocd_off + 12) != 0xFFFFFFFF
+    assert test_read_u32_le(raw, eocd_off + 16) != 0xFFFFFFFF
+
+    assert test_read_u32_le(raw, loc_off) == ZIP_EOCD64_LOCATOR_SIG
+    assert test_read_u64_le(raw, loc_off + 8) == eocd64_off
+
+    assert test_read_u32_le(raw, eocd64_off) == ZIP_EOCD64_SIG
+    assert test_read_u64_le(raw, eocd64_off + 24) == 65535
+    assert test_read_u64_le(raw, eocd64_off + 32) == 65535
+}

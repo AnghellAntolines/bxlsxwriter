@@ -1,0 +1,126 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/shared_strings.blood` (`shared_strings.c`).
+// Portado directo desde `upstream/libxlsxwriter/test/unit/sst/test_shared_strings.c`.
+
+/// Convierte el resultado de `sst_assemble_xml_file` a `str` para aserciones en pruebas.
+priv fn sst_xml_str(sst: Sst) -> str fails { std.Malformed } {
+    sst_assemble_xml_file(sst).into_str()?
+}
+
+test "sst01 replica XML exacto de upstream con duplicados" {
+    let sst = sst_new()
+
+    assert sst_get_index(mut sst, "neptune", false) == 0
+    assert sst_get_index(mut sst, "neptune", false) == 0
+    assert sst_get_index(mut sst, "neptune", false) == 0
+    assert sst_get_index(mut sst, "mars", false) == 1
+    assert sst_get_index(mut sst, "mars", false) == 1
+    assert sst_get_index(mut sst, "venus", false) == 2
+    assert sst_get_index(mut sst, "venus", false) == 2
+
+    assert sst_string_count(sst) == 7
+    assert sst_unique_count(sst) == 3
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"7\" uniqueCount=\"3\">")
+    exp.push("<si><t>neptune</t></si>")
+    exp.push("<si><t>mars</t></si>")
+    exp.push("<si><t>venus</t></si>")
+    exp.push("</sst>")
+
+    assert sst_xml_str(sst)? == exp
+}
+
+test "sst02 replica XML exacto de upstream con xml:space preserve" {
+    let sst = sst_new()
+
+    assert sst_get_index(mut sst, "abcdefg", false) == 0
+    assert sst_get_index(mut sst, "   abcdefg", false) == 1
+    assert sst_get_index(mut sst, "abcdefg   ", false) == 2
+
+    assert sst_string_count(sst) == 3
+    assert sst_unique_count(sst) == 3
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"3\" uniqueCount=\"3\">")
+    exp.push("<si><t>abcdefg</t></si>")
+    exp.push("<si><t xml:space=\"preserve\">   abcdefg</t></si>")
+    exp.push("<si><t xml:space=\"preserve\">abcdefg   </t></si>")
+    exp.push("</sst>")
+
+    assert sst_xml_str(sst)? == exp
+}
+
+test "sst deduplica por texto ignorando is_rich y mantiene orden de insercion" {
+    let sst = sst_new()
+
+    let i0 = sst_get_index(mut sst, "alfa", false)
+    let i1 = sst_get_index(mut sst, "beta", false)
+    let i2 = sst_get_index(mut sst, "alfa", true)
+    let i3 = sst_get_index(mut sst, "gamma", false)
+
+    assert i0 == 0
+    assert i1 == 1
+    assert i2 == 0
+    assert i3 == 2
+    assert sst_string_count(sst) == 4
+    assert sst_unique_count(sst) == 3
+
+    assert sst_element_index(sst.elements[0]) == 0
+    assert sst_element_index(sst.elements[1]) == 1
+    assert sst_element_index(sst.elements[2]) == 2
+    assert sst.elements[0].text == "alfa"
+    assert sst.elements[1].text == "beta"
+    assert sst.elements[2].text == "gamma"
+}
+
+test "sst escribe strings ricos sin escapar dentro de si" {
+    let sst = sst_new()
+    let rich = "<r><rPr><b/></rPr><t>Negrita &amp; Color</t></r>"
+
+    assert sst_get_index(mut sst, rich, true) == 0
+    assert sst_get_index(mut sst, "plano <1>", false) == 1
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"2\" uniqueCount=\"2\">")
+    exp.push("<si><r><rPr><b/></rPr><t>Negrita &amp; Color</t></r></si>")
+    exp.push("<si><t>plano &lt;1&gt;</t></si>")
+    exp.push("</sst>")
+
+    assert sst_xml_str(sst)? == exp
+}
+
+test "sst escapa caracteres de control en texto normal pero no en rich string" {
+    let sst = sst_new()
+
+    assert sst_get_index(mut sst, "a\x01b\x1Fc", false) == 0
+    assert sst_get_index(mut sst, "<r><t>a\x01b</t></r>", true) == 1
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"2\" uniqueCount=\"2\">")
+    exp.push("<si><t>a_x0001_b_x001F_c</t></si>")
+    exp.push("<si><r><t>a\x01b</t></r></si>")
+    exp.push("</sst>")
+
+    assert sst_xml_str(sst)? == exp
+}
+
+test "sst preserva espacios iniciales o finales ASCII y maneja cadena vacia" {
+    let sst = sst_new()
+
+    assert sst_get_index(mut sst, "", false) == 0
+    assert sst_get_index(mut sst, "\thola", false) == 1
+    assert sst_get_index(mut sst, "hola\n", false) == 2
+    assert sst_get_index(mut sst, " ", false) == 3
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"4\" uniqueCount=\"4\">")
+    exp.push("<si><t></t></si>")
+    exp.push("<si><t xml:space=\"preserve\">\thola</t></si>")
+    exp.push("<si><t xml:space=\"preserve\">hola\n</t></si>")
+    exp.push("<si><t xml:space=\"preserve\"> </t></si>")
+    exp.push("</sst>")
+
+    assert sst_xml_str(sst)? == exp
+}
