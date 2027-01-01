@@ -1,0 +1,115 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/utility_date.blood` (`utility.c`).
+
+priv fn approx_eq(a: f64, b: f64) -> bool {
+    let diff = a - b
+    let abs_diff = if diff < 0.0 { -diff } else { diff }
+    abs_diff < 1e-12
+}
+
+test "datetime_validate casos validos e invalidos" {
+    assert datetime_validate(datetime_new(2025, 10, 30, 21, 7, 0.0)) == LxwErrorCode.NoError
+    assert datetime_validate(datetime_new(0, 0, 0, 21, 7, 0.0)) == LxwErrorCode.NoError
+    assert datetime_validate(datetime_new(1899, 12, 31, 21, 7, 0.0)) == LxwErrorCode.NoError
+    assert datetime_validate(datetime_new(9999, 12, 31, 23, 59, 59.999)) == LxwErrorCode.NoError
+
+    // Campos inválidos (test_datetime_validate04..09)
+    assert datetime_validate(datetime_new(1800, 10, 30, 21, 7, 0.0)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(10000, 1, 1, 0, 0, 0.0)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(1900, 0, 1, 0, 0, 0.0)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(1900, 13, 30, 21, 7, 0.0)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(1900, 1, 0, 0, 0, 0.0)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(1900, 10, 32, 21, 7, 0.0)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(1900, 1, 1, -1, 0, 0.0)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(1900, 1, 1, 24, 7, 0.0)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(1900, 1, 1, 21, -1, 0.0)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(1900, 1, 1, 21, 60, 0.0)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(1900, 1, 1, 21, 7, -0.001)) == LxwErrorCode.DatetimeValidation
+    assert datetime_validate(datetime_new(1900, 1, 1, 21, 7, 60.0)) == LxwErrorCode.DatetimeValidation
+}
+
+test "datetime_to_excel_datetime epoca 1900 y casos especiales" {
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(1899, 12, 31, 0, 0, 0.0)), 0.0)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(1899, 12, 31, 12, 0, 0.0)), 0.5)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(1900, 1, 1, 0, 0, 0.0)), 1.0)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(1900, 2, 28, 0, 0, 0.0)), 59.0)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(1900, 2, 29, 0, 0, 0.0)), 60.0)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(1900, 2, 29, 12, 0, 0.0)), 60.5)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(1900, 3, 1, 0, 0, 0.0)), 61.0)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(1904, 1, 1, 0, 0, 0.0)), 1462.0)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(1904, 2, 29, 0, 0, 0.0)), 1521.0)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(2000, 1, 1, 0, 0, 0.0)), 36526.0)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(2000, 2, 29, 0, 0, 0.0)), 36585.0)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(2013, 2, 28, 12, 0, 0.0)), 41333.5)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(9999, 12, 31, 23, 59, 59.0)), 2958465.999988426)
+
+    // Fecha inválida retorna 0.0.
+    assert datetime_to_excel_datetime(datetime_new(1800, 1, 1, 0, 0, 0.0)) == 0.0
+    assert datetime_to_excel_datetime(datetime_new(1900, 1, 0, 0, 0, 0.0)) == 0.0
+}
+
+test "datetime_to_excel_date_with_epoch epoca 1904 y bisiestos" {
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(1904, 1, 1, 0, 0, 0.0), true), 0.0)
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(1904, 2, 29, 0, 0, 0.0), true), 59.0)
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(1904, 3, 1, 0, 0, 0.0), true), 60.0)
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(1907, 3, 1, 0, 0, 0.0), true), 1155.0)
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(1999, 12, 31, 0, 0, 0.0), true), 35063.0)
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(2000, 1, 1, 0, 0, 0.0), true), 35064.0)
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(2000, 2, 29, 0, 0, 0.0), true), 35123.0)
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(2400, 12, 31, 0, 0, 0.0), true), 181526.0)
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(9999, 12, 31, 0, 0, 0.0), true), 2957003.0)
+}
+
+test "datetime_to_excel_date_with_epoch solo hora 0-0-0" {
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(0, 0, 0, 0, 0, 0.0)), 0.0)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(0, 0, 0, 12, 0, 0.0)), 0.5)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(0, 0, 0, 0, 15, 20.213)), 1.0650613425925924e-2)
+    assert approx_eq(datetime_to_excel_datetime(datetime_new(0, 0, 0, 23, 59, 59.999)), 0.99999998842592586)
+
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(0, 0, 0, 0, 0, 0.0), true), 0.0)
+    assert approx_eq(datetime_to_excel_date_with_epoch(datetime_new(0, 0, 0, 12, 0, 0.0), true), 0.5)
+}
+
+test "unixtime_to_excel_date y epoca 1904" {
+    assert approx_eq(unixtime_to_excel_date(-2209075200), 0.0)
+    assert approx_eq(unixtime_to_excel_date(-2209032000), 0.5)
+    assert approx_eq(unixtime_to_excel_date(-2203977600), 59.0)
+    assert approx_eq(unixtime_to_excel_date(-2203891200), 61.0)
+    assert approx_eq(unixtime_to_excel_date(0), 25569.0)
+    assert approx_eq(unixtime_to_excel_date(43200), 25569.5)
+    assert approx_eq(unixtime_to_excel_date(946684800), 36526.0)
+    assert approx_eq(unixtime_to_excel_date(946728000), 36526.5)
+    assert approx_eq(unixtime_to_excel_date(253370764800), 2958101.0)
+
+    assert approx_eq(unixtime_to_excel_date_with_epoch(-2082844800, true), 0.0)
+    assert approx_eq(unixtime_to_excel_date_with_epoch(-2082801600, true), 0.5)
+    assert approx_eq(unixtime_to_excel_date_with_epoch(0, true), 24107.0)
+    assert approx_eq(unixtime_to_excel_date_with_epoch(43200, true), 24107.5)
+    assert approx_eq(unixtime_to_excel_date_with_epoch(946684800, true), 35064.0)
+    assert approx_eq(unixtime_to_excel_date_with_epoch(946728000, true), 35064.5)
+}
+
+test "version y version_id" {
+    assert version() == "1.2.5"
+    assert version_id() == 125
+}
+
+test "hash_password casos upstream y vacio" {
+    assert hash_password("") == 0
+    assert hash_password("password") == 0x83AF
+    assert hash_password("abcdef") == 0xDF7F
+    assert hash_password("This is a longer phrase") == 0xD14E
+    assert hash_password("0") == 0xCE2A
+    assert hash_password("01") == 0xCEED
+    assert hash_password("012") == 0xCF7C
+    assert hash_password("0123") == 0xCC4B
+    assert hash_password("01234") == 0xCACA
+    assert hash_password("012345") == 0xC789
+    assert hash_password("0123456") == 0xDC88
+    assert hash_password("01234567") == 0xEB87
+    assert hash_password("012345678") == 0x9B86
+    assert hash_password("0123456789") == 0xFF84
+    assert hash_password("01234567890") == 0xFF86
+    assert hash_password("0123456789012345678901234567890") == 0xD2D3
+}
