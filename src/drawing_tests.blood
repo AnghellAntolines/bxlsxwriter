@@ -1,0 +1,141 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/drawing.blood` (`drawing.c`).
+// Portado directo desde `upstream/libxlsxwriter/test/unit/drawing/`.
+
+/// Convierte el resultado de `drawing_assemble_xml_file` a `str` para aserciones en pruebas.
+priv fn drawing_xml_str(d: Drawing) -> str fails { std.Malformed } {
+    drawing_assemble_xml_file(d).into_str()?
+}
+
+test "drawing declaracion xml replica upstream test_drawing_xml_declaration" {
+    let w = xml_writer_new()
+    drawing_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "drawing_image01 replica XML exacto de upstream test_drawing_image" {
+    let d = drawing_new()
+    d.embedded = true
+
+    let obj = drawing_object_new()
+    obj.kind = DrawingType.Image
+    obj.anchor = DrawingAnchor.MoveDontSize
+    obj.from = drawing_coords_new(2, 1, 0.0, 0.0)
+    obj.to = drawing_coords_new(3, 6, 533257.0, 190357.0)
+    obj.description = "republic.png"
+    obj.col_absolute = 1219200
+    obj.row_absolute = 190500
+    obj.width = 1142857
+    obj.height = 1142857
+    obj.rel_index = 1
+
+    drawing_add_object(mut d, move obj)
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">")
+    exp.push("<xdr:twoCellAnchor editAs=\"oneCell\">")
+    exp.push("<xdr:from><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>")
+    exp.push("<xdr:to><xdr:col>3</xdr:col><xdr:colOff>533257</xdr:colOff><xdr:row>6</xdr:row><xdr:rowOff>190357</xdr:rowOff></xdr:to>")
+    exp.push("<xdr:pic>")
+    exp.push("<xdr:nvPicPr>")
+    exp.push("<xdr:cNvPr id=\"2\" name=\"Picture 1\" descr=\"republic.png\"/>")
+    exp.push("<xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr>")
+    exp.push("</xdr:nvPicPr>")
+    exp.push("<xdr:blipFill>")
+    exp.push("<a:blip xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:embed=\"rId1\"/>")
+    exp.push("<a:stretch><a:fillRect/></a:stretch>")
+    exp.push("</xdr:blipFill>")
+    exp.push("<xdr:spPr>")
+    exp.push("<a:xfrm><a:off x=\"1219200\" y=\"190500\"/><a:ext cx=\"1142857\" cy=\"1142857\"/></a:xfrm>")
+    exp.push("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>")
+    exp.push("</xdr:spPr>")
+    exp.push("</xdr:pic>")
+    exp.push("<xdr:clientData/>")
+    exp.push("</xdr:twoCellAnchor>")
+    exp.push("</xdr:wsDr>")
+
+    assert drawing_xml_str(d)? == exp
+}
+
+test "drawing imagen con enlace tip y modo decorative" {
+    let d = drawing_new()
+    d.embedded = true
+
+    let obj = drawing_object_new()
+    obj.kind = DrawingType.Image
+    obj.anchor = DrawingAnchor.DontMoveDontSize
+    obj.from = drawing_coords_new(0, 0, 0.0, 0.0)
+    obj.to = drawing_coords_new(1, 2, 100.0, 200.0)
+    obj.description = "oculta por decorative"
+    obj.url_rel_index = 2
+    obj.tip = .Some("Ir a sitio")
+    obj.decorative = true
+    obj.rel_index = 1
+    obj.width = 500
+    obj.height = 300
+
+    drawing_add_object(mut d, move obj)
+
+    let got = drawing_xml_str(d)?
+    assert got.contains("<xdr:twoCellAnchor editAs=\"absolute\">")
+    assert got.contains("<xdr:cNvPr id=\"2\" name=\"Picture 1\">")
+    assert !got.contains("descr=")
+    assert got.contains("<a:hlinkClick xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId2\" tooltip=\"Ir a sitio\"/>")
+    assert got.contains("<a:extLst><a:ext uri=\"{FF2B5EF4-FFF2-40B4-BE49-F238E27FC236}\"><a16:creationId xmlns:a16=\"http://schemas.microsoft.com/office/drawing/2014/main\" id=\"{00000000-0008-0000-0000-000002000000}\"/></a:ext><a:ext uri=\"{C183D7F6-B498-43B3-948B-1728B52AA6E4}\"><adec:decorative xmlns:adec=\"http://schemas.microsoft.com/office/drawing/2017/decorative\" val=\"1\"/></a:ext></a:extLst>")
+    assert got.contains("</xdr:cNvPr>")
+}
+
+test "drawing grafico embebido en twoCellAnchor sin editAs" {
+    let d = drawing_new()
+    d.embedded = true
+
+    let obj = drawing_object_new()
+    obj.kind = DrawingType.Chart
+    obj.anchor = DrawingAnchor.MoveAndSize
+    obj.from = drawing_coords_new(4, 2, 0.0, 0.0)
+    obj.to = drawing_coords_new(10, 15, 0.0, 0.0)
+    obj.rel_index = 3
+
+    drawing_add_object(mut d, move obj)
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">")
+    exp.push("<xdr:twoCellAnchor>")
+    exp.push("<xdr:from><xdr:col>4</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>")
+    exp.push("<xdr:to><xdr:col>10</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>15</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>")
+    exp.push("<xdr:graphicFrame macro=\"\">")
+    exp.push("<xdr:nvGraphicFramePr>")
+    exp.push("<xdr:cNvPr id=\"2\" name=\"Chart 1\"/>")
+    exp.push("<xdr:cNvGraphicFramePr/>")
+    exp.push("</xdr:nvGraphicFramePr>")
+    exp.push("<xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm>")
+    exp.push("<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\">")
+    exp.push("<c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId3\"/>")
+    exp.push("</a:graphicData></a:graphic>")
+    exp.push("</xdr:graphicFrame>")
+    exp.push("<xdr:clientData/>")
+    exp.push("</xdr:twoCellAnchor>")
+    exp.push("</xdr:wsDr>")
+
+    assert drawing_xml_str(d)? == exp
+}
+
+test "drawing no embebido landscape y portrait usan absoluteAnchor" {
+    let d_land = drawing_new()
+    d_land.embedded = false
+    d_land.orientation = LXW_LANDSCAPE
+
+    let got_land = drawing_xml_str(d_land)?
+    assert got_land.contains("<xdr:absoluteAnchor><xdr:pos x=\"0\" y=\"0\"/><xdr:ext cx=\"9308969\" cy=\"6078325\"/>")
+    assert got_land.contains("<xdr:cNvPr id=\"2\" name=\"Chart 1\"/>")
+    assert got_land.contains("<xdr:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></xdr:cNvGraphicFramePr>")
+    assert got_land.contains("</xdr:absoluteAnchor></xdr:wsDr>")
+
+    let d_port = drawing_new()
+    d_port.embedded = false
+    d_port.orientation = LXW_PORTRAIT
+
+    let got_port = drawing_xml_str(d_port)?
+    assert got_port.contains("<xdr:absoluteAnchor><xdr:pos x=\"0\" y=\"-47625\"/><xdr:ext cx=\"6162675\" cy=\"6124575\"/>")
+}

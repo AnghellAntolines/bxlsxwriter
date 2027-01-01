@@ -1,0 +1,538 @@
+namespace bxlsxwriter
+
+// Modelo y generación XML de dibujos DrawingML (`drawing.c` completo, lote F3-06).
+// Portado directo desde `upstream/libxlsxwriter/src/drawing.c` (líneas 1-967)
+// y `upstream/libxlsxwriter/include/xlsxwriter/drawing.h`.
+
+/// Tipo de objeto de dibujo (`drawing.h: enum lxw_drawing_types`).
+@derive(Copy, Eq)
+priv enum DrawingType {
+    None,
+    Image,
+    Chart,
+    Shape,
+}
+
+/// Tipo de formato de imagen soportado (`drawing.h: enum image_types`).
+@derive(Copy, Eq)
+priv enum ImageType {
+    Unknown,
+    Png,
+    Jpeg,
+    Bmp,
+    Gif,
+}
+
+/// Modo de anclaje de un objeto de dibujo en la hoja (`worksheet.h: enum lxw_object_position`).
+@derive(Copy, Eq)
+priv enum DrawingAnchor {
+    Default,
+    MoveAndSize,
+    MoveDontSize,
+    DontMoveDontSize,
+    MoveAndSizeAfter,
+}
+
+/// Objeto individual de dibujo: imagen, gráfico o forma (`drawing.h: struct lxw_drawing_object`).
+priv struct DrawingObject {
+    priv kind: DrawingType,
+    priv anchor: DrawingAnchor,
+    priv from: DrawingCoords,
+    priv to: DrawingCoords,
+    priv col_absolute: u64,
+    priv row_absolute: u64,
+    priv width: u32,
+    priv height: u32,
+    priv shape: u8,
+    priv rel_index: u32,
+    priv url_rel_index: u32,
+    priv description: str,
+    priv tip: Option<str>,
+    priv decorative: bool,
+}
+
+/// Crea un `DrawingObject` inicializado por defecto (`drawing.h: lxw_drawing_object`).
+priv fn drawing_object_new() -> DrawingObject {
+    DrawingObject {
+        kind: DrawingType.None,
+        anchor: DrawingAnchor.Default,
+        from: drawing_coords_default(),
+        to: drawing_coords_default(),
+        col_absolute: 0,
+        row_absolute: 0,
+        width: 0,
+        height: 0,
+        shape: 0,
+        rel_index: 0,
+        url_rel_index: 0,
+        description: "",
+        tip: .None,
+        decorative: false,
+    }
+}
+
+/// Colección de dibujos de una hoja o chartsheet (`drawing.h: struct lxw_drawing`).
+priv struct Drawing {
+    priv embedded: bool,
+    priv orientation: u8,
+    priv objects: Vec<DrawingObject>,
+}
+
+/// Crea una colección `Drawing` vacía (`drawing.c: lxw_drawing_new`).
+priv fn drawing_new() -> Drawing {
+    Drawing {
+        embedded: false,
+        orientation: LXW_LANDSCAPE,
+        objects: Vec.new(),
+    }
+}
+
+/// Agrega un `DrawingObject` al final de la colección (`drawing.c: lxw_add_drawing_object`).
+priv fn drawing_add_object(mut drawing: Drawing, move obj: DrawingObject) {
+    drawing.objects.push(move obj)
+}
+
+/// Formatea un `u32` a cadena decimal.
+priv fn drawing_u32_str(val: u32) -> str {
+    let s = ""
+    std.text.push_u64(mut s, val.to_u64())
+    s
+}
+
+/// Crea un atributo XML con valor `u64` decimal.
+priv fn xml_attr_u64(key: str, val: u64) -> XmlAttr {
+    let s = ""
+    std.text.push_u64(mut s, val)
+    XmlAttr { key: key.clone(), value: s }
+}
+
+/// Escribe la declaración XML del archivo de dibujo (`drawing.c: _drawing_xml_declaration`).
+priv fn drawing_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe la etiqueta de apertura `<xdr:wsDr ...>` (`drawing.c: _write_drawing_workspace`).
+priv fn drawing_write_workspace(mut w: XmlWriter) {
+    let xmlns_xdr = "${LXW_SCHEMA_DRAWING}/spreadsheetDrawing"
+    let xmlns_a = "${LXW_SCHEMA_DRAWING}/main"
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns:xdr", xmlns_xdr),
+        xml_attr_str("xmlns:a", xmlns_a),
+    ]
+    xml_start_tag(mut w, "xdr:wsDr", attrs)
+}
+
+/// Escribe las coordenadas `<xdr:col>`, `<xdr:colOff>`, `<xdr:row>` y `<xdr:rowOff>` (`drawing.c: _drawing_write_coords`).
+priv fn drawing_write_coords(mut w: XmlWriter, coords: DrawingCoords) {
+    let empty: Vec<XmlAttr> = []
+    xml_data_element(mut w, "xdr:col", drawing_u32_str(coords.col), empty)
+    xml_data_element(mut w, "xdr:colOff", drawing_u32_str(coords.col_offset.to_u32()), empty)
+    xml_data_element(mut w, "xdr:row", drawing_u32_str(coords.row), empty)
+    xml_data_element(mut w, "xdr:rowOff", drawing_u32_str(coords.row_offset.to_u32()), empty)
+}
+
+/// Escribe el elemento `<xdr:from>` (`drawing.c: _drawing_write_from`).
+priv fn drawing_write_from(mut w: XmlWriter, coords: DrawingCoords) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "xdr:from", empty)
+    drawing_write_coords(mut w, coords)
+    xml_end_tag(mut w, "xdr:from")
+}
+
+/// Escribe el elemento `<xdr:to>` (`drawing.c: _drawing_write_to`).
+priv fn drawing_write_to(mut w: XmlWriter, coords: DrawingCoords) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "xdr:to", empty)
+    drawing_write_coords(mut w, coords)
+    xml_end_tag(mut w, "xdr:to")
+}
+
+/// Escribe el elemento `<a:hlinkClick .../>` (`drawing.c: _drawing_write_a_hlink_click`).
+priv fn drawing_write_a_hlink_click(mut w: XmlWriter, rel_index: u32, tip: Option<str>) {
+    let xmlns_r = "${LXW_SCHEMA_OFFICEDOC}/relationships"
+    let r_id = "rId${rel_index}"
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns:r", xmlns_r),
+        xml_attr_str("r:id", r_id),
+    ]
+    if tip is .Some(t) {
+        attrs.push(xml_attr_str("tooltip", t))
+    }
+    xml_empty_tag(mut w, "a:hlinkClick", attrs)
+}
+
+/// Escribe el elemento `<a16:creationId .../>` (`drawing.c: _drawing_write_a16_creation_id`).
+priv fn drawing_write_a16_creation_id(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns:a16", "http://schemas.microsoft.com/office/drawing/2014/main"),
+        xml_attr_str("id", "{00000000-0008-0000-0000-000002000000}"),
+    ]
+    xml_empty_tag(mut w, "a16:creationId", attrs)
+}
+
+/// Escribe el elemento `<adec:decorative .../>` (`drawing.c: _workbook_write_adec_decorative`).
+priv fn drawing_write_adec_decorative(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns:adec", "http://schemas.microsoft.com/office/drawing/2017/decorative"),
+        xml_attr_str("val", "1"),
+    ]
+    xml_empty_tag(mut w, "adec:decorative", attrs)
+}
+
+/// Escribe un elemento `<a:ext uri="...">` (`drawing.c: _drawing_write_uri_ext`).
+priv fn drawing_write_uri_ext(mut w: XmlWriter, uri: str) {
+    let attrs: Vec<XmlAttr> = [xml_attr_str("uri", uri)]
+    xml_start_tag(mut w, "a:ext", attrs)
+}
+
+/// Escribe los elementos de extensión decorativa `<a:extLst>` (`drawing.c: _workbook_write_decorative`).
+priv fn drawing_write_decorative(mut w: XmlWriter) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "a:extLst", empty)
+
+    drawing_write_uri_ext(mut w, "{FF2B5EF4-FFF2-40B4-BE49-F238E27FC236}")
+    drawing_write_a16_creation_id(mut w)
+    xml_end_tag(mut w, "a:ext")
+
+    drawing_write_uri_ext(mut w, "{C183D7F6-B498-43B3-948B-1728B52AA6E4}")
+    drawing_write_adec_decorative(mut w)
+    xml_end_tag(mut w, "a:ext")
+
+    xml_end_tag(mut w, "a:extLst")
+}
+
+/// Escribe el elemento `<xdr:cNvPr ...>` (`drawing.c: _drawing_write_c_nv_pr`).
+priv fn drawing_write_c_nv_pr(
+    mut w: XmlWriter,
+    object_name: str,
+    index: u32,
+    drawing_object: Option<view DrawingObject>,
+) {
+    let name = "${object_name} ${index}"
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_u64("id", (index + 1).to_u64()),
+        xml_attr_str("name", name),
+    ]
+
+    let .Some(obj) = drawing_object else {
+        xml_empty_tag(mut w, "xdr:cNvPr", attrs)
+        return
+    }
+
+    if !obj.description.is_empty() && !obj.decorative {
+        attrs.push(xml_attr_str("descr", obj.description))
+    }
+
+    if obj.url_rel_index > 0 || obj.decorative {
+        xml_start_tag(mut w, "xdr:cNvPr", attrs)
+        if obj.url_rel_index > 0 {
+            drawing_write_a_hlink_click(mut w, obj.url_rel_index, obj.tip)
+        }
+        if obj.decorative {
+            drawing_write_decorative(mut w)
+        }
+        xml_end_tag(mut w, "xdr:cNvPr")
+    } else {
+        xml_empty_tag(mut w, "xdr:cNvPr", attrs)
+    }
+}
+
+/// Escribe el elemento `<a:picLocks noChangeAspect="1"/>` (`drawing.c: _drawing_write_a_pic_locks`).
+priv fn drawing_write_a_pic_locks(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [xml_attr_str("noChangeAspect", "1")]
+    xml_empty_tag(mut w, "a:picLocks", attrs)
+}
+
+/// Escribe el elemento `<xdr:cNvPicPr>` (`drawing.c: _drawing_write_c_nv_pic_pr`).
+priv fn drawing_write_c_nv_pic_pr(mut w: XmlWriter) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "xdr:cNvPicPr", empty)
+    drawing_write_a_pic_locks(mut w)
+    xml_end_tag(mut w, "xdr:cNvPicPr")
+}
+
+/// Escribe el elemento `<xdr:nvPicPr>` (`drawing.c: _drawing_write_nv_pic_pr`).
+priv fn drawing_write_nv_pic_pr(mut w: XmlWriter, index: u32, drawing_object: DrawingObject) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "xdr:nvPicPr", empty)
+    drawing_write_c_nv_pr(mut w, "Picture", index, .Some(drawing_object))
+    drawing_write_c_nv_pic_pr(mut w)
+    xml_end_tag(mut w, "xdr:nvPicPr")
+}
+
+/// Escribe el elemento `<a:blip .../>` (`drawing.c: _drawing_write_a_blip`).
+priv fn drawing_write_a_blip(mut w: XmlWriter, index: u32) {
+    let xmlns_r = "${LXW_SCHEMA_OFFICEDOC}/relationships"
+    let r_id = "rId${index}"
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns:r", xmlns_r),
+        xml_attr_str("r:embed", r_id),
+    ]
+    xml_empty_tag(mut w, "a:blip", attrs)
+}
+
+/// Escribe el elemento `<a:stretch><a:fillRect/></a:stretch>` (`drawing.c: _drawing_write_a_stretch`).
+priv fn drawing_write_a_stretch(mut w: XmlWriter) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "a:stretch", empty)
+    xml_empty_tag(mut w, "a:fillRect", empty)
+    xml_end_tag(mut w, "a:stretch")
+}
+
+/// Escribe el elemento `<xdr:blipFill>` (`drawing.c: _drawing_write_blip_fill`).
+priv fn drawing_write_blip_fill(mut w: XmlWriter, index: u32) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "xdr:blipFill", empty)
+    drawing_write_a_blip(mut w, index)
+    drawing_write_a_stretch(mut w)
+    xml_end_tag(mut w, "xdr:blipFill")
+}
+
+/// Escribe el elemento `<a:ext cx="..." cy="..."/>` (`drawing.c: _drawing_write_a_ext`).
+priv fn drawing_write_a_ext(mut w: XmlWriter, drawing_object: DrawingObject) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_u64("cx", drawing_object.width.to_u64()),
+        xml_attr_u64("cy", drawing_object.height.to_u64()),
+    ]
+    xml_empty_tag(mut w, "a:ext", attrs)
+}
+
+/// Escribe el elemento `<a:off x="..." y="..."/>` (`drawing.c: _drawing_write_a_off`).
+priv fn drawing_write_a_off(mut w: XmlWriter, drawing_object: DrawingObject) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_u64("x", drawing_object.col_absolute),
+        xml_attr_u64("y", drawing_object.row_absolute),
+    ]
+    xml_empty_tag(mut w, "a:off", attrs)
+}
+
+/// Escribe el elemento `<a:xfrm>` (`drawing.c: _drawing_write_a_xfrm`).
+priv fn drawing_write_a_xfrm(mut w: XmlWriter, drawing_object: DrawingObject) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "a:xfrm", empty)
+    drawing_write_a_off(mut w, drawing_object)
+    drawing_write_a_ext(mut w, drawing_object)
+    xml_end_tag(mut w, "a:xfrm")
+}
+
+/// Escribe el elemento `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` (`drawing.c: _drawing_write_a_prst_geom`).
+priv fn drawing_write_a_prst_geom(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [xml_attr_str("prst", "rect")]
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "a:prstGeom", attrs)
+    xml_empty_tag(mut w, "a:avLst", empty)
+    xml_end_tag(mut w, "a:prstGeom")
+}
+
+/// Escribe el elemento `<xdr:spPr>` (`drawing.c: _drawing_write_sp_pr`).
+priv fn drawing_write_sp_pr(mut w: XmlWriter, drawing_object: DrawingObject) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "xdr:spPr", empty)
+    drawing_write_a_xfrm(mut w, drawing_object)
+    drawing_write_a_prst_geom(mut w)
+    xml_end_tag(mut w, "xdr:spPr")
+}
+
+/// Escribe el elemento `<xdr:pic>` (`drawing.c: _drawing_write_pic`).
+priv fn drawing_write_pic(mut w: XmlWriter, index: u32, drawing_object: DrawingObject) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "xdr:pic", empty)
+    drawing_write_nv_pic_pr(mut w, index, drawing_object)
+    drawing_write_blip_fill(mut w, drawing_object.rel_index)
+    drawing_write_sp_pr(mut w, drawing_object)
+    xml_end_tag(mut w, "xdr:pic")
+}
+
+/// Escribe el elemento `<xdr:clientData/>` (`drawing.c: _drawing_write_client_data`).
+priv fn drawing_write_client_data(mut w: XmlWriter) {
+    let empty: Vec<XmlAttr> = []
+    xml_empty_tag(mut w, "xdr:clientData", empty)
+}
+
+/// Escribe el elemento `<a:graphicFrameLocks noGrp="1"/>` (`drawing.c: _drawing_write_a_graphic_frame_locks`).
+priv fn drawing_write_a_graphic_frame_locks(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [xml_attr_int("noGrp", 1)]
+    xml_empty_tag(mut w, "a:graphicFrameLocks", attrs)
+}
+
+/// Escribe el elemento `<xdr:cNvGraphicFramePr>` (`drawing.c: _drawing_write_c_nv_graphic_frame_pr`).
+priv fn drawing_write_c_nv_graphic_frame_pr(mut w: XmlWriter, embedded: bool) {
+    let empty: Vec<XmlAttr> = []
+    if embedded {
+        xml_empty_tag(mut w, "xdr:cNvGraphicFramePr", empty)
+    } else {
+        xml_start_tag(mut w, "xdr:cNvGraphicFramePr", empty)
+        drawing_write_a_graphic_frame_locks(mut w)
+        xml_end_tag(mut w, "xdr:cNvGraphicFramePr")
+    }
+}
+
+/// Escribe el elemento `<xdr:nvGraphicFramePr>` (`drawing.c: _drawing_write_nv_graphic_frame_pr`).
+priv fn drawing_write_nv_graphic_frame_pr(
+    mut w: XmlWriter,
+    embedded: bool,
+    index: u32,
+    drawing_object: Option<view DrawingObject>,
+) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "xdr:nvGraphicFramePr", empty)
+    drawing_write_c_nv_pr(mut w, "Chart", index, drawing_object)
+    drawing_write_c_nv_graphic_frame_pr(mut w, embedded)
+    xml_end_tag(mut w, "xdr:nvGraphicFramePr")
+}
+
+/// Escribe el elemento `<xdr:xfrm>` de gráfico (`drawing.c: _drawing_write_xfrm`).
+priv fn drawing_write_xfrm(mut w: XmlWriter) {
+    let empty: Vec<XmlAttr> = []
+    let off_attrs: Vec<XmlAttr> = [xml_attr_str("x", "0"), xml_attr_str("y", "0")]
+    let ext_attrs: Vec<XmlAttr> = [xml_attr_str("cx", "0"), xml_attr_str("cy", "0")]
+    xml_start_tag(mut w, "xdr:xfrm", empty)
+    xml_empty_tag(mut w, "a:off", off_attrs)
+    xml_empty_tag(mut w, "a:ext", ext_attrs)
+    xml_end_tag(mut w, "xdr:xfrm")
+}
+
+/// Escribe el elemento `<c:chart .../>` (`drawing.c: _drawing_write_chart`).
+priv fn drawing_write_chart(mut w: XmlWriter, index: u32) {
+    let xmlns_c = "${LXW_SCHEMA_DRAWING}/chart"
+    let xmlns_r = "${LXW_SCHEMA_OFFICEDOC}/relationships"
+    let r_id = "rId${index}"
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns:c", xmlns_c),
+        xml_attr_str("xmlns:r", xmlns_r),
+        xml_attr_str("r:id", r_id),
+    ]
+    xml_empty_tag(mut w, "c:chart", attrs)
+}
+
+/// Escribe el elemento `<a:graphicData ...>` (`drawing.c: _drawing_write_a_graphic_data`).
+priv fn drawing_write_a_graphic_data(mut w: XmlWriter, index: u32) {
+    let uri = "${LXW_SCHEMA_DRAWING}/chart"
+    let attrs: Vec<XmlAttr> = [xml_attr_str("uri", uri)]
+    xml_start_tag(mut w, "a:graphicData", attrs)
+    drawing_write_chart(mut w, index)
+    xml_end_tag(mut w, "a:graphicData")
+}
+
+/// Escribe el elemento `<a:graphic>` (`drawing.c: _drawing_write_a_graphic`).
+priv fn drawing_write_a_graphic(mut w: XmlWriter, index: u32) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "a:graphic", empty)
+    drawing_write_a_graphic_data(mut w, index)
+    xml_end_tag(mut w, "a:graphic")
+}
+
+/// Escribe el elemento `<xdr:graphicFrame macro="">` (`drawing.c: _drawing_write_graphic_frame`).
+priv fn drawing_write_graphic_frame(
+    mut w: XmlWriter,
+    embedded: bool,
+    index: u32,
+    rel_index: u32,
+    drawing_object: Option<view DrawingObject>,
+) {
+    let attrs: Vec<XmlAttr> = [xml_attr_str("macro", "")]
+    xml_start_tag(mut w, "xdr:graphicFrame", attrs)
+    drawing_write_nv_graphic_frame_pr(mut w, embedded, index, drawing_object)
+    drawing_write_xfrm(mut w)
+    drawing_write_a_graphic(mut w, rel_index)
+    xml_end_tag(mut w, "xdr:graphicFrame")
+}
+
+/// Escribe el elemento `<xdr:twoCellAnchor>` (`drawing.c: _drawing_write_two_cell_anchor`).
+priv fn drawing_write_two_cell_anchor(
+    mut w: XmlWriter,
+    embedded: bool,
+    index: u32,
+    drawing_object: DrawingObject,
+) {
+    let attrs: Vec<XmlAttr> = []
+    if drawing_object.anchor == DrawingAnchor.MoveDontSize {
+        attrs.push(xml_attr_str("editAs", "oneCell"))
+    } else if drawing_object.anchor == DrawingAnchor.DontMoveDontSize {
+        attrs.push(xml_attr_str("editAs", "absolute"))
+    }
+
+    xml_start_tag(mut w, "xdr:twoCellAnchor", attrs)
+    drawing_write_from(mut w, drawing_object.from)
+    drawing_write_to(mut w, drawing_object.to)
+
+    match drawing_object.kind {
+        DrawingType.Chart => {
+            drawing_write_graphic_frame(
+                mut w,
+                embedded,
+                index,
+                drawing_object.rel_index,
+                .Some(drawing_object),
+            )
+        }
+        DrawingType.Image => {
+            drawing_write_pic(mut w, index, drawing_object)
+        }
+        DrawingType.None | DrawingType.Shape => {}
+    }
+
+    drawing_write_client_data(mut w)
+    xml_end_tag(mut w, "xdr:twoCellAnchor")
+}
+
+/// Escribe el elemento `<xdr:ext cx="..." cy="..."/>` (`drawing.c: _drawing_write_ext`).
+priv fn drawing_write_ext(mut w: XmlWriter, cx: u32, cy: u32) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_u64("cx", cx.to_u64()),
+        xml_attr_u64("cy", cy.to_u64()),
+    ]
+    xml_empty_tag(mut w, "xdr:ext", attrs)
+}
+
+/// Escribe el elemento `<xdr:pos x="..." y="..."/>` (`drawing.c: _drawing_write_pos`).
+priv fn drawing_write_pos(mut w: XmlWriter, x: i32, y: i32) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_int("x", x),
+        xml_attr_int("y", y),
+    ]
+    xml_empty_tag(mut w, "xdr:pos", attrs)
+}
+
+/// Escribe el elemento `<xdr:absoluteAnchor>` para chartsheets (`drawing.c: _drawing_write_absolute_anchor`).
+priv fn drawing_write_absolute_anchor(
+    mut w: XmlWriter,
+    embedded: bool,
+    orientation: u8,
+    frame_index: u32,
+) {
+    let empty: Vec<XmlAttr> = []
+    xml_start_tag(mut w, "xdr:absoluteAnchor", empty)
+
+    if orientation == LXW_LANDSCAPE {
+        drawing_write_pos(mut w, 0, 0)
+        drawing_write_ext(mut w, 9308969, 6078325)
+    } else {
+        drawing_write_pos(mut w, 0, -47625)
+        drawing_write_ext(mut w, 6162675, 6124575)
+    }
+
+    drawing_write_graphic_frame(mut w, embedded, frame_index, frame_index, .None)
+    drawing_write_client_data(mut w)
+    xml_end_tag(mut w, "xdr:absoluteAnchor")
+}
+
+/// Ensambla el archivo XML completo `xl/drawings/drawingN.xml` (`drawing.c: lxw_drawing_assemble_xml_file`).
+priv fn drawing_assemble_xml_file(drawing: Drawing) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(1024)
+    drawing_xml_declaration(mut w)
+    drawing_write_workspace(mut w)
+
+    if drawing.embedded {
+        let index: u32 = 1
+        for obj in drawing.objects {
+            drawing_write_two_cell_anchor(mut w, drawing.embedded, index, obj)
+            index += 1
+        }
+    } else {
+        drawing_write_absolute_anchor(mut w, drawing.embedded, drawing.orientation, 1)
+    }
+
+    xml_end_tag(mut w, "xdr:wsDr")
+    xml_writer_into_bytes(move w)
+}

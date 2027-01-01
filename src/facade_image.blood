@@ -1,0 +1,212 @@
+namespace bxlsxwriter
+
+// API pública de la fachada para inserción de imágenes en hojas de cálculo.
+
+/// Modo de posicionamiento de una imagen respecto a las celdas de la hoja.
+@derive(Copy, Eq)
+pub enum ImageAnchor {
+    Default,
+    MoveAndSize,
+    MoveDontSize,
+    DontMoveDontSize,
+    MoveAndSizeAfter,
+}
+
+/// Especificación fluida de opciones para insertar una imagen en una hoja.
+pub struct ImageSpec {
+    priv x_offset: i32,
+    priv y_offset: i32,
+    priv x_scale: f64,
+    priv y_scale: f64,
+    priv position: ImageAnchor,
+    priv description: str,
+    priv decorative: bool,
+    priv url: str,
+    priv tip: str,
+}
+
+/// Crea una especificación de imagen con valores por defecto (`escala = 1.0`, `offset = (0, 0)`).
+pub fn ImageSpec.new() -> ImageSpec {
+    ImageSpec {
+        x_offset: 0,
+        y_offset: 0,
+        x_scale: 1.0,
+        y_scale: 1.0,
+        position: ImageAnchor.Default,
+        description: "",
+        decorative: false,
+        url: "",
+        tip: "",
+    }
+}
+
+/// Define el desplazamiento en píxeles `(x, y)` dentro de la celda de origen.
+pub fn ImageSpec.offset(move spec: ImageSpec, x: i32, y: i32) -> ImageSpec {
+    spec.x_offset = x
+    spec.y_offset = y
+    spec
+}
+
+/// Define la escala horizontal y vertical `(x, y)` de la imagen.
+pub fn ImageSpec.scale(move spec: ImageSpec, x: f64, y: f64) -> ImageSpec {
+    spec.x_scale = x
+    spec.y_scale = y
+    spec
+}
+
+/// Define cómo se comporta la imagen al mover o redimensionar celdas.
+pub fn ImageSpec.position(move spec: ImageSpec, pos: ImageAnchor) -> ImageSpec {
+    spec.position = pos
+    spec
+}
+
+/// Define el texto alternativo (`descr`) de la imagen.
+pub fn ImageSpec.description(move spec: ImageSpec, desc: str) -> ImageSpec {
+    spec.description = desc.clone()
+    spec
+}
+
+/// Marca la imagen como decorativa (accesibilidad).
+pub fn ImageSpec.decorative(move spec: ImageSpec) -> ImageSpec {
+    spec.decorative = true
+    spec
+}
+
+/// Asocia un hipervínculo al hacer clic sobre la imagen.
+pub fn ImageSpec.url(move spec: ImageSpec, url: str) -> ImageSpec {
+    spec.url = url.clone()
+    spec
+}
+
+/// Define el texto emergente (`tooltip`) del hipervínculo de la imagen.
+pub fn ImageSpec.tip(move spec: ImageSpec, tip: str) -> ImageSpec {
+    spec.tip = tip.clone()
+    spec
+}
+
+/// Convierte `ImageAnchor` público al tipo interno `ObjectPosition`.
+priv fn image_anchor_to_object_position(anchor: ImageAnchor) -> ObjectPosition {
+    match anchor {
+        ImageAnchor.Default => ObjectPosition.Default,
+        ImageAnchor.MoveAndSize => ObjectPosition.MoveAndSize,
+        ImageAnchor.MoveDontSize => ObjectPosition.MoveDontSize,
+        ImageAnchor.DontMoveDontSize => ObjectPosition.DontMoveDontSize,
+        ImageAnchor.MoveAndSizeAfter => ObjectPosition.MoveAndSizeAfter,
+    }
+}
+
+/// Convierte `ImageSpec` público a `ImageOptions` del núcleo privado.
+priv fn image_spec_to_options(spec: ImageSpec, default_description: str) -> ImageOptions {
+    let desc = if spec.description.is_empty() {
+        default_description.clone()
+    } else {
+        spec.description.clone()
+    }
+    ImageOptions {
+        x_offset: spec.x_offset,
+        y_offset: spec.y_offset,
+        x_scale: spec.x_scale,
+        y_scale: spec.y_scale,
+        object_position: image_anchor_to_object_position(spec.position),
+        description: desc,
+        decorative: spec.decorative,
+        url: spec.url.clone(),
+        tip: spec.tip.clone(),
+    }
+}
+
+/// Extrae el nombre base de una ruta de archivo (equivalente a `lxw_basename`).
+priv fn image_path_basename(path: str) -> str {
+    let len = path.len()
+    let i = len
+    while i > 0 {
+        i -= 1
+        let b = path.byte(i)
+        if b == 0x2F || b == 0x5C {
+            if i + 1 < len {
+                return path[i + 1..len].clone()
+            }
+            return ""
+        }
+    }
+    path.clone()
+}
+
+/// Inserta una imagen en la celda `(row, col)` desde un buffer en memoria `[u8]`.
+pub fn Workbook.insert_image_buffer(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+    data: [u8],
+    spec: ImageSpec,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let opts = image_spec_to_options(spec, "")
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_insert_image_buffer_opt(mut ws, r, c, data, .Some(opts))
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al insertar imagen desde buffer en (${row}, ${col})")?
+}
+
+/// Inserta una imagen en la celda `a1` desde un buffer en memoria `[u8]`.
+pub fn Workbook.insert_image_buffer_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    a1: str,
+    data: [u8],
+    spec: ImageSpec,
+) fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    wb.insert_image_buffer(sheet, r.to_u64(), c.to_u64(), data, spec)?
+}
+
+/// Inserta una imagen en la celda `(row, col)` leyendo el archivo desde `path`.
+pub fn Workbook.insert_image(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+    path: str,
+    spec: ImageSpec,
+) needs { std.sys.Fs } fails { XlsxError } {
+    if path.is_empty() {
+        fail xlsx_error(
+            LxwErrorCode.NullParameterIgnored,
+            "La ruta de imagen no puede estar vacía",
+        )
+    }
+
+    let raw = std.sys.Fs.read(path) catch {
+        io_err => fail XlsxError.Io {
+            detail: "No se pudo leer la imagen '${path}': ${io_err}",
+        },
+    }
+
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let default_desc = image_path_basename(path)
+    let opts = image_spec_to_options(spec, default_desc)
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_insert_image_buffer_opt(mut ws, r, c, raw.view_of(), .Some(opts))
+    if err == LxwErrorCode.NoError && !ws.image_props.is_empty() {
+        let last_idx = ws.image_props.len() - 1
+        ws.image_props[last_idx].filename = path.clone()
+        ws.image_props[last_idx].is_image_buffer = false
+    }
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al insertar imagen '${path}' en (${row}, ${col})")?
+}
+
+/// Inserta una imagen en la celda `a1` leyendo el archivo desde `path`.
+pub fn Workbook.insert_image_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    a1: str,
+    path: str,
+    spec: ImageSpec,
+) needs { std.sys.Fs } fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    wb.insert_image(sheet, r.to_u64(), c.to_u64(), path, spec)?
+}

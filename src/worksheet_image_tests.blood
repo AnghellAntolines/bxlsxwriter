@@ -1,0 +1,229 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias e integración para inserción, parseo, posicionamiento y empaquetado de imágenes.
+
+/// Construye un buffer PNG mínimo válido con chunk `IHDR` y `pHYs` opcional.
+priv fn test_make_png(width: u32, height: u32, ppu_x: u32, ppu_y: u32, with_phys: bool) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(64)
+    // Firma PNG de 8 bytes.
+    b.push_byte(0x89)
+    b.push_str("PNG")
+    b.push_byte(0x0D)
+    b.push_byte(0x0A)
+    b.push_byte(0x1A)
+    b.push_byte(0x0A)
+
+    // Chunk IHDR (13 bytes de payload).
+    b.push_u32_be(13)
+    b.push_str("IHDR")
+    b.push_u32_be(width)
+    b.push_u32_be(height)
+    b.push_byte(8)
+    b.push_byte(2)
+    b.push_byte(0)
+    b.push_byte(0)
+    b.push_byte(0)
+    b.push_u32_be(0) // CRC ficticio (no verificado por el parser)
+
+    if with_phys {
+        b.push_u32_be(9)
+        b.push_str("pHYs")
+        b.push_u32_be(ppu_x)
+        b.push_u32_be(ppu_y)
+        b.push_byte(1) // metros
+        b.push_u32_be(0)
+    }
+
+    // Chunk IEND.
+    b.push_u32_be(0)
+    b.push_str("IEND")
+    b.push_u32_be(0)
+    b
+}
+
+/// Construye un buffer JPEG mínimo válido con marcadores APP0 (`FFE0`) y SOF0 (`FFC0`).
+priv fn test_make_jpeg(width: u16, height: u16, units: u8, x_dens: u16, y_dens: u16) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(48)
+    // SOI
+    b.push_u16_be(0xFFD8)
+
+    // APP0 (length = 16)
+    b.push_u16_be(0xFFE0)
+    b.push_u16_be(16)
+    b.push_str("JFIF")
+    b.push_byte(0)
+    b.push_byte(1)
+    b.push_byte(1)
+    b.push_byte(units)
+    b.push_u16_be(x_dens)
+    b.push_u16_be(y_dens)
+    b.push_byte(0)
+    b.push_byte(0)
+
+    // SOF0 (length = 11)
+    b.push_u16_be(0xFFC0)
+    b.push_u16_be(11)
+    b.push_byte(8)
+    b.push_u16_be(height)
+    b.push_u16_be(width)
+    b.push_byte(3)
+    b.push_u32_be(0)
+
+    // SOS
+    b.push_u16_be(0xFFDA)
+    b.push_u16_be(2)
+    b
+}
+
+/// Construye un buffer BMP mínimo válido (acepta altura negativa para DIB top-down).
+priv fn test_make_bmp(width: i32, height: i32) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(32)
+    b.push_str("BM")
+    b.push_u32_le(54)
+    b.push_u32_le(0)
+    b.push_u32_le(54)
+    b.push_u32_le(40)
+    b.push_u32_le(width.to_u32())
+    b.push_u32_le(height.to_u32())
+    b.push_u16_le(1)
+    b.push_u16_le(24)
+    b
+}
+
+/// Construye un buffer GIF89a mínimo válido.
+priv fn test_make_gif(width: u16, height: u16) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(16)
+    b.push_str("GIF89a")
+    b.push_u16_le(width)
+    b.push_u16_le(height)
+    b
+}
+
+test "parseo de cabeceras PNG JPEG BMP GIF y calculo de MD5" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    // PNG con pHYs = 11811 ppu (~300 DPI)
+    let png = test_make_png(120, 80, 11811, 11811, true)
+    assert worksheet_insert_image_buffer(mut ws, 0, 0, png.view_of()) == LxwErrorCode.NoError
+
+    // JPEG con APP0 units=1, 150 DPI
+    let jpeg = test_make_jpeg(64, 48, 1, 150, 150)
+    assert worksheet_insert_image_buffer(mut ws, 1, 1, jpeg.view_of()) == LxwErrorCode.NoError
+
+    // BMP con altura negativa (top-down DIB)
+    let bmp = test_make_bmp(40, -32)
+    assert worksheet_insert_image_buffer(mut ws, 2, 2, bmp.view_of()) == LxwErrorCode.NoError
+
+    // GIF
+    let gif = test_make_gif(200, 100)
+    assert worksheet_insert_image_buffer(mut ws, 3, 3, gif.view_of()) == LxwErrorCode.NoError
+
+    assert ws.image_props.len() == 4
+
+    assert ws.image_props[0].image_type == ImageType.Png
+    assert ws.image_props[0].extension == "png"
+    assert ws.image_props[0].width == 120.0
+    assert ws.image_props[0].height == 80.0
+    assert ws.image_props[0].x_dpi > 299.9 && ws.image_props[0].x_dpi < 300.1
+    assert ws.image_props[0].md5.len() == 32
+
+    assert ws.image_props[1].image_type == ImageType.Jpeg
+    assert ws.image_props[1].extension == "jpeg"
+    assert ws.image_props[1].width == 64.0
+    assert ws.image_props[1].height == 48.0
+    assert ws.image_props[1].x_dpi == 150.0
+    assert ws.image_props[1].y_dpi == 150.0
+
+    assert ws.image_props[2].image_type == ImageType.Bmp
+    assert ws.image_props[2].extension == "bmp"
+    assert ws.image_props[2].width == 40.0
+    assert ws.image_props[2].height == 32.0
+    assert ws.image_props[2].x_dpi == 96.0
+
+    assert ws.image_props[3].image_type == ImageType.Gif
+    assert ws.image_props[3].extension == "gif"
+    assert ws.image_props[3].width == 200.0
+    assert ws.image_props[3].height == 100.0
+}
+
+test "insercion de imagen rechaza buffers vacios o corruptos" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    let empty: [u8] = []
+    assert worksheet_insert_image_buffer(mut ws, 0, 0, empty) == LxwErrorCode.NullParameterIgnored
+
+    let garbage: [u8] = [1, 2, 3, 4, 5, 6]
+    assert worksheet_insert_image_buffer(mut ws, 0, 0, garbage) == LxwErrorCode.ImageDimensions
+
+    let zero_png = test_make_png(0, 10, 0, 0, false)
+    assert worksheet_insert_image_buffer(mut ws, 0, 0, zero_png.view_of()) == LxwErrorCode.ImageDimensions
+
+    assert ws.image_props.is_empty()
+}
+
+test "posicionamiento en EMUs con offsets y anclaje por defecto" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    // Imagen 64x20 px (exactamente 1 columna x 1 fila por defecto) en B2 (row=1, col=1) con offset (1, 2).
+    let png = test_make_png(64, 20, 0, 0, false)
+    let opts = image_options_default()
+    opts.x_offset = 1
+    opts.y_offset = 2
+    assert worksheet_insert_image_buffer_opt(mut ws, 1, 1, png.view_of(), .Some(opts)) == LxwErrorCode.NoError
+
+    worksheet_prepare_image(mut ws, 1, 1, 0)
+
+    let .Some(drawing) = ws.drawing else {
+        assert false
+        return
+    }
+    assert drawing.embedded
+    assert drawing.objects.len() == 1
+
+    let obj = drawing.objects[0]
+    assert obj.kind == DrawingType.Image
+    assert obj.anchor == DrawingAnchor.MoveDontSize
+    assert obj.from.col == 1
+    assert obj.from.row == 1
+    assert obj.from.col_offset == 9525.0
+    assert obj.from.row_offset == 19050.0
+    assert obj.to.col == 2
+    assert obj.to.row == 2
+    assert obj.col_absolute == 65 * 9525
+    assert obj.row_absolute == 22 * 9525
+    assert obj.width == 64 * 9525
+    assert obj.height == 20 * 9525
+    assert obj.rel_index == 1
+}
+
+test "empaquetado OOXML completo con deduplicacion MD5 y fachada publica" {
+    let wb = Workbook.new()
+    let s1 = wb.add_worksheet("Imgs")?
+
+    let png = test_make_png(32, 32, 0, 0, false)
+    let gif = test_make_gif(48, 24)
+
+    let spec1 = ImageSpec.new()
+        .offset(2, 3)
+        .scale(1.5, 2.0)
+        .position(ImageAnchor.MoveAndSize)
+        .description("Logo")
+        .url("https://example.com")
+        .tip("Ir al sitio")
+
+    wb.insert_image_buffer(s1, 0, 0, png.view_of(), spec1)?
+    // Segunda inserción del mismo PNG debe deduplicar en xl/media/image1.png
+    wb.insert_image_buffer_a1(s1, "C4", png.view_of(), ImageSpec.new().decorative())?
+    // GIF distinto debe ir a xl/media/image2.gif
+    wb.insert_image_buffer_a1(s1, "E6", gif.view_of(), ImageSpec.new())?
+
+    let pkg = wb.to_bytes()?
+    let view = pkg.view_of()
+
+    assert has_pk_zip_signature(view)
+    assert zip_bytes_contains(view, "xl/media/image1.png")
+    assert zip_bytes_contains(view, "xl/media/image2.gif")
+    assert !zip_bytes_contains(view, "xl/media/image3.")
+    assert zip_bytes_contains(view, "xl/drawings/drawing1.xml")
+    assert zip_bytes_contains(view, "xl/drawings/_rels/drawing1.xml.rels")
+    assert zip_bytes_contains(view, "xl/worksheets/_rels/sheet1.xml.rels")
+}

@@ -1,0 +1,703 @@
+namespace bxlsxwriter
+
+// Inserción, análisis de cabeceras y posicionamiento de imágenes en hojas de cálculo.
+// Portado directo desde `upstream/libxlsxwriter/src/worksheet.c`
+// (líneas 2853-3120, 3365-3555, 3975-4386 y 10534-10738).
+
+/// Opciones de usuario para insertar una imagen en la hoja (`worksheet.h: struct lxw_image_options`).
+priv struct ImageOptions {
+    priv x_offset: i32,
+    priv y_offset: i32,
+    priv x_scale: f64,
+    priv y_scale: f64,
+    priv object_position: ObjectPosition,
+    priv description: str,
+    priv decorative: bool,
+    priv url: str,
+    priv tip: str,
+}
+
+/// Crea opciones de imagen por defecto (`x_scale = 1.0`, `y_scale = 1.0`).
+priv fn image_options_default() -> ImageOptions {
+    ImageOptions {
+        x_offset: 0,
+        y_offset: 0,
+        x_scale: 1.0,
+        y_scale: 1.0,
+        object_position: ObjectPosition.Default,
+        description: "",
+        decorative: false,
+        url: "",
+        tip: "",
+    }
+}
+
+/// Propiedades completas de una imagen insertada en hoja (`worksheet.h: struct lxw_object_properties`).
+priv struct ImageProps {
+    priv image_type: ImageType,
+    priv extension: str,
+    priv width: f64,
+    priv height: f64,
+    priv x_dpi: f64,
+    priv y_dpi: f64,
+    priv row: Row,
+    priv col: Col,
+    priv filename: str,
+    priv description: str,
+    priv md5: str,
+    priv x_offset: i32,
+    priv y_offset: i32,
+    priv x_scale: f64,
+    priv y_scale: f64,
+    priv object_position: ObjectPosition,
+    priv decorative: bool,
+    priv url: str,
+    priv tip: str,
+    priv is_image_buffer: bool,
+    priv is_duplicate: bool,
+    priv is_background: bool,
+    priv image_data: std.bytes.Bytes,
+}
+
+/// Crea un `ImageProps` inicializado con valores por defecto.
+priv fn image_props_default(row: Row, col: Col, move data: std.bytes.Bytes) -> ImageProps {
+    ImageProps {
+        image_type: ImageType.Unknown,
+        extension: "",
+        width: 0.0,
+        height: 0.0,
+        x_dpi: 96.0,
+        y_dpi: 96.0,
+        row: row,
+        col: col,
+        filename: "image_buffer",
+        description: "",
+        md5: "",
+        x_offset: 0,
+        y_offset: 0,
+        x_scale: 1.0,
+        y_scale: 1.0,
+        object_position: ObjectPosition.Default,
+        decorative: false,
+        url: "",
+        tip: "",
+        is_image_buffer: true,
+        is_duplicate: false,
+        is_background: false,
+        image_data: data,
+    }
+}
+
+/// Lee un entero `u16` big-endian desde `data[pos..pos+2]`.
+priv fn img_read_u16_be(data: [u8], pos: u64) -> Option<u16> {
+    if pos + 2 > data.len() {
+        return .None
+    }
+    let b0 = data[pos].to_u16() << 8
+    let b1 = data[pos + 1].to_u16()
+    .Some(b0 | b1)
+}
+
+/// Lee un entero `u32` big-endian desde `data[pos..pos+4]`.
+priv fn img_read_u32_be(data: [u8], pos: u64) -> Option<u32> {
+    if pos + 4 > data.len() {
+        return .None
+    }
+    let b0 = data[pos].to_u32() << 24
+    let b1 = data[pos + 1].to_u32() << 16
+    let b2 = data[pos + 2].to_u32() << 8
+    let b3 = data[pos + 3].to_u32()
+    .Some(b0 | b1 | b2 | b3)
+}
+
+/// Lee un entero `u16` little-endian desde `data[pos..pos+2]`.
+priv fn img_read_u16_le(data: [u8], pos: u64) -> Option<u16> {
+    if pos + 2 > data.len() {
+        return .None
+    }
+    let b0 = data[pos].to_u16()
+    let b1 = data[pos + 1].to_u16() << 8
+    .Some(b0 | b1)
+}
+
+/// Lee un entero `i32` little-endian desde `data[pos..pos+4]`.
+priv fn img_read_i32_le(data: [u8], pos: u64) -> Option<i32> {
+    if pos + 4 > data.len() {
+        return .None
+    }
+    let b0 = data[pos].to_u32()
+    let b1 = data[pos + 1].to_u32() << 8
+    let b2 = data[pos + 2].to_u32() << 16
+    let b3 = data[pos + 3].to_u32() << 24
+    let u = b0 | b1 | b2 | b3
+    .Some(u.to_i32())
+}
+
+/// Compara 4 bytes en `data[pos..pos+4]` contra una etiqueta ASCII de 4 caracteres.
+priv fn img_tag4_eq(data: [u8], pos: u64, a: u8, b: u8, c: u8, d: u8) -> bool {
+    if pos + 4 > data.len() {
+        return false
+    }
+    data[pos] == a && data[pos + 1] == b && data[pos + 2] == c && data[pos + 3] == d
+}
+
+/// Extrae dimensiones y DPI desde un buffer PNG (`worksheet.c: _process_png`).
+priv fn process_png(mut props: ImageProps, data: [u8]) -> LxwErrorCode {
+    let pos: u64 = 8
+    let width: u32 = 0
+    let height: u32 = 0
+    let x_dpi: f64 = 96.0
+    let y_dpi: f64 = 96.0
+
+    while pos + 8 <= data.len() {
+        let .Some(length) = img_read_u32_be(data, pos) else { break }
+        let type_pos = pos + 4
+        let payload_pos = pos + 8
+
+        if img_tag4_eq(data, type_pos, 'I', 'H', 'D', 'R') {
+            let .Some(w) = img_read_u32_be(data, payload_pos) else { break }
+            let .Some(h) = img_read_u32_be(data, payload_pos + 4) else { break }
+            width = w
+            height = h
+        }
+
+        if img_tag4_eq(data, type_pos, 'p', 'H', 'Y', 's') {
+            if payload_pos + 9 <= data.len() {
+                let .Some(x_ppu) = img_read_u32_be(data, payload_pos) else { break }
+                let .Some(y_ppu) = img_read_u32_be(data, payload_pos + 4) else { break }
+                let units = data[payload_pos + 8]
+                if units == 1 {
+                    x_dpi = x_ppu.to_f64() * 0.0254
+                    y_dpi = y_ppu.to_f64() * 0.0254
+                }
+            }
+        }
+
+        if img_tag4_eq(data, type_pos, 'I', 'E', 'N', 'D') {
+            break
+        }
+
+        let next_pos = payload_pos + length.to_u64() + 4
+        if next_pos <= pos {
+            break
+        }
+        pos = next_pos
+    }
+
+    if width == 0 {
+        return LxwErrorCode.ImageDimensions
+    }
+
+    props.image_type = ImageType.Png
+    props.width = width.to_f64()
+    props.height = height.to_f64()
+    props.x_dpi = if x_dpi == 0.0 { 96.0 } else { x_dpi }
+    props.y_dpi = if y_dpi == 0.0 { 96.0 } else { y_dpi }
+    props.extension = "png"
+
+    LxwErrorCode.NoError
+}
+
+/// Extrae dimensiones y densidad DPI desde un buffer JPEG (`worksheet.c: _process_jpeg`).
+priv fn process_jpeg(mut props: ImageProps, data: [u8]) -> LxwErrorCode {
+    let pos: u64 = 2
+    let width: u16 = 0
+    let height: u16 = 0
+    let x_dpi: f64 = 96.0
+    let y_dpi: f64 = 96.0
+
+    while pos + 4 <= data.len() {
+        let .Some(marker) = img_read_u16_be(data, pos) else { break }
+        let .Some(length) = img_read_u16_be(data, pos + 2) else { break }
+        let payload_pos = pos + 4
+
+        if length < 2 {
+            break
+        }
+
+        if (marker & 0xFFF0) == 0xFFC0
+            && marker != 0xFFC4
+            && marker != 0xFFC8
+            && marker != 0xFFCC
+        {
+            if payload_pos + 5 <= data.len() {
+                let .Some(h) = img_read_u16_be(data, payload_pos + 1) else { break }
+                let .Some(w) = img_read_u16_be(data, payload_pos + 3) else { break }
+                height = h
+                width = w
+            }
+        }
+
+        if marker == 0xFFE0 {
+            if payload_pos + 12 <= data.len() {
+                let units = data[payload_pos + 7]
+                let .Some(x_density) = img_read_u16_be(data, payload_pos + 8) else { break }
+                let .Some(y_density) = img_read_u16_be(data, payload_pos + 10) else { break }
+
+                if units == 1 {
+                    x_dpi = x_density.to_f64()
+                    y_dpi = y_density.to_f64()
+                }
+                if units == 2 {
+                    x_dpi = x_density.to_f64() * 2.54
+                    y_dpi = y_density.to_f64() * 2.54
+                }
+            }
+        }
+
+        if marker == 0xFFDA {
+            break
+        }
+
+        pos = payload_pos + (length - 2).to_u64()
+    }
+
+    if width == 0 {
+        return LxwErrorCode.ImageDimensions
+    }
+
+    props.image_type = ImageType.Jpeg
+    props.width = width.to_f64()
+    props.height = height.to_f64()
+    props.x_dpi = if x_dpi == 0.0 { 96.0 } else { x_dpi }
+    props.y_dpi = if y_dpi == 0.0 { 96.0 } else { y_dpi }
+    props.extension = "jpeg"
+
+    LxwErrorCode.NoError
+}
+
+/// Extrae dimensiones desde un buffer BMP (`worksheet.c: _process_bmp`).
+priv fn process_bmp(mut props: ImageProps, data: [u8]) -> LxwErrorCode {
+    if data.len() < 26 {
+        return LxwErrorCode.ImageDimensions
+    }
+
+    let .Some(w) = img_read_i32_le(data, 18) else {
+        return LxwErrorCode.ImageDimensions
+    }
+    let .Some(h) = img_read_i32_le(data, 22) else {
+        return LxwErrorCode.ImageDimensions
+    }
+
+    if w == 0 || h == 0 {
+        return LxwErrorCode.ImageDimensions
+    }
+
+    let abs_h = if h < 0 {
+        -h.to_i64()
+    } else {
+        h.to_i64()
+    }
+    let abs_w = if w < 0 {
+        -w.to_i64()
+    } else {
+        w.to_i64()
+    }
+
+    props.image_type = ImageType.Bmp
+    props.width = abs_w.to_f64()
+    props.height = abs_h.to_f64()
+    props.x_dpi = 96.0
+    props.y_dpi = 96.0
+    props.extension = "bmp"
+
+    LxwErrorCode.NoError
+}
+
+/// Extrae dimensiones desde un buffer GIF (`worksheet.c: _process_gif`).
+priv fn process_gif(mut props: ImageProps, data: [u8]) -> LxwErrorCode {
+    if data.len() < 10 {
+        return LxwErrorCode.ImageDimensions
+    }
+
+    let .Some(w) = img_read_u16_le(data, 6) else {
+        return LxwErrorCode.ImageDimensions
+    }
+    let .Some(h) = img_read_u16_le(data, 8) else {
+        return LxwErrorCode.ImageDimensions
+    }
+
+    if w == 0 {
+        return LxwErrorCode.ImageDimensions
+    }
+
+    props.image_type = ImageType.Gif
+    props.width = w.to_f64()
+    props.height = h.to_f64()
+    props.x_dpi = 96.0
+    props.y_dpi = 96.0
+    props.extension = "gif"
+
+    LxwErrorCode.NoError
+}
+
+/// Detecta el formato de imagen, extrae dimensiones/DPI y calcula su MD5 (`worksheet.c: _get_image_properties`).
+priv fn get_image_properties(mut props: ImageProps, data: [u8]) -> LxwErrorCode {
+    if data.len() < 4 {
+        return LxwErrorCode.ImageDimensions
+    }
+
+    let err = if data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47 {
+        process_png(mut props, data)
+    } else if data[0] == 0xFF && data[1] == 0xD8 {
+        process_jpeg(mut props, data)
+    } else if data[0] == 0x42 && data[1] == 0x4D {
+        process_bmp(mut props, data)
+    } else if img_tag4_eq(data, 0, 'G', 'I', 'F', '8') {
+        process_gif(mut props, data)
+    } else {
+        LxwErrorCode.ImageDimensions
+    }
+
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    props.md5 = md5_hex(data)
+    LxwErrorCode.NoError
+}
+
+/// Inserta una imagen desde un buffer en memoria con opciones (`worksheet.c: worksheet_insert_image_buffer_opt`).
+priv fn worksheet_insert_image_buffer_opt(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    data: [u8],
+    options: Option<ImageOptions>,
+) -> LxwErrorCode {
+    if data.is_empty() {
+        return LxwErrorCode.NullParameterIgnored
+    }
+
+    let buf = std.bytes.Bytes.with_capacity(data.len())
+    buf.push_bytes(data)
+
+    let props = image_props_default(row, col, move buf)
+
+    if options is .Some(opts) {
+        props.x_offset = opts.x_offset
+        props.y_offset = opts.y_offset
+        props.x_scale = opts.x_scale
+        props.y_scale = opts.y_scale
+        props.url = opts.url.clone()
+        props.tip = opts.tip.clone()
+        props.object_position = opts.object_position
+        props.description = opts.description.clone()
+        props.decorative = opts.decorative
+    }
+
+    if props.x_scale == 0.0 {
+        props.x_scale = 1.0
+    }
+    if props.y_scale == 0.0 {
+        props.y_scale = 1.0
+    }
+
+    let err = get_image_properties(mut props, data)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    ws.image_props.push(move props)
+    LxwErrorCode.NoError
+}
+
+/// Inserta una imagen desde un buffer en memoria con opciones por defecto (`worksheet.c: worksheet_insert_image_buffer`).
+priv fn worksheet_insert_image_buffer(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    data: [u8],
+) -> LxwErrorCode {
+    worksheet_insert_image_buffer_opt(mut ws, row, col, data, .None)
+}
+
+/// Convierte `ObjectPosition` de hoja a `DrawingAnchor` de DrawingML.
+priv fn object_position_to_drawing_anchor(pos: ObjectPosition) -> DrawingAnchor {
+    match pos {
+        ObjectPosition.Default => DrawingAnchor.MoveDontSize,
+        ObjectPosition.MoveAndSize => DrawingAnchor.MoveAndSize,
+        ObjectPosition.MoveDontSize => DrawingAnchor.MoveDontSize,
+        ObjectPosition.DontMoveDontSize => DrawingAnchor.DontMoveDontSize,
+        ObjectPosition.MoveAndSizeAfter => DrawingAnchor.MoveAndSizeAfter,
+    }
+}
+
+/// Convierte `DrawingAnchor` de DrawingML a `ObjectPosition` de hoja.
+priv fn drawing_anchor_to_object_position(anchor: DrawingAnchor) -> ObjectPosition {
+    match anchor {
+        DrawingAnchor.Default => ObjectPosition.Default,
+        DrawingAnchor.MoveAndSize => ObjectPosition.MoveAndSize,
+        DrawingAnchor.MoveDontSize => ObjectPosition.MoveDontSize,
+        DrawingAnchor.DontMoveDontSize => ObjectPosition.DontMoveDontSize,
+        DrawingAnchor.MoveAndSizeAfter => ObjectPosition.MoveAndSizeAfter,
+    }
+}
+
+/// Calcula los vértices y desplazamientos de un objeto gráfico en píxeles (`worksheet.c: _worksheet_position_object_pixels`).
+priv fn worksheet_position_object_pixels(
+    ws: WorksheetData,
+    object_props: ImageProps,
+    mut drawing_object: DrawingObject,
+) {
+    let col_start: u32 = object_props.col.to_u32()
+    let row_start: u32 = object_props.row
+    let x1: i64 = object_props.x_offset.to_i64()
+    let y1: i64 = object_props.y_offset.to_i64()
+    let width: f64 = object_props.width
+    let height: f64 = object_props.height
+    let anchor = drawing_anchor_to_object_position(drawing_object.anchor)
+    let ignore_anchor = ObjectPosition.Default
+
+    while x1 < 0 && col_start > 0 {
+        col_start -= 1
+        x1 += worksheet_size_col(ws, col_start.to_u16(), ignore_anchor).to_i64()
+    }
+
+    while y1 < 0 && row_start > 0 {
+        row_start -= 1
+        y1 += worksheet_size_row(ws, row_start, ignore_anchor).to_i64()
+    }
+
+    if x1 < 0 {
+        x1 = 0
+    }
+    if y1 < 0 {
+        y1 = 0
+    }
+
+    let x_abs: u64 = 0
+    if ws.col_size_changed {
+        let c_idx: u32 = 0
+        while c_idx < col_start {
+            x_abs += worksheet_size_col(ws, c_idx.to_u16(), ignore_anchor).to_u64()
+            c_idx += 1
+        }
+    } else {
+        x_abs += ws.default_col_pixels.to_u64() * col_start.to_u64()
+    }
+    x_abs += x1.to_u64()
+
+    let y_abs: u64 = 0
+    if ws.row_size_changed {
+        let r_idx: u32 = 0
+        while r_idx < row_start {
+            y_abs += worksheet_size_row(ws, r_idx, ignore_anchor).to_u64()
+            r_idx += 1
+        }
+    } else {
+        y_abs += ws.default_row_pixels.to_u64() * row_start.to_u64()
+    }
+    y_abs += y1.to_u64()
+
+    while col_start < LXW_COL_MAX.to_u32() {
+        let cw = worksheet_size_col(ws, col_start.to_u16(), anchor).to_i64()
+        if x1 < cw {
+            break
+        }
+        let step = worksheet_size_col(ws, col_start.to_u16(), ignore_anchor).to_i64()
+        if step <= 0 {
+            break
+        }
+        x1 -= step
+        col_start += 1
+    }
+
+    while row_start < LXW_ROW_MAX {
+        let rh = worksheet_size_row(ws, row_start, anchor).to_i64()
+        if y1 < rh {
+            break
+        }
+        let step = worksheet_size_row(ws, row_start, ignore_anchor).to_i64()
+        if step <= 0 {
+            break
+        }
+        y1 -= step
+        row_start += 1
+    }
+
+    let col_end = col_start
+    let row_end = row_start
+
+    if worksheet_size_col(ws, col_start.to_u16(), anchor) > 0 {
+        width += x1.to_f64()
+    }
+    if worksheet_size_row(ws, row_start, anchor) > 0 {
+        height += y1.to_f64()
+    }
+
+    while col_end < LXW_COL_MAX.to_u32() {
+        let cw = worksheet_size_col(ws, col_end.to_u16(), anchor).to_f64()
+        if width < cw || cw <= 0.0 {
+            break
+        }
+        width -= cw
+        col_end += 1
+    }
+
+    while row_end < LXW_ROW_MAX {
+        let rh = worksheet_size_row(ws, row_end, anchor).to_f64()
+        if height < rh || rh <= 0.0 {
+            break
+        }
+        height -= rh
+        row_end += 1
+    }
+
+    drawing_object.from = drawing_coords_new(col_start, row_start, x1.to_f64(), y1.to_f64())
+    drawing_object.to = drawing_coords_new(col_end, row_end, width, height)
+    drawing_object.col_absolute = x_abs
+    drawing_object.row_absolute = y_abs
+}
+
+/// Calcula los vértices y desplazamientos de un objeto gráfico en EMUs (`worksheet.c: _worksheet_position_object_emus`).
+priv fn worksheet_position_object_emus(
+    ws: WorksheetData,
+    image: ImageProps,
+    mut drawing_object: DrawingObject,
+) {
+    worksheet_position_object_pixels(ws, image, mut drawing_object)
+
+    drawing_object.from.col_offset *= 9525.0
+    drawing_object.from.row_offset *= 9525.0
+    drawing_object.to.col_offset = drawing_object.to.col_offset * 9525.0 + 0.5
+    drawing_object.to.row_offset = drawing_object.to.row_offset * 9525.0 + 0.5
+    drawing_object.col_absolute *= 9525
+    drawing_object.row_absolute *= 9525
+}
+
+/// Busca el índice de relación de dibujo existente para `target` (`worksheet.c: _find_drawing_rel_index`).
+priv fn find_drawing_rel_index(ws: WorksheetData, target: str) -> u32 {
+    if target.is_empty() {
+        return 0
+    }
+    ws.drawing_rel_ids.lookup(target) ?? 0
+}
+
+/// Obtiene o asigna un índice de relación de dibujo para `target` (`worksheet.c: _get_drawing_rel_index`).
+priv fn get_drawing_rel_index(mut ws: WorksheetData, target: str) -> u32 {
+    if !target.is_empty() {
+        if ws.drawing_rel_ids.lookup(target) is .Some(existing) {
+            return existing
+        }
+    }
+
+    ws.drawing_rel_id += 1
+    let id = ws.drawing_rel_id
+    if !target.is_empty() {
+        ws.drawing_rel_ids.insert(target.clone(), id)
+    }
+    id
+}
+
+/// Construye la relación `/hyperlink` para una imagen con URL (`worksheet.c: lxw_worksheet_prepare_image`).
+priv fn build_image_hyperlink_rel(url: str) -> RelTuple {
+    let link_type = get_hyperlink_type(url)
+    if link_type == CellType.HyperlinkInternal {
+        // Reemplaza el prefijo `"internal:"` por `"#"`.
+        let suffix = if url.len() > 9 { url[9..url.len()].clone() } else { "" }
+        return RelTuple {
+            rel_type: "/hyperlink",
+            target: "#${suffix}",
+            target_mode: "",
+        }
+    }
+    if link_type == CellType.HyperlinkExternal {
+        let rest = if url.len() > 9 { url[9..url.len()].clone() } else { "" }
+        let escaped = escape_url_characters(rest, true)
+        let is_abs = rest.contains(":") || rest.contains("\\\\")
+        let target = if is_abs {
+            "file:///${escaped}"
+        } else {
+            escaped.replace("\\", "/")
+        }
+        return RelTuple {
+            rel_type: "/hyperlink",
+            target: target,
+            target_mode: "External",
+        }
+    }
+    RelTuple {
+        rel_type: "/hyperlink",
+        target: escape_url_characters(url, false),
+        target_mode: "External",
+    }
+}
+
+/// Prepara un objeto de dibujo DrawingML y sus relaciones para una imagen de la hoja
+/// (`worksheet.c: lxw_worksheet_prepare_image`).
+priv fn worksheet_prepare_image(
+    mut ws: WorksheetData,
+    image_ref_id: u32,
+    drawing_id: u32,
+    prop_idx: u64,
+) {
+    if ws.drawing.is_none() {
+        let d = drawing_new()
+        d.embedded = true
+        ws.drawing = .Some(move d)
+        ws.external_drawing_links.push(RelTuple {
+            rel_type: "/drawing",
+            target: "../drawings/drawing${drawing_id}.xml",
+            target_mode: "",
+        })
+    }
+
+    let drawing_object = drawing_object_new()
+    drawing_object.anchor = object_position_to_drawing_anchor(ws.image_props[prop_idx].object_position)
+    drawing_object.kind = DrawingType.Image
+    drawing_object.description = ws.image_props[prop_idx].description.clone()
+    let tip_str = ws.image_props[prop_idx].tip.clone()
+    drawing_object.tip = if tip_str.is_empty() {
+        .None
+    } else {
+        .Some(tip_str)
+    }
+    drawing_object.rel_index = 0
+    drawing_object.url_rel_index = 0
+    drawing_object.decorative = ws.image_props[prop_idx].decorative
+
+    let width = ws.image_props[prop_idx].width
+        * ws.image_props[prop_idx].x_scale
+        * (96.0 / ws.image_props[prop_idx].x_dpi)
+    let height = ws.image_props[prop_idx].height
+        * ws.image_props[prop_idx].y_scale
+        * (96.0 / ws.image_props[prop_idx].y_dpi)
+
+    ws.image_props[prop_idx].width = width
+    ws.image_props[prop_idx].height = height
+
+    worksheet_position_object_emus(ws, ws.image_props[prop_idx], mut drawing_object)
+
+    drawing_object.width = (0.5 + width * 9525.0).to_u32()
+    drawing_object.height = (0.5 + height * 9525.0).to_u32()
+
+    let url = ws.image_props[prop_idx].url.clone()
+    if !url.is_empty() {
+        if find_drawing_rel_index(ws, url) == 0 {
+            let rel = build_image_hyperlink_rel(url)
+            ws.drawing_links.push(move rel)
+        }
+        drawing_object.url_rel_index = get_drawing_rel_index(mut ws, url)
+    }
+
+    let md5 = ws.image_props[prop_idx].md5.clone()
+    let ext = ws.image_props[prop_idx].extension.clone()
+    if find_drawing_rel_index(ws, md5) == 0 {
+        ws.drawing_links.push(RelTuple {
+            rel_type: "/image",
+            target: "../media/image${image_ref_id}.${ext}",
+            target_mode: "",
+        })
+    }
+    drawing_object.rel_index = get_drawing_rel_index(mut ws, md5)
+
+    let old_drawing = std.mem.replace(mut ws.drawing, .None)
+    match move old_drawing {
+        .Some(d) => {
+            drawing_add_object(mut d, move drawing_object)
+            ws.drawing = .Some(move d)
+        },
+        .None => {},
+    }
+}

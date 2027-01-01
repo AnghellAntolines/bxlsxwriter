@@ -1,0 +1,86 @@
+namespace bxlsxwriter
+
+// Preparación global de dibujos e imágenes del libro antes del empaquetado OOXML.
+// Portado directo desde `upstream/libxlsxwriter/src/workbook.c` (líneas 1062-1309).
+
+/// Registra en el libro el tipo de imagen utilizado para `[Content_Types].xml`
+/// (`workbook.c: _store_image_type`).
+priv fn workbook_store_image_type(mut wb: WorkbookData, image_type: ImageType) {
+    match image_type {
+        ImageType.Png => wb.has_png = true,
+        ImageType.Jpeg => wb.has_jpeg = true,
+        ImageType.Bmp => wb.has_bmp = true,
+        ImageType.Gif => wb.has_gif = true,
+        ImageType.Unknown => {},
+    }
+}
+
+/// Prepara los objetos `Drawing` y relaciones de imágenes de todas las hojas del libro,
+/// deduplicando imágenes idénticas por MD5 (`workbook.c: _prepare_drawings`).
+priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
+    let image_ref_id: u32 = 0
+    let drawing_id: u32 = 0
+    let image_md5s: Map<str, u32> = Map.new<str, u32>()
+
+    for i in 0..wb.sheets.len() {
+        let .Some(sr) = wb.sheets.get_view(i) else { continue }
+        if sr is SheetRef.Chartsheet(_) {
+            continue
+        }
+
+        let placeholder = SheetRef.Chartsheet(ChartsheetData {
+            name: "",
+            quoted_name: "",
+            index: 0,
+            hidden: false,
+        })
+        let old = wb.sheets.replace(i, move placeholder) catch {
+            NotFound {} => continue,
+        }
+
+        match move old {
+            SheetRef.Worksheet(ws) => {
+                if !ws.image_props.is_empty() || !ws.chart_data.is_empty() {
+                    drawing_id += 1
+                }
+
+                for j in 0..ws.image_props.len() {
+                    if ws.image_props[j].is_background {
+                        continue
+                    }
+
+                    workbook_store_image_type(mut wb, ws.image_props[j].image_type)
+
+                    let md5 = ws.image_props[j].md5.clone()
+                    let ref_id: u32 = 0
+                    if !md5.is_empty() {
+                        if image_md5s.lookup(md5) is .Some(existing_id) {
+                            ref_id = existing_id
+                            ws.image_props[j].is_duplicate = true
+                        } else {
+                            image_ref_id += 1
+                            ref_id = image_ref_id
+                            image_md5s.insert(md5, ref_id)
+                        }
+                    } else {
+                        image_ref_id += 1
+                        ref_id = image_ref_id
+                    }
+
+                    worksheet_prepare_image(mut ws, ref_id, drawing_id, j)
+                }
+
+                let _ = wb.sheets.replace(i, SheetRef.Worksheet(move ws)) catch {
+                    NotFound {} => continue,
+                }
+            },
+            SheetRef.Chartsheet(cs) => {
+                let _ = wb.sheets.replace(i, SheetRef.Chartsheet(move cs)) catch {
+                    NotFound {} => continue,
+                }
+            },
+        }
+    }
+
+    wb.drawing_count = drawing_id.to_u16()
+}

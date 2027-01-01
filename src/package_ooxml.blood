@@ -138,6 +138,7 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
     workbook_prepare_format_properties(mut wb)
     workbook_prepare_defined_names(mut wb)
     workbook_prepare_tables(mut wb)
+    workbook_prepare_drawings(mut wb)
     workbook_prepare_vml(mut wb)
 
     LxwErrorCode.NoError
@@ -146,6 +147,19 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
 /// Genera y agrega `[Content_Types].xml` al paquete ZIP (`packager.c: _write_content_types_file`).
 priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
     let ct = content_types_new()
+
+    if wb.has_png {
+        content_types_add_default(mut ct, "png", "image/png")
+    }
+    if wb.has_jpeg {
+        content_types_add_default(mut ct, "jpeg", "image/jpeg")
+    }
+    if wb.has_bmp {
+        content_types_add_default(mut ct, "bmp", "image/bmp")
+    }
+    if wb.has_gif {
+        content_types_add_default(mut ct, "gif", "image/gif")
+    }
 
     if wb.vba_project is .Some(_) {
         content_types_add_override(
@@ -183,6 +197,24 @@ priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
                 },
             }
         }
+    }
+
+    let drawing_count: u32 = 0
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                if ws.drawing.is_some() {
+                    drawing_count += 1
+                }
+            }
+        }
+    }
+
+    for drawing_idx in 1..=drawing_count {
+        content_types_add_drawing_name(
+            mut ct,
+            "/xl/drawings/drawing${drawing_idx}.xml",
+        )
     }
 
     let table_count: u32 = 0
@@ -488,6 +520,7 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
             match sheet_ref {
                 SheetRef.Worksheet(ws) => {
                     let has_rels = !ws.external_hyperlinks.is_empty()
+                        || !ws.external_drawing_links.is_empty()
                         || !ws.external_table_links.is_empty()
                         || ws.external_vml_comment_link.is_some()
                         || ws.external_comment_link.is_some()
@@ -495,6 +528,15 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
                         let rels = relationships_new()
                         for j in 0..ws.external_hyperlinks.len() {
                             let rel = ws.external_hyperlinks[j]
+                            relationships_add_worksheet(
+                                mut rels,
+                                rel.rel_type,
+                                rel.target,
+                                rel.target_mode,
+                            )
+                        }
+                        for j in 0..ws.external_drawing_links.len() {
+                            let rel = ws.external_drawing_links[j]
                             relationships_add_worksheet(
                                 mut rels,
                                 rel.rel_type,
@@ -662,6 +704,85 @@ priv fn write_app_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode 
     zip_add_or_fail(mut z, "docProps/app.xml", bytes.view_of())?
 }
 
+/// Genera y agrega los archivos `xl/drawings/drawingN.xml` al paquete ZIP (`packager.c: _write_drawing_files`).
+priv fn write_drawing_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let drawing_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                if ws.drawing is .Some(drawing) {
+                    let bytes = drawing_assemble_xml_file(drawing)
+                    zip_add_or_fail(
+                        mut z,
+                        "xl/drawings/drawing${drawing_index}.xml",
+                        bytes.view_of(),
+                    )?
+                    drawing_index += 1
+                }
+            }
+        }
+    }
+}
+
+/// Genera y agrega los archivos `xl/drawings/_rels/drawingN.xml.rels` al paquete ZIP
+/// (`packager.c: _write_drawing_rels_file`).
+priv fn write_drawing_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let drawing_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                if ws.drawing_links.is_empty() {
+                    continue
+                }
+                let rels = relationships_new()
+                for j in 0..ws.drawing_links.len() {
+                    let rel = ws.drawing_links[j]
+                    relationships_add_worksheet(
+                        mut rels,
+                        rel.rel_type,
+                        rel.target,
+                        rel.target_mode,
+                    )
+                }
+                let bytes = relationships_assemble_xml_file(rels)
+                zip_add_or_fail(
+                    mut z,
+                    "xl/drawings/_rels/drawing${drawing_index}.xml.rels",
+                    bytes.view_of(),
+                )?
+                drawing_index += 1
+            }
+        }
+    }
+}
+
+/// Genera y agrega los archivos de imagen `xl/media/imageN.ext` al paquete ZIP
+/// (`packager.c: _write_image_files`).
+priv fn write_image_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let image_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                for j in 0..ws.image_props.len() {
+                    let props = ws.image_props[j]
+                    if props.is_duplicate {
+                        continue
+                    }
+                    zip_add_or_fail(
+                        mut z,
+                        "xl/media/image${image_index}.${props.extension}",
+                        props.image_data.view_of(),
+                    )?
+                    image_index += 1
+                }
+            }
+        }
+    }
+}
+
 /// Prepara y empaqueta el libro completo como un archivo `.xlsx` (ZIP OOXML) en memoria
 /// (`packager.c: lxw_create_package`).
 priv fn workbook_package(mut wb: WorkbookData) -> std.bytes.Bytes fails { LxwErrorCode } {
@@ -677,6 +798,7 @@ priv fn workbook_package(mut wb: WorkbookData) -> std.bytes.Bytes fails { LxwErr
     write_workbook_rels_file(mut z, wb)?
     write_worksheet_files(mut z, mut wb)?
     write_workbook_file(mut z, mut wb)?
+    write_drawing_files(mut z, wb)?
     write_shared_strings_file(mut z, wb)?
     write_custom_file(mut z, wb)?
     write_theme_file(mut z)?
@@ -685,6 +807,8 @@ priv fn workbook_package(mut wb: WorkbookData) -> std.bytes.Bytes fails { LxwErr
     write_comment_files(mut z, wb)?
     write_table_files(mut z, wb)?
     write_worksheet_rels_files(mut z, wb)?
+    write_drawing_rels_files(mut z, wb)?
+    write_image_files(mut z, wb)?
     write_core_file(mut z, wb)?
     write_metadata_file(mut z, wb)?
     write_rich_value_files(mut z, wb)?
