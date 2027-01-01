@@ -127,7 +127,13 @@ localmente con los comandos de [Reproducir los benchmarks](#reproducir-los-bench
 
 ### Como dependencia desde Git
 
-En el `package.blood` de tu proyecto:
+Añade `bxlsxwriter` directamente con la CLI de Blood:
+
+```bash
+blood pkg add https://github.com/AnghellAntolines/bxlsxwriter.git --name bxlsxwriter --branch main --caps=Fs
+```
+
+O decláralo manualmente en el `package.blood` de tu proyecto:
 
 ```blood
 Package {
