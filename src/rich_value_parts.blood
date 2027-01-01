@@ -1,0 +1,280 @@
+namespace bxlsxwriter
+
+// Generación de las partes XML auxiliares de RichData para imágenes embebidas en celdas:
+// - `xl/richData/richValueRel.xml` (`rich_value_rel.c`)
+// - `xl/richData/rdrichvaluestructure.xml` (`rich_value_structure.c`)
+// - `xl/richData/rdRichValueTypes.xml` (`rich_value_types.c`)
+// Portado directo desde `upstream/libxlsxwriter/src/rich_value_{rel,structure,types}.c`.
+
+/// Espacio de nombres principal de `richValueRel.xml` (`rich_value_rel.c`).
+priv const LXW_RICH_VALUE_REL_XMLNS: str =
+    "http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel"
+
+/// Espacio de nombres de relaciones OOXML para `richValueRel.xml` (`rich_value_rel.c`).
+priv const LXW_RICH_VALUE_REL_XMLNS_R: str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+/// Espacio de nombres de `rdrichvaluestructure.xml` (`rich_value_structure.c`).
+priv const LXW_RICH_VALUE_STRUCTURE_XMLNS: str =
+    "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"
+
+/// Espacio de nombres principal de `rdRichValueTypes.xml` (`rich_value_types.c`).
+priv const LXW_RICH_VALUE_TYPES_XMLNS: str =
+    "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata2"
+
+/// Espacio de nombres Markup Compatibility de `rdRichValueTypes.xml` (`rich_value_types.c`).
+priv const LXW_RICH_VALUE_TYPES_XMLNS_MC: str =
+    "http://schemas.openxmlformats.org/markup-compatibility/2006"
+
+/// Espacio de nombres SpreadsheetML de `rdRichValueTypes.xml` (`rich_value_types.c`).
+priv const LXW_RICH_VALUE_TYPES_XMLNS_X: str =
+    "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+
+// ============================================================================
+// 1. rich_value_rel (`xl/richData/richValueRel.xml`)
+// ============================================================================
+
+/// Estado del generador de `xl/richData/richValueRel.xml` (`rich_value_rel.h: struct lxw_rich_value_rel`).
+@derive(Copy)
+priv struct RichValueRel {
+    priv num_embedded_images: u32,
+}
+
+/// Crea un objeto `RichValueRel` vacío (`rich_value_rel.c: lxw_rich_value_rel_new`).
+priv fn rich_value_rel_new() -> RichValueRel {
+    RichValueRel {
+        num_embedded_images: 0,
+    }
+}
+
+/// Establece el número de imágenes embebidas para generar los elementos `<rel>` (`rId1..rIdN`).
+priv fn rich_value_rel_set_num_embedded_images(mut rel: RichValueRel, count: u32) {
+    rel.num_embedded_images = count
+}
+
+/// Escribe la declaración XML estándar de `richValueRel.xml` (`rich_value_rel.c: _rich_value_rel_xml_declaration`).
+priv fn rich_value_rel_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe un elemento `<rel r:id="rId..."/>` (`rich_value_rel.c: _rich_value_rel_write_rel`).
+priv fn rich_value_rel_write_rel(mut w: XmlWriter, rel_index: u32) {
+    let r_id = "rId"
+    std.text.push_u64(mut r_id, rel_index.to_u64())
+    let attrs: Vec<XmlAttr> = [xml_attr_str("r:id", r_id)]
+    xml_empty_tag(mut w, "rel", attrs)
+}
+
+/// Escribe la etiqueta de apertura `<richValueRels ...>` (`rich_value_rel.c: _rich_value_rel_write_rich_value_rels`).
+priv fn rich_value_rel_write_rich_value_rels(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", LXW_RICH_VALUE_REL_XMLNS),
+        xml_attr_str("xmlns:r", LXW_RICH_VALUE_REL_XMLNS_R),
+    ]
+    xml_start_tag(mut w, "richValueRels", attrs)
+}
+
+/// Ensambla el contenido completo de `xl/richData/richValueRel.xml` (`rich_value_rel.c: lxw_rich_value_rel_assemble_xml_file`).
+priv fn rich_value_rel_assemble_xml_file(rel: RichValueRel) -> std.bytes.Bytes {
+    let cap = 256 + rel.num_embedded_images.to_u64() * 24
+    let w = xml_writer_with_capacity(cap)
+
+    rich_value_rel_xml_declaration(mut w)
+    rich_value_rel_write_rich_value_rels(mut w)
+
+    let i: u32 = 1
+    while i <= rel.num_embedded_images {
+        rich_value_rel_write_rel(mut w, i)
+        i += 1
+    }
+
+    xml_end_tag(mut w, "richValueRels")
+    xml_writer_into_bytes(move w)
+}
+
+// ============================================================================
+// 2. rich_value_structure (`xl/richData/rdrichvaluestructure.xml`)
+// ============================================================================
+
+/// Estado del generador de `xl/richData/rdrichvaluestructure.xml` (`rich_value_structure.h: struct lxw_rich_value_structure`).
+@derive(Copy)
+priv struct RichValueStructure {
+    priv has_embedded_image_descriptions: bool,
+}
+
+/// Crea un objeto `RichValueStructure` vacío (`rich_value_structure.c: lxw_rich_value_structure_new`).
+priv fn rich_value_structure_new() -> RichValueStructure {
+    RichValueStructure {
+        has_embedded_image_descriptions: false,
+    }
+}
+
+/// Indica si las imágenes embebidas incluyen descripciones (`<k n="Text" t="s"/>`).
+priv fn rich_value_structure_set_has_embedded_image_descriptions(
+    mut rvs: RichValueStructure,
+    has_descriptions: bool,
+) {
+    rvs.has_embedded_image_descriptions = has_descriptions
+}
+
+/// Escribe la declaración XML estándar de `rdrichvaluestructure.xml` (`rich_value_structure.c: _rich_value_structure_xml_declaration`).
+priv fn rich_value_structure_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe un elemento `<k n="..." t="..."/>` (`rich_value_structure.c: _rich_value_structure_write_k`).
+priv fn rich_value_structure_write_k(mut w: XmlWriter, name: str, key_type: str) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("n", name),
+        xml_attr_str("t", key_type),
+    ]
+    xml_empty_tag(mut w, "k", attrs)
+}
+
+/// Escribe el elemento `<s t="_localImage">...</s>` (`rich_value_structure.c: _rich_value_structure_write_s`).
+priv fn rich_value_structure_write_s(mut w: XmlWriter, has_embedded_image_descriptions: bool) {
+    let attrs: Vec<XmlAttr> = [xml_attr_str("t", "_localImage")]
+    xml_start_tag(mut w, "s", attrs)
+
+    rich_value_structure_write_k(mut w, "_rvRel:LocalImageIdentifier", "i")
+    rich_value_structure_write_k(mut w, "CalcOrigin", "i")
+
+    if has_embedded_image_descriptions {
+        rich_value_structure_write_k(mut w, "Text", "s")
+    }
+
+    xml_end_tag(mut w, "s")
+}
+
+/// Escribe `<rvStructures ...>` y su contenido `<s>` (`rich_value_structure.c: _rich_value_structure_write_rv_structures`).
+priv fn rich_value_structure_write_rv_structures(
+    mut w: XmlWriter,
+    has_embedded_image_descriptions: bool,
+) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", LXW_RICH_VALUE_STRUCTURE_XMLNS),
+        xml_attr_str("count", "1"),
+    ]
+    xml_start_tag(mut w, "rvStructures", attrs)
+    rich_value_structure_write_s(mut w, has_embedded_image_descriptions)
+}
+
+/// Ensambla el contenido completo de `xl/richData/rdrichvaluestructure.xml` (`rich_value_structure.c: lxw_rich_value_structure_assemble_xml_file`).
+priv fn rich_value_structure_assemble_xml_file(rvs: RichValueStructure) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(384)
+
+    rich_value_structure_xml_declaration(mut w)
+    rich_value_structure_write_rv_structures(mut w, rvs.has_embedded_image_descriptions)
+    xml_end_tag(mut w, "rvStructures")
+
+    xml_writer_into_bytes(move w)
+}
+
+// ============================================================================
+// 3. rich_value_types (`xl/richData/rdRichValueTypes.xml`)
+// ============================================================================
+
+/// Entrada de clave y sus banderas globales en `rdRichValueTypes.xml` (`rich_value_types.c: key_flags`).
+priv struct RichValueKeyFlag {
+    priv name: str,
+    priv flags: Vec<str>,
+}
+
+/// Estado del generador de `xl/richData/rdRichValueTypes.xml` (`rich_value_types.h: struct lxw_rich_value_types`).
+priv struct RichValueTypes {
+    priv key_flags: Vec<RichValueKeyFlag>,
+}
+
+/// Construye una entrada `RichValueKeyFlag` con su lista de banderas.
+priv fn rich_value_key_flag_new(name: str, move flags: Vec<str>) -> RichValueKeyFlag {
+    RichValueKeyFlag {
+        name: name.clone(),
+        flags: move flags,
+    }
+}
+
+/// Crea un objeto `RichValueTypes` con las claves globales estándar (`rich_value_types.c: lxw_rich_value_types_new`).
+priv fn rich_value_types_new() -> RichValueTypes {
+    let key_flags: Vec<RichValueKeyFlag> = [
+        rich_value_key_flag_new("_Self", ["ExcludeFromFile", "ExcludeFromCalcComparison"]),
+        rich_value_key_flag_new("_DisplayString", ["ExcludeFromCalcComparison"]),
+        rich_value_key_flag_new("_Flags", ["ExcludeFromCalcComparison"]),
+        rich_value_key_flag_new("_Format", ["ExcludeFromCalcComparison"]),
+        rich_value_key_flag_new("_SubLabel", ["ExcludeFromCalcComparison"]),
+        rich_value_key_flag_new("_Attribution", ["ExcludeFromCalcComparison"]),
+        rich_value_key_flag_new("_Icon", ["ExcludeFromCalcComparison"]),
+        rich_value_key_flag_new("_Display", ["ExcludeFromCalcComparison"]),
+        rich_value_key_flag_new("_CanonicalPropertyNames", ["ExcludeFromCalcComparison"]),
+        rich_value_key_flag_new("_ClassificationId", ["ExcludeFromCalcComparison"]),
+    ]
+    RichValueTypes {
+        key_flags: move key_flags,
+    }
+}
+
+/// Escribe la declaración XML estándar de `rdRichValueTypes.xml` (`rich_value_types.c: _rich_value_types_xml_declaration`).
+priv fn rich_value_types_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe la etiqueta de apertura `<rvTypesInfo ...>` (`rich_value_types.c: _rich_value_types_write_rv_types_info`).
+priv fn rich_value_types_write_rv_types_info(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", LXW_RICH_VALUE_TYPES_XMLNS),
+        xml_attr_str("xmlns:mc", LXW_RICH_VALUE_TYPES_XMLNS_MC),
+        xml_attr_str("mc:Ignorable", "x"),
+        xml_attr_str("xmlns:x", LXW_RICH_VALUE_TYPES_XMLNS_X),
+    ]
+    xml_start_tag(mut w, "rvTypesInfo", attrs)
+}
+
+/// Escribe un elemento `<flag name="..." value="1"/>` (`rich_value_types.c: _rich_value_types_write_flag`).
+priv fn rich_value_types_write_flag(mut w: XmlWriter, name: str) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("name", name),
+        xml_attr_str("value", "1"),
+    ]
+    xml_empty_tag(mut w, "flag", attrs)
+}
+
+/// Escribe la etiqueta de apertura `<key name="...">` (`rich_value_types.c: _rich_value_types_write_key`).
+priv fn rich_value_types_write_key(mut w: XmlWriter, name: str) {
+    let attrs: Vec<XmlAttr> = [xml_attr_str("name", name)]
+    xml_start_tag(mut w, "key", attrs)
+}
+
+/// Escribe el bloque `<global><keyFlags>...</keyFlags></global>` (`rich_value_types.c: _rich_value_types_write_key_flags`).
+priv fn rich_value_types_write_key_flags(mut w: XmlWriter, key_flags: [RichValueKeyFlag]) {
+    xml_start_tag(mut w, "global", [])
+    xml_start_tag(mut w, "keyFlags", [])
+
+    let i: u64 = 0
+    while i < key_flags.len() {
+        let kf = key_flags[i]
+        rich_value_types_write_key(mut w, kf.name)
+
+        let j: u64 = 0
+        while j < kf.flags.len() {
+            rich_value_types_write_flag(mut w, kf.flags[j])
+            j += 1
+        }
+
+        xml_end_tag(mut w, "key")
+        i += 1
+    }
+
+    xml_end_tag(mut w, "keyFlags")
+    xml_end_tag(mut w, "global")
+}
+
+/// Ensambla el contenido completo de `xl/richData/rdRichValueTypes.xml` (`rich_value_types.c: lxw_rich_value_types_assemble_xml_file`).
+priv fn rich_value_types_assemble_xml_file(rvt: RichValueTypes) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(1280)
+
+    rich_value_types_xml_declaration(mut w)
+    rich_value_types_write_rv_types_info(mut w)
+    rich_value_types_write_key_flags(mut w, rvt.key_flags.view_of())
+    xml_end_tag(mut w, "rvTypesInfo")
+
+    xml_writer_into_bytes(move w)
+}

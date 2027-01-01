@@ -189,3 +189,172 @@ test "vml_write_button_textbox y vml_write_button_client_data coinciden con upst
     exp_cd.push("</x:ClientData>")
     assert xml_writer_str(w_cd) == exp_cd
 }
+
+
+test "vml_write_button_shapetype y vml_write_button_shape coinciden con upstream" {
+    let w_type = xml_writer_new()
+    vml_write_button_shapetype(mut w_type)
+
+    let exp_type = "<v:shapetype id=\"_x0000_t201\" coordsize=\"21600,21600\" o:spt=\"201\" path=\"m,l,21600r21600,l21600,xe\">"
+    exp_type.push("<v:stroke joinstyle=\"miter\"/>")
+    exp_type.push("<v:path shadowok=\"f\" o:extrusionok=\"f\" strokeok=\"f\" fillok=\"f\" o:connecttype=\"rect\"/>")
+    exp_type.push("<o:lock v:ext=\"edit\" shapetype=\"t\"/>")
+    exp_type.push("</v:shapetype>")
+    assert xml_writer_str(w_type) == exp_type
+
+    let btn = vml_obj_new_button(0, 0, "Sheet1.button_1", "Press Me")
+    vml_obj_set_size(mut btn, 64, 20)
+    vml_obj_set_absolute_pos(mut btn, 128, 40)
+    vml_obj_set_anchor(
+        mut btn,
+        drawing_coords_new(2, 2, 0.0, 0.0),
+        drawing_coords_new(3, 3, 0.0, 0.0),
+    )
+
+    let w_shape = xml_writer_new()
+    vml_write_button_shape(mut w_shape, 1025, 1, btn)
+
+    let exp_shape = "<v:shape id=\"_x0000_s1025\" type=\"#_x0000_t201\" alt=\"Press Me\" style=\"position:absolute;margin-left:96pt;margin-top:30pt;width:48pt;height:15pt;z-index:1;mso-wrap-style:tight\" o:button=\"t\" fillcolor=\"buttonFace [67]\" strokecolor=\"windowText [64]\" o:insetmode=\"auto\">"
+    exp_shape.push("<v:fill color2=\"buttonFace [67]\" o:detectmouseclick=\"t\"/>")
+    exp_shape.push("<o:lock v:ext=\"edit\" rotation=\"t\"/>")
+    exp_shape.push("<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\"><div style=\"text-align:center\"><font face=\"Calibri\" size=\"220\" color=\"#000000\">Press Me</font></div></v:textbox>")
+    exp_shape.push("<x:ClientData ObjectType=\"Button\">")
+    exp_shape.push("<x:Anchor>2, 0, 2, 0, 3, 0, 3, 0</x:Anchor>")
+    exp_shape.push("<x:PrintObject>False</x:PrintObject>")
+    exp_shape.push("<x:AutoFill>False</x:AutoFill>")
+    exp_shape.push("<x:FmlaMacro>Sheet1.button_1</x:FmlaMacro>")
+    exp_shape.push("<x:TextHAlign>Center</x:TextHAlign>")
+    exp_shape.push("<x:TextVAlign>Center</x:TextVAlign>")
+    exp_shape.push("</x:ClientData>")
+    exp_shape.push("</v:shape>")
+    assert xml_writer_str(w_shape) == exp_shape
+
+    let btn_no_text = vml_obj_new()
+    btn_no_text.macro_name = .Some("Module1.Go")
+    let w_no_text = xml_writer_new()
+    vml_write_button_shape(mut w_no_text, 1026, 2, btn_no_text)
+    let out_no_text = xml_writer_str(w_no_text)
+    assert !out_no_text.contains("alt=")
+    assert out_no_text.contains("id=\"_x0000_s1026\"")
+}
+
+test "vml_write_comment_shapetype y vml_write_comment_shape coinciden con upstream" {
+    let w_type = xml_writer_new()
+    vml_write_comment_shapetype(mut w_type)
+
+    let exp_type = "<v:shapetype id=\"_x0000_t202\" coordsize=\"21600,21600\" o:spt=\"202\" path=\"m,l,21600r21600,l21600,xe\">"
+    exp_type.push("<v:stroke joinstyle=\"miter\"/>")
+    exp_type.push("<v:path gradientshapeok=\"t\" o:connecttype=\"rect\"/>")
+    exp_type.push("</v:shapetype>")
+    assert xml_writer_str(w_type) == exp_type
+
+    let c = vml_obj_new_comment(1, 1, "Texto")
+    vml_obj_set_size(mut c, 128, 74)
+    vml_obj_set_absolute_pos(mut c, 143, 10)
+    vml_obj_set_anchor(
+        mut c,
+        drawing_coords_new(2, 0, 15.0, 10.0),
+        drawing_coords_new(4, 4, 15.0, 4.0),
+    )
+
+    let w_hidden = xml_writer_new()
+    vml_write_comment_shape(mut w_hidden, CommentDisplayType.Hidden, 1025, 1, c)
+
+    let exp_hidden = "<v:shape id=\"_x0000_s1025\" type=\"#_x0000_t202\" style=\"position:absolute;margin-left:107.25pt;margin-top:7.5pt;width:96pt;height:55.5pt;z-index:1;visibility:hidden\" fillcolor=\"#ffffe1\" o:insetmode=\"auto\">"
+    exp_hidden.push("<v:fill color2=\"#ffffe1\"/>")
+    exp_hidden.push("<v:shadow on=\"t\" color=\"black\" obscured=\"t\"/>")
+    exp_hidden.push("<v:path o:connecttype=\"none\"/>")
+    exp_hidden.push("<v:textbox style=\"mso-direction-alt:auto\"><div style=\"text-align:left\"></div></v:textbox>")
+    exp_hidden.push("<x:ClientData ObjectType=\"Note\">")
+    exp_hidden.push("<x:MoveWithCells/>")
+    exp_hidden.push("<x:SizeWithCells/>")
+    exp_hidden.push("<x:Anchor>2, 15, 0, 10, 4, 15, 4, 4</x:Anchor>")
+    exp_hidden.push("<x:AutoFill>False</x:AutoFill>")
+    exp_hidden.push("<x:Row>1</x:Row>")
+    exp_hidden.push("<x:Column>1</x:Column>")
+    exp_hidden.push("</x:ClientData>")
+    exp_hidden.push("</v:shape>")
+    assert xml_writer_str(w_hidden) == exp_hidden
+
+    // Hereda visibilidad por defecto y usa color personalizado + negro explícito
+    vml_obj_set_color(mut c, 0x00FF80)
+    let w_vis = xml_writer_new()
+    vml_write_comment_shape(mut w_vis, CommentDisplayType.Visible, 1026, 2, c)
+    let out_vis = xml_writer_str(w_vis)
+    assert out_vis.contains("fillcolor=\"#00ff80\"")
+    assert out_vis.contains("visibility:visible")
+    assert out_vis.contains("<x:Visible/></x:ClientData>")
+
+    vml_obj_set_color(mut c, LXW_COLOR_BLACK_FLAG)
+    vml_obj_set_visible(mut c, CommentDisplayType.Hidden)
+    let w_blk = xml_writer_new()
+    vml_write_comment_shape(mut w_blk, CommentDisplayType.Visible, 1027, 3, c)
+    let out_blk = xml_writer_str(w_blk)
+    assert out_blk.contains("fillcolor=\"#000000\"")
+    assert out_blk.contains("visibility:hidden")
+    assert !out_blk.contains("<x:Visible/>")
+}
+
+test "vml_write_comment_client_data respeta visibilidad directa" {
+    let c = vml_obj_new_comment(3, 5, "Nota")
+    vml_obj_set_visible(mut c, CommentDisplayType.Visible)
+    let w = xml_writer_new()
+    vml_write_comment_client_data(mut w, c)
+    let out = xml_writer_str(w)
+    assert out.contains("<x:Row>3</x:Row><x:Column>5</x:Column><x:Visible/></x:ClientData>")
+}
+
+test "vml_write_xml_namespace, vml_write_shapelayout y vml_write_idmap" {
+    let w = xml_writer_new()
+    vml_write_xml_namespace(mut w)
+    vml_write_shapelayout(mut w, .Some("1"))
+    xml_end_tag(mut w, "xml")
+
+    assert xml_writer_str(w) == "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout></xml>"
+
+    let w_empty = xml_writer_new()
+    vml_write_idmap(mut w_empty, .None)
+    assert xml_writer_str(w_empty) == "<o:idmap v:ext=\"edit\" data=\"\"/>"
+}
+
+test "vml_assemble_xml_file genera documento completo sin declaración XML" {
+    let vml_empty = vml_new()
+    vml_set_data_id(mut vml_empty, "1")
+    let empty_bytes = vml_assemble_xml_file(vml_empty)
+    let empty_str = empty_bytes.to_str() catch { Malformed { .. } => "MALFORMED_UTF8" }
+    assert empty_str == "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout></xml>"
+
+    let vml = vml_new()
+    vml_set_data_id(mut vml, "1")
+    vml_set_shape_id(mut vml, 1024)
+    vml_set_comment_display_default(mut vml, CommentDisplayType.Hidden)
+
+    let btn = vml_obj_new_button(0, 0, "Sheet1.btn", "Click")
+    vml_obj_set_size(mut btn, 64, 20)
+    vml_obj_set_absolute_pos(mut btn, 0, 0)
+    vml_add_button(mut vml, move btn)
+
+    let c = vml_obj_new_comment(1, 2, "Hola")
+    vml_obj_set_size(mut c, 128, 74)
+    vml_obj_set_absolute_pos(mut c, 100, 20)
+    vml_add_comment(mut vml, move c)
+
+    let img = vml_obj_new_header_image("LH", "logo", 1, 32, 32, 96.0, 96.0)
+    vml_add_image(mut vml, move img)
+
+    let full_bytes = vml_assemble_xml_file(vml)
+    let full_str = full_bytes.to_str() catch { Malformed { .. } => "MALFORMED_UTF8" }
+
+    assert !full_str.starts_with("<?xml")
+    assert full_str.starts_with("<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout>")
+    assert full_str.contains("<v:shapetype id=\"_x0000_t201\"")
+    assert full_str.contains("<v:shape id=\"_x0000_s1025\" type=\"#_x0000_t201\"")
+    assert full_str.contains("z-index:1;mso-wrap-style:tight")
+    assert full_str.contains("<v:shapetype id=\"_x0000_t202\"")
+    assert full_str.contains("<v:shape id=\"_x0000_s1026\" type=\"#_x0000_t202\"")
+    assert full_str.contains("z-index:2;visibility:hidden")
+    assert full_str.contains("<v:shapetype id=\"_x0000_t75\"")
+    assert full_str.contains("<v:shape id=\"LH\" o:spid=\"_x0000_s1027\" type=\"#_x0000_t75\"")
+    assert full_str.contains("z-index:3\"")
+    assert full_str.ends_with("</xml>")
+}

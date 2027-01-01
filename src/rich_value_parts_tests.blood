@@ -1,0 +1,83 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/rich_value_parts.blood`
+// (`rich_value_rel.c`, `rich_value_structure.c`, `rich_value_types.c`).
+
+/// Convierte `Bytes` de salida XML a `str` para aserciones exactas en pruebas.
+priv fn rich_value_parts_bytes_to_str(move b: std.bytes.Bytes) -> str {
+    b.into_str() catch {
+        std.Malformed { .. } => "__MALFORMED_UTF8__",
+    }
+}
+
+// ============================================================================
+// rich_value_rel (`xl/richData/richValueRel.xml`)
+// ============================================================================
+
+test "rich_value_rel_xml_declaration escribe cabecera XML estandar" {
+    let w = xml_writer_new()
+    rich_value_rel_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "rich_value_rel vacio ensambla richValueRels sin elementos rel" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<richValueRels xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"></richValueRels>"
+
+    let rel = rich_value_rel_new()
+    let got = rich_value_parts_bytes_to_str(rich_value_rel_assemble_xml_file(rel))
+    assert got == exp
+}
+
+test "rich_value_rel con imagenes embebidas ensambla rId1 a rId3" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<richValueRels xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><rel r:id=\"rId1\"/><rel r:id=\"rId2\"/><rel r:id=\"rId3\"/></richValueRels>"
+
+    let rel = rich_value_rel_new()
+    rich_value_rel_set_num_embedded_images(mut rel, 3)
+    let got = rich_value_parts_bytes_to_str(rich_value_rel_assemble_xml_file(rel))
+    assert got == exp
+}
+
+// ============================================================================
+// rich_value_structure (`xl/richData/rdrichvaluestructure.xml`)
+// ============================================================================
+
+test "rich_value_structure_xml_declaration escribe cabecera XML estandar" {
+    let w = xml_writer_new()
+    rich_value_structure_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "rich_value_structure sin descripciones ensambla solo LocalImageIdentifier y CalcOrigin" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<rvStructures xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2017/richdata\" count=\"1\"><s t=\"_localImage\"><k n=\"_rvRel:LocalImageIdentifier\" t=\"i\"/><k n=\"CalcOrigin\" t=\"i\"/></s></rvStructures>"
+
+    let rvs = rich_value_structure_new()
+    let got = rich_value_parts_bytes_to_str(rich_value_structure_assemble_xml_file(rvs))
+    assert got == exp
+}
+
+test "rich_value_structure con descripciones incluye clave Text" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<rvStructures xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2017/richdata\" count=\"1\"><s t=\"_localImage\"><k n=\"_rvRel:LocalImageIdentifier\" t=\"i\"/><k n=\"CalcOrigin\" t=\"i\"/><k n=\"Text\" t=\"s\"/></s></rvStructures>"
+
+    let rvs = rich_value_structure_new()
+    rich_value_structure_set_has_embedded_image_descriptions(mut rvs, true)
+    let got = rich_value_parts_bytes_to_str(rich_value_structure_assemble_xml_file(rvs))
+    assert got == exp
+}
+
+// ============================================================================
+// rich_value_types (`xl/richData/rdRichValueTypes.xml`)
+// ============================================================================
+
+test "rich_value_types_xml_declaration escribe cabecera XML estandar" {
+    let w = xml_writer_new()
+    rich_value_types_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "rich_value_types ensambla rvTypesInfo con todas las claves globales" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<rvTypesInfo xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2017/richdata2\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" mc:Ignorable=\"x\" xmlns:x=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><global><keyFlags><key name=\"_Self\"><flag name=\"ExcludeFromFile\" value=\"1\"/><flag name=\"ExcludeFromCalcComparison\" value=\"1\"/></key><key name=\"_DisplayString\"><flag name=\"ExcludeFromCalcComparison\" value=\"1\"/></key><key name=\"_Flags\"><flag name=\"ExcludeFromCalcComparison\" value=\"1\"/></key><key name=\"_Format\"><flag name=\"ExcludeFromCalcComparison\" value=\"1\"/></key><key name=\"_SubLabel\"><flag name=\"ExcludeFromCalcComparison\" value=\"1\"/></key><key name=\"_Attribution\"><flag name=\"ExcludeFromCalcComparison\" value=\"1\"/></key><key name=\"_Icon\"><flag name=\"ExcludeFromCalcComparison\" value=\"1\"/></key><key name=\"_Display\"><flag name=\"ExcludeFromCalcComparison\" value=\"1\"/></key><key name=\"_CanonicalPropertyNames\"><flag name=\"ExcludeFromCalcComparison\" value=\"1\"/></key><key name=\"_ClassificationId\"><flag name=\"ExcludeFromCalcComparison\" value=\"1\"/></key></keyFlags></global></rvTypesInfo>"
+
+    let rvt = rich_value_types_new()
+    let got = rich_value_parts_bytes_to_str(rich_value_types_assemble_xml_file(rvt))
+    assert got == exp
+}

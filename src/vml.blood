@@ -1,18 +1,8 @@
 namespace bxlsxwriter
 
-// Modelo de objetos VML y utilidades XML de formas (primera parte de `vml.c`, lote F3-08).
-// Portado directo desde `upstream/libxlsxwriter/src/vml.c` (líneas 1-550),
+// Modelo de objetos VML y utilidades XML de formas (`vml.c` completo, lotes F3-08 y F3-09).
+// Portado directo desde `upstream/libxlsxwriter/src/vml.c` (líneas 1-1063),
 // `upstream/libxlsxwriter/include/xlsxwriter/vml.h` y `worksheet.h` (`struct lxw_vml_obj`).
-//
-// Alcance F3-08:
-// - `DrawingCoords`, `VmlObj`, `Vml`, `vml_new()`, constructores de objetos (comentario,
-//   botón e imagen de encabezado/pie) y setters principales.
-// - Writers XML de formas, atributos comunes, imágenes de encabezado/pie y subelementos
-//   de botones (`vml.c` líneas 1-550).
-//
-// Pendiente para F3-09 (`vml.c` líneas 551-1063):
-// - Writers XML de relleno/trazo/forma de botones, elementos de comentarios
-//   (`vml_write_comment_*`, `vml_write_shapetype`), raíz `<xml>` y `vml_assemble_xml_file`.
 
 /// Coordenadas de anclaje de un objeto de dibujo o VML (`drawing.h: struct lxw_drawing_coords`).
 @derive(Copy)
@@ -548,4 +538,292 @@ priv fn vml_write_button_textbox(mut w: XmlWriter, vml_obj: VmlObj) {
     xml_start_tag(mut w, "v:textbox", attrs)
     vml_write_button_div(mut w, vml_obj)
     xml_end_tag(mut w, "v:textbox")
+}
+
+
+// ============================================================================
+// Writers XML restantes y ensamblado final (`vml.c` líneas 551-1063)
+// ============================================================================
+
+/// Escribe el elemento `<v:fill color2="buttonFace [67]" o:detectmouseclick="t"/>` (`vml.c: _vml_write_button_fill`).
+priv fn vml_write_button_fill(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("color2", "buttonFace [67]"))
+    attrs.push(xml_attr_str("o:detectmouseclick", "t"))
+    xml_empty_tag(mut w, "v:fill", attrs)
+}
+
+/// Escribe el elemento `<v:path>` de un botón (`vml.c: _vml_write_button_path`).
+priv fn vml_write_button_path(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(5)
+    attrs.push(xml_attr_str("shadowok", "f"))
+    attrs.push(xml_attr_str("o:extrusionok", "f"))
+    attrs.push(xml_attr_str("strokeok", "f"))
+    attrs.push(xml_attr_str("fillok", "f"))
+    attrs.push(xml_attr_str("o:connecttype", "rect"))
+    xml_empty_tag(mut w, "v:path", attrs)
+}
+
+/// Formatea coordenadas y dimensiones en puntos (0.75 * px) para atributos `style` VML.
+priv fn vml_format_pt(pixels: f64) -> str {
+    format_dbl(pixels * 0.75)
+}
+
+/// Escribe el elemento `<v:shape>` para un botón de formulario (`vml.c: _vml_write_button_shape`).
+priv fn vml_write_button_shape(
+    mut w: XmlWriter,
+    vml_shape_id: u32,
+    z_index: u32,
+    vml_obj: VmlObj,
+) {
+    let margin_left = vml_format_pt(vml_obj.col_absolute.to_f64())
+    let margin_top = vml_format_pt(vml_obj.row_absolute.to_f64())
+    let width = vml_format_pt(vml_obj.width.to_f64())
+    let height = vml_format_pt(vml_obj.height.to_f64())
+
+    let id = "_x0000_s$vml_shape_id"
+    let style = "position:absolute;margin-left:${margin_left}pt;margin-top:${margin_top}pt;width:${width}pt;height:${height}pt;z-index:$z_index;mso-wrap-style:tight"
+
+    let attrs = Vec.with_capacity<XmlAttr>(8)
+    attrs.push(xml_attr_str("id", id))
+    attrs.push(xml_attr_str("type", "#_x0000_t201"))
+    if vml_obj.text is .Some(t) {
+        attrs.push(xml_attr_str("alt", t))
+    }
+    attrs.push(xml_attr_str("style", style))
+    attrs.push(xml_attr_str("o:button", "t"))
+    attrs.push(xml_attr_str("fillcolor", "buttonFace [67]"))
+    attrs.push(xml_attr_str("strokecolor", "windowText [64]"))
+    attrs.push(xml_attr_str("o:insetmode", "auto"))
+
+    xml_start_tag(mut w, "v:shape", attrs)
+    vml_write_button_fill(mut w)
+    vml_write_rotation_lock(mut w)
+    vml_write_button_textbox(mut w, vml_obj)
+    vml_write_button_client_data(mut w, vml_obj)
+    xml_end_tag(mut w, "v:shape")
+}
+
+/// Escribe el elemento `<v:shapetype id="_x0000_t201" ...>` para botones (`vml.c: _vml_write_button_shapetype`).
+priv fn vml_write_button_shapetype(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(4)
+    attrs.push(xml_attr_str("id", "_x0000_t201"))
+    attrs.push(xml_attr_str("coordsize", "21600,21600"))
+    attrs.push(xml_attr_str("o:spt", "201"))
+    attrs.push(xml_attr_str("path", "m,l,21600r21600,l21600,xe"))
+
+    xml_start_tag(mut w, "v:shapetype", attrs)
+    vml_write_stroke(mut w)
+    vml_write_button_path(mut w)
+    vml_write_shapetype_lock(mut w)
+    xml_end_tag(mut w, "v:shapetype")
+}
+
+/// Escribe `<x:ClientData ObjectType="Note">...</x:ClientData>` con visibilidad explícita.
+priv fn vml_write_comment_client_data_with_visible(
+    mut w: XmlWriter,
+    vml_obj: VmlObj,
+    is_visible: bool,
+) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("ObjectType", "Note"))
+
+    xml_start_tag(mut w, "x:ClientData", attrs)
+    vml_write_move_with_cells(mut w)
+    vml_write_size_with_cells(mut w)
+    vml_write_anchor(mut w, vml_obj)
+    vml_write_auto_fill(mut w)
+    vml_write_row(mut w, vml_obj)
+    vml_write_column(mut w, vml_obj)
+    if is_visible {
+        vml_write_visible(mut w)
+    }
+    xml_end_tag(mut w, "x:ClientData")
+}
+
+/// Escribe el elemento `<x:ClientData ObjectType="Note">...</x:ClientData>` (`vml.c: _vml_write_comment_client_data`).
+priv fn vml_write_comment_client_data(mut w: XmlWriter, vml_obj: VmlObj) {
+    vml_write_comment_client_data_with_visible(
+        mut w,
+        vml_obj,
+        vml_obj.visible == CommentDisplayType.Visible,
+    )
+}
+
+/// Escribe el elemento `<div style="text-align:left"></div>` de un comentario (`vml.c: _vml_write_comment_div`).
+priv fn vml_write_comment_div(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("style", "text-align:left"))
+    xml_start_tag(mut w, "div", attrs)
+    xml_end_tag(mut w, "div")
+}
+
+/// Escribe el elemento `<v:textbox style="mso-direction-alt:auto">...</v:textbox>` de un comentario (`vml.c: _vml_write_comment_textbox`).
+priv fn vml_write_comment_textbox(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("style", "mso-direction-alt:auto"))
+    xml_start_tag(mut w, "v:textbox", attrs)
+    vml_write_comment_div(mut w)
+    xml_end_tag(mut w, "v:textbox")
+}
+
+/// Escribe el elemento `<v:fill color2="#ffffe1"/>` de un comentario (`vml.c: _vml_write_comment_fill`).
+priv fn vml_write_comment_fill(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("color2", "#ffffe1"))
+    xml_empty_tag(mut w, "v:fill", attrs)
+}
+
+/// Escribe el elemento `<v:path .../>` de un comentario (`vml.c: _vml_write_comment_path`).
+priv fn vml_write_comment_path(mut w: XmlWriter, has_gradient: bool, connect_type: str) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    if has_gradient {
+        attrs.push(xml_attr_str("gradientshapeok", "t"))
+    }
+    attrs.push(xml_attr_str("o:connecttype", connect_type))
+    xml_empty_tag(mut w, "v:path", attrs)
+}
+
+/// Formatea un color RGB VML como `#rrggbb` en minúsculas, usando `#ffffe1` por defecto.
+priv fn vml_format_fillcolor(color: ColorRgb) -> str {
+    let rgb = if color != LXW_COLOR_UNSET {
+        color & LXW_COLOR_MASK
+    } else {
+        0xffffe1
+    }
+    let buf = std.bytes.Bytes.with_capacity(7)
+    buf.push_byte('#')
+    buf.push_hex(rgb.to_u64(), 6, std.enc.Case.Lower)
+    buf.to_str() catch { Malformed { .. } => "#ffffe1" }
+}
+
+/// Escribe el elemento `<v:shape>` para un comentario (`vml.c: _vml_write_comment_shape`).
+priv fn vml_write_comment_shape(
+    mut w: XmlWriter,
+    comment_display_default: CommentDisplayType,
+    vml_shape_id: u32,
+    z_index: u32,
+    vml_obj: VmlObj,
+) {
+    let margin_left = vml_format_pt(vml_obj.col_absolute.to_f64())
+    let margin_top = vml_format_pt(vml_obj.row_absolute.to_f64())
+    let width = vml_format_pt(vml_obj.width.to_f64())
+    let height = vml_format_pt(vml_obj.height.to_f64())
+
+    let id = "_x0000_s$vml_shape_id"
+    let effective_visible = if vml_obj.visible == CommentDisplayType.Default {
+        comment_display_default
+    } else {
+        vml_obj.visible
+    }
+    let is_visible = effective_visible == CommentDisplayType.Visible
+    let visible = if is_visible { "visible" } else { "hidden" }
+    let fillcolor = vml_format_fillcolor(vml_obj.color)
+
+    let style = "position:absolute;margin-left:${margin_left}pt;margin-top:${margin_top}pt;width:${width}pt;height:${height}pt;z-index:$z_index;visibility:$visible"
+
+    let attrs = Vec.with_capacity<XmlAttr>(5)
+    attrs.push(xml_attr_str("id", id))
+    attrs.push(xml_attr_str("type", "#_x0000_t202"))
+    attrs.push(xml_attr_str("style", style))
+    attrs.push(xml_attr_str("fillcolor", fillcolor))
+    attrs.push(xml_attr_str("o:insetmode", "auto"))
+
+    xml_start_tag(mut w, "v:shape", attrs)
+    vml_write_comment_fill(mut w)
+    vml_write_shadow(mut w)
+    vml_write_comment_path(mut w, false, "none")
+    vml_write_comment_textbox(mut w)
+    vml_write_comment_client_data_with_visible(mut w, vml_obj, is_visible)
+    xml_end_tag(mut w, "v:shape")
+}
+
+/// Escribe el elemento `<v:shapetype id="_x0000_t202" ...>` para comentarios (`vml.c: _vml_write_comment_shapetype`).
+priv fn vml_write_comment_shapetype(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(4)
+    attrs.push(xml_attr_str("id", "_x0000_t202"))
+    attrs.push(xml_attr_str("coordsize", "21600,21600"))
+    attrs.push(xml_attr_str("o:spt", "202"))
+    attrs.push(xml_attr_str("path", "m,l,21600r21600,l21600,xe"))
+
+    xml_start_tag(mut w, "v:shapetype", attrs)
+    vml_write_stroke(mut w)
+    vml_write_comment_path(mut w, true, "rect")
+    xml_end_tag(mut w, "v:shapetype")
+}
+
+/// Escribe el elemento `<o:idmap v:ext="edit" data="..."/>` (`vml.c: _vml_write_idmap`).
+priv fn vml_write_idmap(mut w: XmlWriter, vml_data_id_str: Option<str>) {
+    let data = match vml_data_id_str {
+        .Some(s) => s,
+        .None => "",
+    }
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("v:ext", "edit"))
+    attrs.push(xml_attr_str("data", data))
+    xml_empty_tag(mut w, "o:idmap", attrs)
+}
+
+/// Escribe el elemento `<o:shapelayout v:ext="edit">...</o:shapelayout>` (`vml.c: _vml_write_shapelayout`).
+priv fn vml_write_shapelayout(mut w: XmlWriter, vml_data_id_str: Option<str>) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("v:ext", "edit"))
+    xml_start_tag(mut w, "o:shapelayout", attrs)
+    vml_write_idmap(mut w, vml_data_id_str)
+    xml_end_tag(mut w, "o:shapelayout")
+}
+
+/// Escribe la etiqueta raíz `<xml xmlns:v="..." xmlns:o="..." xmlns:x="...">` (`vml.c: _vml_write_xml_namespace`).
+priv fn vml_write_xml_namespace(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(3)
+    attrs.push(xml_attr_str("xmlns:v", "urn:schemas-microsoft-com:vml"))
+    attrs.push(xml_attr_str("xmlns:o", "urn:schemas-microsoft-com:office:office"))
+    attrs.push(xml_attr_str("xmlns:x", "urn:schemas-microsoft-com:office:excel"))
+    xml_start_tag(mut w, "xml", attrs)
+}
+
+/// Ensambla el archivo XML VML completo sin declaración XML (`vml.c: lxw_vml_assemble_xml_file`).
+priv fn vml_assemble_xml_file(vml: Vml) -> std.bytes.Bytes {
+    let w = xml_writer_new()
+    let z_index: u32 = 1
+    let shape_id: u32 = vml.vml_shape_id
+
+    vml_write_xml_namespace(mut w)
+    vml_write_shapelayout(mut w, vml.vml_data_id_str)
+
+    if !vml.button_objs.is_empty() {
+        vml_write_button_shapetype(mut w)
+        for btn in vml.button_objs {
+            shape_id += 1
+            vml_write_button_shape(mut w, shape_id, z_index, btn)
+            z_index += 1
+        }
+    }
+
+    if !vml.comment_objs.is_empty() {
+        vml_write_comment_shapetype(mut w)
+        for comment in vml.comment_objs {
+            shape_id += 1
+            vml_write_comment_shape(
+                mut w,
+                vml.comment_display_default,
+                shape_id,
+                z_index,
+                comment,
+            )
+            z_index += 1
+        }
+    }
+
+    if !vml.image_objs.is_empty() {
+        vml_write_image_shapetype(mut w)
+        for img in vml.image_objs {
+            shape_id += 1
+            vml_write_image_shape(mut w, shape_id, z_index, img)
+            z_index += 1
+        }
+    }
+
+    xml_end_tag(mut w, "xml")
+    xml_writer_into_bytes(move w)
 }
