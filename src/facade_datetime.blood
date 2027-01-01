@@ -1,0 +1,80 @@
+namespace bxlsxwriter
+
+// Fachada pública para fechas y horas de Excel.
+
+/// Fecha y hora civil expresable en una celda, validación, propiedad o nombre.
+///
+/// Para valores solo de hora deja año, mes y día en cero (`ExcelDateTime.time`).
+@derive(Copy, Eq)
+pub struct ExcelDateTime {
+    priv year: i32,
+    priv month: i32,
+    priv day: i32,
+    priv hour: i32,
+    priv min: i32,
+    priv sec: f64,
+}
+
+/// Construye una fecha y hora completa con componentes civiles.
+pub fn ExcelDateTime.new(
+    year: i32,
+    month: i32,
+    day: i32,
+    hour: i32,
+    min: i32,
+    sec: f64,
+) -> ExcelDateTime {
+    ExcelDateTime {
+        year: year,
+        month: month,
+        day: day,
+        hour: hour,
+        min: min,
+        sec: sec,
+    }
+}
+
+/// Construye una fecha sin componente de hora.
+pub fn ExcelDateTime.date(year: i32, month: i32, day: i32) -> ExcelDateTime {
+    ExcelDateTime.new(year, month, day, 0, 0, 0.0)
+}
+
+/// Construye una hora sin componente de fecha.
+pub fn ExcelDateTime.time(hour: i32, min: i32, sec: f64) -> ExcelDateTime {
+    ExcelDateTime.new(0, 0, 0, hour, min, sec)
+}
+
+/// Año de la fecha (0 en valores solo de hora).
+pub fn ExcelDateTime.year(dt: ExcelDateTime) -> i32 {
+    dt.year
+}
+
+/// Mes de la fecha (0 en valores solo de hora).
+pub fn ExcelDateTime.month(dt: ExcelDateTime) -> i32 {
+    dt.month
+}
+
+/// Día de la fecha (0 en valores solo de hora).
+pub fn ExcelDateTime.day(dt: ExcelDateTime) -> i32 {
+    dt.day
+}
+
+/// Hora del día (`0..=23`).
+pub fn ExcelDateTime.hour(dt: ExcelDateTime) -> i32 {
+    dt.hour
+}
+
+/// Minuto de la hora (`0..=59`).
+pub fn ExcelDateTime.minute(dt: ExcelDateTime) -> i32 {
+    dt.min
+}
+
+/// Segundo de la hora (`0.0..60.0`).
+pub fn ExcelDateTime.second(dt: ExcelDateTime) -> f64 {
+    dt.sec
+}
+
+/// Convierte la fecha pública en el `DateTime` interno del núcleo.
+priv fn excel_datetime_to_core(dt: ExcelDateTime) -> DateTime {
+    datetime_new(dt.year, dt.month, dt.day, dt.hour, dt.min, dt.sec)
+}

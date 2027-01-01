@@ -143,6 +143,23 @@ pub fn Color.yellow() -> Color {
     Color { raw: defined_color_to_rgb(DefinedColor.Yellow) }
 }
 
+/// Posición vertical de script de la fuente.
+@derive(Copy, Eq)
+pub enum FontScript {
+    None,
+    Superscript,
+    Subscript,
+}
+
+/// Tipo de borde diagonal de una celda.
+@derive(Copy, Eq)
+pub enum DiagonalBorder {
+    None,
+    Up,
+    Down,
+    UpDown,
+}
+
 /// Alineación horizontal y vertical de texto en una celda.
 @derive(Copy, Eq)
 pub enum Align {
@@ -243,6 +260,25 @@ priv fn border_style_to_u8(style: BorderStyle) -> u8 {
     }
 }
 
+/// Convierte `FontScript` público en su constante numérica del núcleo.
+priv fn font_script_to_u8(script: FontScript) -> u8 {
+    match script {
+        FontScript.None => 0,
+        FontScript.Superscript => LXW_FONT_SUPERSCRIPT,
+        FontScript.Subscript => LXW_FONT_SUBSCRIPT,
+    }
+}
+
+/// Convierte `DiagonalBorder` público en su constante numérica del núcleo.
+priv fn diagonal_to_u8(kind: DiagonalBorder) -> u8 {
+    match kind {
+        DiagonalBorder.None => 0,
+        DiagonalBorder.Up => LXW_DIAGONAL_BORDER_UP,
+        DiagonalBorder.Down => LXW_DIAGONAL_BORDER_DOWN,
+        DiagonalBorder.UpDown => LXW_DIAGONAL_BORDER_UP_DOWN,
+    }
+}
+
 /// Convierte `Pattern` público en su constante numérica del núcleo (`LXW_PATTERN_*`).
 priv fn pattern_to_u8(pat: Pattern) -> u8 {
     match pat {
@@ -302,6 +338,24 @@ pub struct FormatSpec {
     priv is_quote_prefix: bool,
     priv is_shrink: bool,
     priv reading_order_val: Option<u8>,
+    priv font_script_val: FontScript,
+    priv is_font_outline: bool,
+    priv is_font_shadow: bool,
+    priv font_family_val: Option<u8>,
+    priv font_charset_val: Option<u8>,
+    priv font_scheme_val: str,
+    priv is_font_condense: bool,
+    priv is_font_extend: bool,
+    priv theme_val: Option<u8>,
+    priv is_hyperlink: bool,
+    priv color_indexed_val: Option<u8>,
+    priv is_font_only: bool,
+    priv diag_type_val: DiagonalBorder,
+    priv diag_border_val: Option<BorderStyle>,
+    priv diag_color_val: Option<Color>,
+    priv num_format_index_val: Option<u8>,
+    priv is_text_justlast: bool,
+    priv underline_style_val: Option<u8>,
 }
 
 /// Crea una especificación de formato vacía con los valores por defecto de Excel.
@@ -336,6 +390,24 @@ pub fn FormatSpec.new() -> FormatSpec {
         is_quote_prefix: false,
         is_shrink: false,
         reading_order_val: .None,
+        font_script_val: FontScript.None,
+        is_font_outline: false,
+        is_font_shadow: false,
+        font_family_val: .None,
+        font_charset_val: .None,
+        font_scheme_val: "",
+        is_font_condense: false,
+        is_font_extend: false,
+        theme_val: .None,
+        is_hyperlink: false,
+        color_indexed_val: .None,
+        is_font_only: false,
+        diag_type_val: DiagonalBorder.None,
+        diag_border_val: .None,
+        diag_color_val: .None,
+        num_format_index_val: .None,
+        is_text_justlast: false,
+        underline_style_val: .None,
     }
 }
 
@@ -537,6 +609,120 @@ pub fn FormatSpec.reading_order(move spec: FormatSpec, order: u8) -> FormatSpec 
     spec
 }
 
+/// Activa el subrayado contable simple.
+pub fn FormatSpec.underline_accounting(move spec: FormatSpec) -> FormatSpec {
+    spec.underline_style_val = .Some(LXW_UNDERLINE_SINGLE_ACCOUNTING)
+    spec
+}
+
+/// Activa el subrayado contable doble.
+pub fn FormatSpec.double_underline_accounting(move spec: FormatSpec) -> FormatSpec {
+    spec.underline_style_val = .Some(LXW_UNDERLINE_DOUBLE_ACCOUNTING)
+    spec
+}
+
+/// Define la posición de script de la fuente (superíndice o subíndice).
+pub fn FormatSpec.font_script(move spec: FormatSpec, script: FontScript) -> FormatSpec {
+    spec.font_script_val = script
+    spec
+}
+
+/// Activa el contorno de la fuente.
+pub fn FormatSpec.font_outline(move spec: FormatSpec) -> FormatSpec {
+    spec.is_font_outline = true
+    spec
+}
+
+/// Activa la sombra de la fuente.
+pub fn FormatSpec.font_shadow(move spec: FormatSpec) -> FormatSpec {
+    spec.is_font_shadow = true
+    spec
+}
+
+/// Establece la familia de fuente.
+pub fn FormatSpec.font_family(move spec: FormatSpec, family: u8) -> FormatSpec {
+    spec.font_family_val = .Some(family)
+    spec
+}
+
+/// Establece el conjunto de caracteres de la fuente.
+pub fn FormatSpec.font_charset(move spec: FormatSpec, charset: u8) -> FormatSpec {
+    spec.font_charset_val = .Some(charset)
+    spec
+}
+
+/// Establece el esquema de fuente (por ejemplo `"minor"`).
+pub fn FormatSpec.font_scheme(move spec: FormatSpec, scheme: str) -> FormatSpec {
+    spec.font_scheme_val = scheme.clone()
+    spec
+}
+
+/// Activa el condensado de fuente.
+pub fn FormatSpec.font_condense(move spec: FormatSpec) -> FormatSpec {
+    spec.is_font_condense = true
+    spec
+}
+
+/// Activa la extensión de fuente.
+pub fn FormatSpec.font_extend(move spec: FormatSpec) -> FormatSpec {
+    spec.is_font_extend = true
+    spec
+}
+
+/// Establece el índice de tema del color de fuente.
+pub fn FormatSpec.theme(move spec: FormatSpec, index: u8) -> FormatSpec {
+    spec.theme_val = .Some(index)
+    spec
+}
+
+/// Aplica el estilo estándar de hipervínculo.
+pub fn FormatSpec.hyperlink(move spec: FormatSpec) -> FormatSpec {
+    spec.is_hyperlink = true
+    spec
+}
+
+/// Establece un índice de color indexado.
+pub fn FormatSpec.color_indexed(move spec: FormatSpec, index: u8) -> FormatSpec {
+    spec.color_indexed_val = .Some(index)
+    spec
+}
+
+/// Marca el formato como aplicable solo a la fuente.
+pub fn FormatSpec.font_only(move spec: FormatSpec) -> FormatSpec {
+    spec.is_font_only = true
+    spec
+}
+
+/// Establece el tipo de borde diagonal.
+pub fn FormatSpec.diag_type(move spec: FormatSpec, kind: DiagonalBorder) -> FormatSpec {
+    spec.diag_type_val = kind
+    spec
+}
+
+/// Establece el estilo del borde diagonal.
+pub fn FormatSpec.diag_border(move spec: FormatSpec, style: BorderStyle) -> FormatSpec {
+    spec.diag_border_val = .Some(style)
+    spec
+}
+
+/// Establece el color del borde diagonal.
+pub fn FormatSpec.diag_color(move spec: FormatSpec, color: Color) -> FormatSpec {
+    spec.diag_color_val = .Some(color)
+    spec
+}
+
+/// Establece el índice integrado de formato numérico.
+pub fn FormatSpec.num_format_index(move spec: FormatSpec, index: u8) -> FormatSpec {
+    spec.num_format_index_val = .Some(index)
+    spec
+}
+
+/// Activa la justificación de la última línea del texto.
+pub fn FormatSpec.text_justlast(move spec: FormatSpec) -> FormatSpec {
+    spec.is_text_justlast = true
+    spec
+}
+
 /// Convierte una especificación pública `FormatSpec` en un `Format` del núcleo,
 /// aplicando todas las propiedades mediante los setters validados de `src/format.blood`.
 priv fn format_from_spec(spec: FormatSpec) -> Format {
@@ -553,6 +739,9 @@ priv fn format_from_spec(spec: FormatSpec) -> Format {
     }
     if spec.underline_style != LXW_UNDERLINE_NONE {
         format_set_underline(mut fmt, spec.underline_style)
+    }
+    if spec.underline_style_val is .Some(style) {
+        format_set_underline(mut fmt, style)
     }
     if !spec.font_name_val.is_empty() {
         format_set_font_name(mut fmt, spec.font_name_val)
@@ -633,6 +822,57 @@ priv fn format_from_spec(spec: FormatSpec) -> Format {
     }
     if spec.reading_order_val is .Some(ord) {
         format_set_reading_order(mut fmt, ord)
+    }
+    if spec.font_script_val != FontScript.None {
+        format_set_font_script(mut fmt, font_script_to_u8(spec.font_script_val))
+    }
+    if spec.is_font_outline {
+        format_set_font_outline(mut fmt)
+    }
+    if spec.is_font_shadow {
+        format_set_font_shadow(mut fmt)
+    }
+    if spec.font_family_val is .Some(family) {
+        format_set_font_family(mut fmt, family)
+    }
+    if spec.font_charset_val is .Some(charset) {
+        format_set_font_charset(mut fmt, charset)
+    }
+    if !spec.font_scheme_val.is_empty() {
+        format_set_font_scheme(mut fmt, spec.font_scheme_val)
+    }
+    if spec.is_font_condense {
+        format_set_font_condense(mut fmt)
+    }
+    if spec.is_font_extend {
+        format_set_font_extend(mut fmt)
+    }
+    if spec.theme_val is .Some(index) {
+        format_set_theme(mut fmt, index)
+    }
+    if spec.is_hyperlink {
+        format_set_hyperlink(mut fmt)
+    }
+    if spec.color_indexed_val is .Some(index) {
+        format_set_color_indexed(mut fmt, index)
+    }
+    if spec.is_font_only {
+        format_set_font_only(mut fmt)
+    }
+    if spec.diag_type_val != DiagonalBorder.None {
+        format_set_diag_type(mut fmt, diagonal_to_u8(spec.diag_type_val))
+    }
+    if spec.diag_border_val is .Some(style) {
+        format_set_diag_border(mut fmt, border_style_to_u8(style))
+    }
+    if spec.diag_color_val is .Some(c) {
+        format_set_diag_color(mut fmt, c.raw)
+    }
+    if spec.num_format_index_val is .Some(index) {
+        format_set_num_format_index(mut fmt, index)
+    }
+    if spec.is_text_justlast {
+        format_set_text_justlast(mut fmt)
     }
 
     fmt

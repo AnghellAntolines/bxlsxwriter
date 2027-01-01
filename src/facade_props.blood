@@ -1,6 +1,7 @@
 namespace bxlsxwriter
 
-// Fachada pública de propiedades del documento (`docProps/core.xml` y `app.xml`).
+// Fachada pública de propiedades del documento (`docProps/core.xml` y `app.xml`),
+// propiedades personalizadas y opciones generales del libro.
 
 /// Propiedades del documento configurables mediante constructores fluidos.
 pub struct DocumentProperties {
@@ -14,6 +15,8 @@ pub struct DocumentProperties {
     priv comments: Option<str>,
     priv status: Option<str>,
     priv hyperlink_base: Option<str>,
+    priv created: Option<ExcelDateTime>,
+    priv modified: Option<ExcelDateTime>,
 }
 
 /// Crea propiedades de documento vacías.
@@ -29,6 +32,8 @@ pub fn DocumentProperties.new() -> DocumentProperties {
         comments: .None,
         status: .None,
         hyperlink_base: .None,
+        created: .None,
+        modified: .None,
     }
 }
 
@@ -92,6 +97,32 @@ pub fn DocumentProperties.hyperlink_base(move p: DocumentProperties, base: str) 
     p
 }
 
+/// Establece la fecha de creación del documento.
+pub fn DocumentProperties.created(
+    move p: DocumentProperties,
+    created: ExcelDateTime,
+) -> DocumentProperties {
+    p.created = .Some(created)
+    p
+}
+
+/// Establece la fecha de modificación del documento.
+pub fn DocumentProperties.modified(
+    move p: DocumentProperties,
+    modified: ExcelDateTime,
+) -> DocumentProperties {
+    p.modified = .Some(modified)
+    p
+}
+
+/// Convierte una fecha pública opcional al tipo interno.
+priv fn opt_excel_datetime_to_core(dt: Option<ExcelDateTime>) -> Option<DateTime> {
+    match dt {
+        .Some(v) => .Some(excel_datetime_to_core(v)),
+        .None => .None,
+    }
+}
+
 /// Convierte las propiedades públicas en `DocProperties` internas.
 priv fn doc_props_from_public(p: view DocumentProperties) -> DocProperties {
     DocProperties {
@@ -105,8 +136,8 @@ priv fn doc_props_from_public(p: view DocumentProperties) -> DocProperties {
         comments: match p.comments { .Some(s) => .Some(s.clone()), .None => .None },
         status: match p.status { .Some(s) => .Some(s.clone()), .None => .None },
         hyperlink_base: match p.hyperlink_base { .Some(s) => .Some(s.clone()), .None => .None },
-        created: .None,
-        modified: .None,
+        created: opt_excel_datetime_to_core(p.created),
+        modified: opt_excel_datetime_to_core(p.modified),
     }
 }
 
@@ -114,4 +145,104 @@ priv fn doc_props_from_public(p: view DocumentProperties) -> DocProperties {
 pub fn Workbook.set_properties(mut wb: Workbook, props: DocumentProperties) {
     let internal = doc_props_from_public(props)
     let _ = workbook_set_properties(mut wb.inner, internal)
+}
+
+/// Añade una propiedad personalizada de tipo cadena.
+pub fn Workbook.set_custom_property_string(
+    mut wb: Workbook,
+    name: str,
+    value: str,
+) fails { XlsxError } {
+    let err = workbook_set_custom_property_string(mut wb.inner, name, value)
+    check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+}
+
+/// Añade una propiedad personalizada numérica de coma flotante.
+pub fn Workbook.set_custom_property_number(
+    mut wb: Workbook,
+    name: str,
+    value: f64,
+) fails { XlsxError } {
+    let err = workbook_set_custom_property_number(mut wb.inner, name, value)
+    check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+}
+
+/// Añade una propiedad personalizada entera.
+pub fn Workbook.set_custom_property_integer(
+    mut wb: Workbook,
+    name: str,
+    value: i32,
+) fails { XlsxError } {
+    let err = workbook_set_custom_property_integer(mut wb.inner, name, value)
+    check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+}
+
+/// Añade una propiedad personalizada booleana.
+pub fn Workbook.set_custom_property_boolean(
+    mut wb: Workbook,
+    name: str,
+    value: bool,
+) fails { XlsxError } {
+    let err = workbook_set_custom_property_boolean(mut wb.inner, name, value)
+    check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+}
+
+/// Añade una propiedad personalizada de fecha y hora.
+pub fn Workbook.set_custom_property_datetime(
+    mut wb: Workbook,
+    name: str,
+    value: ExcelDateTime,
+) fails { XlsxError } {
+    let err = workbook_set_custom_property_datetime(mut wb.inner, name, excel_datetime_to_core(value))
+    check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+}
+
+/// Recomienda abrir el libro en modo de solo lectura.
+pub fn Workbook.read_only_recommended(mut wb: Workbook) {
+    workbook_read_only_recommended(mut wb.inner)
+}
+
+/// Configura el libro para usar la época de fechas de 1904.
+pub fn Workbook.use_1904_epoch(mut wb: Workbook) {
+    workbook_use_1904_epoch(mut wb.inner)
+}
+
+/// Establece el tamaño inicial de la ventana del libro en píxeles a 96 DPI.
+pub fn Workbook.set_size(mut wb: Workbook, width: u16, height: u16) {
+    workbook_set_size(mut wb.inner, width, height)
+}
+
+/// Define un nombre con ámbito global o de hoja (`"Hoja!Nombre"`).
+pub fn Workbook.define_name(
+    mut wb: Workbook,
+    name: str,
+    formula: str,
+) fails { XlsxError } {
+    let err = workbook_define_name(mut wb.inner, name, formula)
+    check_lxw_error(err, "Error al definir nombre '${name}'")?
+}
+
+/// Busca una hoja de cálculo por nombre sin distinguir mayúsculas/minúsculas.
+pub fn Workbook.get_worksheet_by_name(wb: Workbook, name: str) -> Option<SheetId> {
+    workbook_get_worksheet_by_name(wb.inner, name)
+}
+
+/// Busca una hoja de gráfico por nombre sin distinguir mayúsculas/minúsculas.
+pub fn Workbook.get_chartsheet_by_name(wb: Workbook, name: str) -> Option<SheetId> {
+    workbook_get_chartsheet_by_name(wb.inner, name)
+}
+
+/// Devuelve la cantidad total de hojas (cálculo y gráfico) del libro.
+pub fn Workbook.num_sheets(wb: Workbook) -> u64 {
+    workbook_num_sheets(wb.inner).to_u64()
+}
+
+/// Devuelve el formato por defecto usado por los hipervínculos, si existe.
+pub fn Workbook.default_url_format(wb: Workbook) -> Option<FormatId> {
+    workbook_get_default_url_format(wb.inner)
+}
+
+/// Quita el estilo de hipervínculo al formato por defecto del libro.
+pub fn Workbook.unset_default_url_format(mut wb: Workbook) {
+    workbook_unset_default_url_format(mut wb.inner)
 }

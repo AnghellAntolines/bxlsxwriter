@@ -196,14 +196,32 @@ priv fn chartsheet_set_margins(mut cs: ChartsheetData, left: f64, right: f64, to
     worksheet_set_margins(mut cs.ws, left, right, top, bottom)
 }
 
+/// Establece el encabezado de la hoja de gráfico con opciones (`chartsheet.c: chartsheet_set_header_opt`).
+priv fn chartsheet_set_header_opt(
+    mut cs: ChartsheetData,
+    text: str,
+    options: Option<HeaderFooterOptions>,
+) -> LxwErrorCode {
+    worksheet_set_header_opt(mut cs.ws, text, options)
+}
+
+/// Establece el pie de página de la hoja de gráfico con opciones (`chartsheet.c: chartsheet_set_footer_opt`).
+priv fn chartsheet_set_footer_opt(
+    mut cs: ChartsheetData,
+    text: str,
+    options: Option<HeaderFooterOptions>,
+) -> LxwErrorCode {
+    worksheet_set_footer_opt(mut cs.ws, text, options)
+}
+
 /// Establece el encabezado de la hoja de gráfico (`chartsheet.c: chartsheet_set_header`).
 priv fn chartsheet_set_header(mut cs: ChartsheetData, text: str) -> LxwErrorCode {
-    worksheet_set_header(mut cs.ws, text)
+    chartsheet_set_header_opt(mut cs, text, .None)
 }
 
 /// Establece el pie de página de la hoja de gráfico (`chartsheet.c: chartsheet_set_footer`).
 priv fn chartsheet_set_footer(mut cs: ChartsheetData, text: str) -> LxwErrorCode {
-    worksheet_set_footer(mut cs.ws, text)
+    chartsheet_set_footer_opt(mut cs, text, .None)
 }
 
 /// Ensambla el XML completo de `xl/chartsheets/sheetN.xml` (`chartsheet.c: lxw_chartsheet_assemble_xml_file`).

@@ -1,0 +1,376 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias de formato condicional, escalas de color, barras de datos
+// e iconos, equivalentes a `test/unit/worksheet/test_worksheet_conditional_format*.c`
+// y `test/unit/worksheet/test_worksheet_data_bar*.c`.
+
+/// Devuelve el XML de `<conditionalFormatting>` para la hoja indicada.
+priv fn cond_tests_xml(ws: WorksheetData) -> str {
+    let w = xml_writer_new()
+    write_conditional_formats_xml(mut w, ws)
+    xml_writer_str(w)
+}
+
+/// Devuelve el XML del `<extLst>` de barras de datos 2010.
+priv fn cond_tests_ext_xml(ws: WorksheetData) -> str {
+    let w = xml_writer_new()
+    write_conditional_ext_list_xml(mut w, ws)
+    xml_writer_str(w)
+}
+
+/// Convierte un índice de columna de prueba en `Col`.
+priv fn cond_tests_col(i: u64) -> Col {
+    Col(i.to_u16())
+}
+
+/// Convierte un color de prueba en `ColorRgb`.
+priv fn cond_tests_rgb(v: u32) -> ColorRgb {
+    ColorRgb(v)
+}
+
+/// Crea una regla de celda y la aplica a una celda.
+priv fn cond_tests_cell(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    criteria: ConditionalCriteria,
+    value: f64,
+) -> LxwErrorCode {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Cell
+    opts.criteria = criteria
+    opts.value = value
+    worksheet_conditional_format_cell(mut ws, row, col, opts)
+}
+
+test "condicional: reglas de celda, rango, prioridades y stop_if_true" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    assert cond_tests_cell(mut ws, 0, 0, ConditionalCriteria.GreaterThan, 5.0) == LxwErrorCode.NoError
+    assert cond_tests_xml(ws) == "<conditionalFormatting sqref=\"A1\"><cfRule type=\"cellIs\" priority=\"1\" operator=\"greaterThan\"><formula>5</formula></cfRule></conditionalFormatting>"
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Cell
+    opts.criteria = ConditionalCriteria.Between
+    opts.min_value = 2.0
+    opts.max_value = 6.0
+    assert worksheet_conditional_format_cell(mut ws2, 0, 0, opts) == LxwErrorCode.NoError
+    opts.criteria = ConditionalCriteria.GreaterThan
+    opts.value = 1.0
+    opts.stop_if_true = true
+    assert worksheet_conditional_format_cell(mut ws2, 0, 0, opts) == LxwErrorCode.NoError
+    assert cond_tests_xml(ws2) == "<conditionalFormatting sqref=\"A1\"><cfRule type=\"cellIs\" priority=\"1\" operator=\"between\"><formula>2</formula><formula>6</formula></cfRule><cfRule type=\"cellIs\" priority=\"2\" stopIfTrue=\"1\" operator=\"greaterThan\"><formula>1</formula></cfRule></conditionalFormatting>"
+
+    // Cadena de valor con y sin '=' inicial y dxfId asignado.
+    let ws3 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let opts3 = conditional_format_options_new()
+    opts3.format_type = ConditionalType.Cell
+    opts3.criteria = ConditionalCriteria.GreaterThan
+    opts3.value_string = .Some("=$$B$$1")
+    let _ = worksheet_conditional_format_cell(mut ws3, 0, 0, opts3)
+    ws3.conditional_formats[0].dxf_index = 3
+    assert cond_tests_xml(ws3) == r#"<conditionalFormatting sqref="A1"><cfRule type="cellIs" dxfId="3" priority="1" operator="greaterThan"><formula>$B$1</formula></cfRule></conditionalFormatting>"#
+}
+
+test "condicional: duplicados, unicos, formulas, vacios, errores y texto" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let dup = conditional_format_options_new()
+    dup.format_type = ConditionalType.Duplicate
+    let uniq = conditional_format_options_new()
+    uniq.format_type = ConditionalType.Unique
+    let _ = worksheet_conditional_format_range(mut ws, 0, 0, 3, 0, dup)
+    let _ = worksheet_conditional_format_range(mut ws, 0, 0, 3, 0, uniq)
+    assert cond_tests_xml(ws) == "<conditionalFormatting sqref=\"A1:A4\"><cfRule type=\"duplicateValues\" priority=\"1\"/><cfRule type=\"uniqueValues\" priority=\"2\"/></conditionalFormatting>"
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let formula = conditional_format_options_new()
+    formula.format_type = ConditionalType.Formula
+    formula.value_string = .Some("=$$A$$1>5")
+    let _ = worksheet_conditional_format_cell(mut ws2, 0, 0, formula)
+    let blanks = conditional_format_options_new()
+    blanks.format_type = ConditionalType.Blanks
+    let _ = worksheet_conditional_format_cell(mut ws2, 1, 0, blanks)
+    let errors = conditional_format_options_new()
+    errors.format_type = ConditionalType.Errors
+    let _ = worksheet_conditional_format_cell(mut ws2, 2, 0, errors)
+    let none_blanks = conditional_format_options_new()
+    none_blanks.format_type = ConditionalType.NoBlanks
+    let _ = worksheet_conditional_format_cell(mut ws2, 3, 0, none_blanks)
+    let none_errors = conditional_format_options_new()
+    none_errors.format_type = ConditionalType.NoErrors
+    let _ = worksheet_conditional_format_cell(mut ws2, 4, 0, none_errors)
+    let xml = cond_tests_xml(ws2)
+    assert(xml.contains(r#"<cfRule type="expression" priority="1"><formula>$A$1&gt;5</formula></cfRule>"#))
+    assert(xml.contains("<cfRule type=\"containsBlanks\" priority=\"2\"><formula>LEN(TRIM(A2))=0</formula></cfRule>"))
+    assert(xml.contains("<cfRule type=\"containsErrors\" priority=\"3\"><formula>ISERROR(A3)</formula></cfRule>"))
+    assert(xml.contains(r#"<cfRule type="notContainsBlanks" priority="4"><formula>LEN(TRIM(A4))&gt;0</formula></cfRule>"#))
+    assert(xml.contains("<cfRule type=\"notContainsErrors\" priority=\"5\"><formula>NOT(ISERROR(A5))</formula></cfRule>"))
+
+    let ws3 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let textos = [
+        (ConditionalCriteria.TextContaining, "foo", "containsText", "containsText", "NOT(ISERROR(SEARCH(\"foo\",A1)))"),
+        (ConditionalCriteria.TextNotContaining, "foo", "notContainsText", "notContains", "ISERROR(SEARCH(\"foo\",A1))"),
+        (ConditionalCriteria.TextBeginsWith, "b", "beginsWith", "beginsWith", "LEFT(A1,1)=\"b\""),
+        (ConditionalCriteria.TextEndsWith, "b", "endsWith", "endsWith", "RIGHT(A1,1)=\"b\""),
+    ]
+    for i in 0..4 {
+        let (crit, val, _t, _op, _f) = textos[i]
+        let opts = conditional_format_options_new()
+        opts.format_type = ConditionalType.Text
+        opts.criteria = crit
+        opts.value_string = .Some(val.clone())
+        let _ = worksheet_conditional_format_cell(mut ws3, 0, cond_tests_col(i), opts)
+    }
+    let xml3 = cond_tests_xml(ws3)
+    assert(xml3.contains("<cfRule type=\"containsText\" priority=\"1\" operator=\"containsText\" text=\"foo\"><formula>NOT(ISERROR(SEARCH(\"foo\",A1)))</formula></cfRule>"))
+    assert(xml3.contains("<cfRule type=\"notContainsText\" priority=\"2\" operator=\"notContains\" text=\"foo\"><formula>ISERROR(SEARCH(\"foo\",B1))</formula></cfRule>"))
+    assert(xml3.contains("<cfRule type=\"beginsWith\" priority=\"3\" operator=\"beginsWith\" text=\"b\"><formula>LEFT(C1,1)=\"b\"</formula></cfRule>"))
+    assert(xml3.contains("<cfRule type=\"endsWith\" priority=\"4\" operator=\"endsWith\" text=\"b\"><formula>RIGHT(D1,1)=\"b\"</formula></cfRule>"))
+}
+
+test "condicional: periodos de tiempo y promedios" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let periodos = [
+        ConditionalCriteria.TimeYesterday,
+        ConditionalCriteria.TimeToday,
+        ConditionalCriteria.TimeTomorrow,
+        ConditionalCriteria.TimeLast7Days,
+        ConditionalCriteria.TimeLastWeek,
+        ConditionalCriteria.TimeThisWeek,
+        ConditionalCriteria.TimeNextWeek,
+        ConditionalCriteria.TimeLastMonth,
+        ConditionalCriteria.TimeThisMonth,
+        ConditionalCriteria.TimeNextMonth,
+    ]
+    let nombres = [
+        "yesterday", "today", "tomorrow", "last7Days", "lastWeek",
+        "thisWeek", "nextWeek", "lastMonth", "thisMonth", "nextMonth",
+    ]
+    for i in 0..10 {
+        let opts = conditional_format_options_new()
+        opts.format_type = ConditionalType.TimePeriod
+        opts.criteria = periodos[i]
+        let _ = worksheet_conditional_format_cell(mut ws, 0, cond_tests_col(i), opts)
+    }
+    let xml = cond_tests_xml(ws)
+    assert(xml.contains("<cfRule type=\"timePeriod\" priority=\"1\" timePeriod=\"yesterday\"><formula>FLOOR(A1,1)=TODAY()-1</formula></cfRule>"))
+    for i in 0..10 {
+        assert(xml.contains("timePeriod=\"${nombres[i]}\""))
+    }
+    assert(xml.contains("<formula>FLOOR(C1,1)=TODAY()+1</formula>"))
+    assert(xml.contains("<formula>AND(MONTH(H1)=MONTH(TODAY())-1,OR(YEAR(H1)=YEAR(TODAY()),AND(MONTH(H1)=1,YEAR(A1)=YEAR(TODAY())-1)))</formula>"))
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let promedios = [
+        ConditionalCriteria.AverageAbove,
+        ConditionalCriteria.AverageBelow,
+        ConditionalCriteria.AverageAboveOrEqual,
+        ConditionalCriteria.AverageBelowOrEqual,
+        ConditionalCriteria.Average1StdAbove,
+        ConditionalCriteria.Average1StdBelow,
+        ConditionalCriteria.Average2StdAbove,
+        ConditionalCriteria.Average2StdBelow,
+        ConditionalCriteria.Average3StdAbove,
+        ConditionalCriteria.Average3StdBelow,
+    ]
+    for i in 0..10 {
+        let opts = conditional_format_options_new()
+        opts.format_type = ConditionalType.Average
+        opts.criteria = promedios[i]
+        let _ = worksheet_conditional_format_cell(mut ws2, 0, cond_tests_col(i), opts)
+    }
+    let xml2 = cond_tests_xml(ws2)
+    assert(xml2.contains("<cfRule type=\"aboveAverage\" priority=\"1\"/>"))
+    assert(xml2.contains("<cfRule type=\"aboveAverage\" priority=\"2\" aboveAverage=\"0\"/>"))
+    assert(xml2.contains("<cfRule type=\"aboveAverage\" priority=\"3\" equalAverage=\"1\"/>"))
+    assert(xml2.contains("<cfRule type=\"aboveAverage\" priority=\"4\" aboveAverage=\"0\" equalAverage=\"1\"/>"))
+    assert(xml2.contains("<cfRule type=\"aboveAverage\" priority=\"5\" stdDev=\"1\"/>"))
+    assert(xml2.contains("<cfRule type=\"aboveAverage\" priority=\"10\" aboveAverage=\"0\" stdDev=\"3\"/>"))
+}
+
+test "condicional: top, bottom, top percent y limites de rank" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Top
+    opts.value = 15.0
+    let _ = worksheet_conditional_format_range(mut ws, 0, 0, 3, 0, opts)
+    let opts2 = conditional_format_options_new()
+    opts2.format_type = ConditionalType.Bottom
+    opts2.value = 16.0
+    let _ = worksheet_conditional_format_range(mut ws, 0, 1, 3, 1, opts2)
+    let opts3 = conditional_format_options_new()
+    opts3.format_type = ConditionalType.Top
+    opts3.criteria = ConditionalCriteria.TopOrBottomPercent
+    opts3.value = 17.0
+    let _ = worksheet_conditional_format_range(mut ws, 0, 2, 3, 2, opts3)
+    let opts4 = conditional_format_options_new()
+    opts4.format_type = ConditionalType.Bottom
+    opts4.criteria = ConditionalCriteria.TopOrBottomPercent
+    opts4.value = 18.0
+    let _ = worksheet_conditional_format_range(mut ws, 0, 3, 3, 3, opts4)
+    let xml = cond_tests_xml(ws)
+    assert(xml.contains("<cfRule type=\"top10\" priority=\"1\" rank=\"15\"/>"))
+    assert(xml.contains("<cfRule type=\"top10\" priority=\"2\" bottom=\"1\" rank=\"16\"/>"))
+    assert(xml.contains("<cfRule type=\"top10\" priority=\"3\" percent=\"1\" rank=\"17\"/>"))
+    assert(xml.contains("<cfRule type=\"top10\" priority=\"4\" percent=\"1\" bottom=\"1\" rank=\"18\"/>"))
+
+    // Valores decimales se truncan a entero en rank.
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let o = conditional_format_options_new()
+    o.format_type = ConditionalType.Top
+    o.value = 10.9
+    let _ = worksheet_conditional_format_range(mut ws2, 0, 0, 3, 0, o)
+    assert(cond_tests_xml(ws2).contains("<cfRule type=\"top10\" priority=\"1\" rank=\"10\"/>"))
+
+    // Rank fuera de rango usa 10; percent fuera de 0..100 falla.
+    let ws3 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let bad = conditional_format_options_new()
+    bad.format_type = ConditionalType.Top
+    bad.criteria = ConditionalCriteria.TopOrBottomPercent
+    bad.value = 200.0
+    assert worksheet_conditional_format_range(mut ws3, 0, 0, 3, 0, bad) == LxwErrorCode.ParameterValidation
+}
+
+test "condicional: escalas de color de dos y tres tonos" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.TwoColorScale
+    let _ = worksheet_conditional_format_cell(mut ws, 0, 0, opts)
+    assert cond_tests_xml(ws) == "<conditionalFormatting sqref=\"A1\"><cfRule type=\"colorScale\" priority=\"1\"><colorScale><cfvo type=\"min\" val=\"0\"/><cfvo type=\"max\" val=\"0\"/><color rgb=\"FFFF7128\"/><color rgb=\"FFFFEF9C\"/></colorScale></cfRule></conditionalFormatting>"
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let o2 = conditional_format_options_new()
+    o2.format_type = ConditionalType.ThreeColorScale
+    o2.min_color = cond_tests_rgb(0xC5D9F1)
+    o2.mid_color = cond_tests_rgb(0x8DB4E3)
+    o2.max_color = cond_tests_rgb(0x538ED5)
+    let _ = worksheet_conditional_format_range(mut ws2, 0, 0, 3, 0, o2)
+    let xml2 = cond_tests_xml(ws2)
+    assert(xml2.contains("<cfvo type=\"min\" val=\"0\"/><cfvo type=\"percentile\" val=\"50\"/><cfvo type=\"max\" val=\"0\"/><color rgb=\"FFC5D9F1\"/><color rgb=\"FF8DB4E3\"/><color rgb=\"FF538ED5\"/>"))
+
+    let ws3 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let o3 = conditional_format_options_new()
+    o3.format_type = ConditionalType.ThreeColorScale
+    o3.min_rule_type = ConditionalRuleType.Formula
+    o3.min_value_string = .Some("=$$A$$10")
+    o3.mid_rule_type = ConditionalRuleType.Percent
+    o3.mid_value = 52.0
+    o3.max_rule_type = ConditionalRuleType.Percentile
+    o3.max_value = 99.0
+    let _ = worksheet_conditional_format_range(mut ws3, 0, 0, 3, 0, o3)
+    assert cond_tests_xml(ws3) == r#"<conditionalFormatting sqref="A1:A4"><cfRule type="colorScale" priority="1"><colorScale><cfvo type="formula" val="$A$10"/><cfvo type="percent" val="52"/><cfvo type="percentile" val="99"/><color rgb="FFF8696B"/><color rgb="FFFFEB84"/><color rgb="FF63BE7B"/></colorScale></cfRule></conditionalFormatting>"#
+
+    // Varios sqref y multi_range conservan el orden de inserción.
+    let ws4 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let o4 = conditional_format_options_new()
+    o4.format_type = ConditionalType.ThreeColorScale
+    o4.multi_range = .Some("A3:A4 A1 A6:A8 A10 A12")
+    let _ = worksheet_conditional_format_range(mut ws4, 0, 0, 2, 0, o4)
+    assert cond_tests_xml(ws4) == "<conditionalFormatting sqref=\"A3:A4 A1 A6:A8 A10 A12\"><cfRule type=\"colorScale\" priority=\"1\"><colorScale><cfvo type=\"min\" val=\"0\"/><cfvo type=\"percentile\" val=\"50\"/><cfvo type=\"max\" val=\"0\"/><color rgb=\"FFF8696B\"/><color rgb=\"FFFFEB84\"/><color rgb=\"FF63BE7B\"/></colorScale></cfRule></conditionalFormatting>"
+}
+
+test "condicional: barras de datos basicas y Excel 2010" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.DataBar
+    let _ = worksheet_conditional_format_cell(mut ws, 0, 0, opts)
+    assert cond_tests_xml(ws) == "<conditionalFormatting sqref=\"A1\"><cfRule type=\"dataBar\" priority=\"1\"><dataBar><cfvo type=\"min\" val=\"0\"/><cfvo type=\"max\" val=\"0\"/><color rgb=\"FF638EC6\"/></dataBar></cfRule></conditionalFormatting>"
+    assert cond_tests_ext_xml(ws) == ""
+
+    // Barra 2010 con autoMin/autoMax, borde por defecto y extLst por regla.
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let o2 = conditional_format_options_new()
+    o2.format_type = ConditionalType.DataBar
+    o2.data_bar_2010 = true
+    let _ = worksheet_conditional_format_cell(mut ws2, 0, 0, o2)
+    assert cond_tests_xml(ws2) == "<conditionalFormatting sqref=\"A1\"><cfRule type=\"dataBar\" priority=\"1\"><dataBar><cfvo type=\"min\"/><cfvo type=\"max\"/><color rgb=\"FF638EC6\"/></dataBar><extLst><ext xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" uri=\"{B025F937-C7B1-47D3-B67F-A62EFF666E3E}\"><x14:id>{DA7ABA51-AAAA-BBBB-0001-000000000001}</x14:id></ext></extLst></cfRule></conditionalFormatting>"
+    assert cond_tests_ext_xml(ws2) == "<extLst><ext xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" uri=\"{78C0D931-6437-407d-A8EE-F0AAD7539E65}\"><x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\"><x14:cfRule type=\"dataBar\" id=\"{DA7ABA51-AAAA-BBBB-0001-000000000001}\"><x14:dataBar minLength=\"0\" maxLength=\"100\" border=\"1\" negativeBarBorderColorSameAsPositive=\"0\"><x14:cfvo type=\"autoMin\"/><x14:cfvo type=\"autoMax\"/><x14:borderColor rgb=\"FF638EC6\"/><x14:negativeFillColor rgb=\"FFFF0000\"/><x14:negativeBorderColor rgb=\"FFFF0000\"/><x14:axisColor rgb=\"FF000000\"/></x14:dataBar></x14:cfRule><xm:sqref>A1</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>"
+
+    // Barra solida, sin borde, direccion, eje y colores personalizados.
+    let ws3 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let o3 = conditional_format_options_new()
+    o3.format_type = ConditionalType.DataBar
+    o3.bar_solid = true
+    o3.bar_color = cond_tests_rgb(0xFF555A)
+    o3.bar_border_color = cond_tests_rgb(0xFF0000)
+    o3.bar_negative_color = cond_tests_rgb(0xFFFF00)
+    o3.bar_negative_border_color = cond_tests_rgb(0x92D050)
+    o3.bar_direction = ConditionalBarDirection.RightToLeft
+    o3.bar_axis_position = ConditionalBarAxisPosition.Midpoint
+    o3.bar_axis_color = cond_tests_rgb(0x0070C0)
+    let _ = worksheet_conditional_format_range(mut ws3, 0, 0, 2, 2, o3)
+    let xml3 = cond_tests_xml(ws3)
+    assert(xml3.contains("<dataBar><cfvo type=\"min\"/><cfvo type=\"max\"/><color rgb=\"FFFF555A\"/></dataBar>"))
+    let ext3 = cond_tests_ext_xml(ws3)
+    assert(ext3.contains("<x14:dataBar minLength=\"0\" maxLength=\"100\" border=\"1\" gradient=\"0\" direction=\"rightToLeft\" negativeBarBorderColorSameAsPositive=\"0\" axisPosition=\"middle\">"))
+    assert(ext3.contains("<x14:borderColor rgb=\"FFFF0000\"/><x14:negativeFillColor rgb=\"FFFFFF00\"/><x14:negativeBorderColor rgb=\"FF92D050\"/><x14:axisColor rgb=\"FF0070C0\"/>"))
+
+    let ws4 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let o4 = conditional_format_options_new()
+    o4.format_type = ConditionalType.DataBar
+    o4.bar_no_border = true
+    o4.bar_only = true
+    o4.min_rule_type = ConditionalRuleType.Formula
+    o4.min_value_string = .Some("=$$B$$1")
+    o4.max_rule_type = ConditionalRuleType.Percentile
+    o4.max_value = 90.0
+    let _ = worksheet_conditional_format_cell(mut ws4, 0, 0, o4)
+    let ext4 = cond_tests_ext_xml(ws4)
+    assert(ext4.contains(r#"<x14:dataBar minLength="0" maxLength="100"><x14:cfvo type="formula"><xm:f>$B$1</xm:f></x14:cfvo><x14:cfvo type="percentile"><xm:f>90</xm:f></x14:cfvo><x14:negativeFillColor rgb="FFFF0000"/><x14:axisColor rgb="FF000000"/></x14:dataBar>"#))
+    assert(cond_tests_xml(ws4).contains("<dataBar showValue=\"0\">"))
+}
+
+test "condicional: conjuntos de iconos con 3, 4 y 5 niveles" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let o1 = conditional_format_options_new()
+    o1.format_type = ConditionalType.IconSets
+    o1.icon_style = ConditionalIconStyle.Icons3ArrowsColored
+    let _ = worksheet_conditional_format_cell(mut ws, 0, 0, o1)
+    assert cond_tests_xml(ws) == "<conditionalFormatting sqref=\"A1\"><cfRule type=\"iconSet\" priority=\"1\"><iconSet iconSet=\"3Arrows\"><cfvo type=\"percent\" val=\"0\"/><cfvo type=\"percent\" val=\"33\"/><cfvo type=\"percent\" val=\"67\"/></iconSet></cfRule></conditionalFormatting>"
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let o2 = conditional_format_options_new()
+    o2.format_type = ConditionalType.IconSets
+    o2.icon_style = ConditionalIconStyle.Icons4RedToBlack
+    o2.reverse_icons = true
+    o2.icons_only = true
+    let _ = worksheet_conditional_format_cell(mut ws2, 0, 0, o2)
+    assert cond_tests_xml(ws2) == "<conditionalFormatting sqref=\"A1\"><cfRule type=\"iconSet\" priority=\"1\"><iconSet iconSet=\"4RedToBlack\" reverse=\"1\" showValue=\"0\"><cfvo type=\"percent\" val=\"0\"/><cfvo type=\"percent\" val=\"25\"/><cfvo type=\"percent\" val=\"50\"/><cfvo type=\"percent\" val=\"75\"/></iconSet></cfRule></conditionalFormatting>"
+
+    let ws3 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let o3 = conditional_format_options_new()
+    o3.format_type = ConditionalType.IconSets
+    o3.icon_style = ConditionalIconStyle.Icons5Quarters
+    let _ = worksheet_conditional_format_cell(mut ws3, 0, 0, o3)
+    assert cond_tests_xml(ws3) == "<conditionalFormatting sqref=\"A1\"><cfRule type=\"iconSet\" priority=\"1\"><iconSet iconSet=\"5Quarters\"><cfvo type=\"percent\" val=\"0\"/><cfvo type=\"percent\" val=\"20\"/><cfvo type=\"percent\" val=\"40\"/><cfvo type=\"percent\" val=\"60\"/><cfvo type=\"percent\" val=\"80\"/></iconSet></cfRule></conditionalFormatting>"
+}
+
+test "condicional: validaciones de parametros" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let none = conditional_format_options_new()
+    assert worksheet_conditional_format_cell(mut ws, 0, 0, none) == LxwErrorCode.ParameterValidation
+
+    let bad_cell = conditional_format_options_new()
+    bad_cell.format_type = ConditionalType.Cell
+    bad_cell.criteria = ConditionalCriteria.TextContaining
+    assert worksheet_conditional_format_cell(mut ws, 0, 0, bad_cell) == LxwErrorCode.ParameterValidation
+
+    let bad_text = conditional_format_options_new()
+    bad_text.format_type = ConditionalType.Text
+    bad_text.criteria = ConditionalCriteria.TextContaining
+    assert worksheet_conditional_format_cell(mut ws, 0, 0, bad_text) == LxwErrorCode.ParameterValidation
+
+    let bad_formula = conditional_format_options_new()
+    bad_formula.format_type = ConditionalType.Formula
+    assert worksheet_conditional_format_cell(mut ws, 0, 0, bad_formula) == LxwErrorCode.ParameterValidation
+
+    let bad_time = conditional_format_options_new()
+    bad_time.format_type = ConditionalType.TimePeriod
+    bad_time.criteria = ConditionalCriteria.GreaterThan
+    assert worksheet_conditional_format_cell(mut ws, 0, 0, bad_time) == LxwErrorCode.ParameterValidation
+
+    let bad_top = conditional_format_options_new()
+    bad_top.format_type = ConditionalType.Top
+    bad_top.value = 0.0
+    assert worksheet_conditional_format_cell(mut ws, 0, 0, bad_top) == LxwErrorCode.ParameterValidation
+}

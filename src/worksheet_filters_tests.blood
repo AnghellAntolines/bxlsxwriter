@@ -1,0 +1,109 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias de autofiltro y reglas de filtro por columna,
+// equivalentes a `test/unit/worksheet/test_worksheet_write_auto_filter.c`.
+
+/// Devuelve el XML de `<autoFilter>` para la hoja indicada.
+priv fn filter_tests_auto_filter_xml(ws: WorksheetData) -> str {
+    let w = xml_writer_new()
+    write_auto_filter_xml(mut w, ws)
+    xml_writer_str(w)
+}
+
+test "filtros: autofiltro vacio y regla simple textual" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws, 0, 0, 50, 3)
+    assert filter_tests_auto_filter_xml(ws) == "<autoFilter ref=\"A1:D51\"/>"
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws2, 0, 0, 50, 3)
+    let r = filter_rule_new(FilterCriteria.EqualTo, .Some("East"), 0.0)
+    assert worksheet_filter_column(mut ws2, 0, r) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws2) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"0\"><filters><filter val=\"East\"/></filters></filterColumn></autoFilter>"
+}
+
+test "filtros: dos reglas OR generan filtros estandar y AND genera customFilters" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws, 0, 0, 50, 3)
+    let r1 = filter_rule_new(FilterCriteria.EqualTo, .Some("East"), 0.0)
+    let r2 = filter_rule_new(FilterCriteria.EqualTo, .Some("North"), 0.0)
+    assert worksheet_filter_column2(mut ws, 0, r1, r2, FilterOperator.Or) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"0\"><filters><filter val=\"East\"/><filter val=\"North\"/></filters></filterColumn></autoFilter>"
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws2, 0, 0, 50, 3)
+    let a1 = filter_rule_new(FilterCriteria.EqualTo, .Some("East"), 0.0)
+    let a2 = filter_rule_new(FilterCriteria.EqualTo, .Some("North"), 0.0)
+    assert worksheet_filter_column2(mut ws2, 0, a1, a2, FilterOperator.And) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws2) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"0\"><customFilters and=\"1\"><customFilter val=\"East\"/><customFilter val=\"North\"/></customFilters></filterColumn></autoFilter>"
+}
+
+test "filtros: criterios custom y comodines" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws, 0, 0, 50, 3)
+    let r = filter_rule_new(FilterCriteria.NotEqualTo, .Some("East"), 0.0)
+    assert worksheet_filter_column(mut ws, 0, r) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"0\"><customFilters><customFilter operator=\"notEqual\" val=\"East\"/></customFilters></filterColumn></autoFilter>"
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws2, 0, 0, 50, 3)
+    let w = filter_rule_new(FilterCriteria.EqualTo, .Some("S*"), 0.0)
+    assert worksheet_filter_column(mut ws2, 0, w) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws2) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"0\"><customFilters><customFilter val=\"S*\"/></customFilters></filterColumn></autoFilter>"
+
+    let ws3 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws3, 0, 0, 50, 3)
+    let q = filter_rule_new(FilterCriteria.EqualTo, .Some("?o*"), 0.0)
+    assert worksheet_filter_column(mut ws3, 0, q) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws3) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"0\"><customFilters><customFilter val=\"?o*\"/></customFilters></filterColumn></autoFilter>"
+}
+
+test "filtros: criterios numericos generan customFilters con operador" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws, 0, 0, 50, 3)
+    let r = filter_rule_new(FilterCriteria.GreaterThan, .None, 3000.0)
+    assert worksheet_filter_column(mut ws, 2, r) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"2\"><customFilters><customFilter operator=\"greaterThan\" val=\"3000\"/></customFilters></filterColumn></autoFilter>"
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws2, 0, 0, 50, 3)
+    let r1 = filter_rule_new(FilterCriteria.GreaterThanOrEqualTo, .None, 1000.0)
+    let r2 = filter_rule_new(FilterCriteria.LessThanOrEqualTo, .None, 2000.0)
+    assert worksheet_filter_column2(mut ws2, 2, r1, r2, FilterOperator.And) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws2) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"2\"><customFilters and=\"1\"><customFilter operator=\"greaterThanOrEqual\" val=\"1000\"/><customFilter operator=\"lessThanOrEqual\" val=\"2000\"/></customFilters></filterColumn></autoFilter>"
+}
+
+test "filtros: Blanks, NonBlanks y lista de valores" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws, 0, 0, 50, 3)
+    let r = filter_rule_new(FilterCriteria.Blanks, .None, 0.0)
+    assert worksheet_filter_column(mut ws, 0, r) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"0\"><filters blank=\"1\"/></filterColumn></autoFilter>"
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws2, 0, 0, 50, 3)
+    let nb = filter_rule_new(FilterCriteria.NonBlanks, .None, 0.0)
+    assert worksheet_filter_column(mut ws2, 0, nb) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws2) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"0\"><customFilters><customFilter operator=\"notEqual\" val=\" \"/></customFilters></filterColumn></autoFilter>"
+
+    let ws3 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_autofilter(mut ws3, 0, 0, 50, 3)
+    let lista = ["Blanks", "February", "January", "July"]
+    assert worksheet_filter_list(mut ws3, 3, lista) == LxwErrorCode.NoError
+    assert filter_tests_auto_filter_xml(ws3) == "<autoFilter ref=\"A1:D51\"><filterColumn colId=\"3\"><filters blank=\"1\"><filter val=\"February\"/><filter val=\"January\"/><filter val=\"July\"/></filters></filterColumn></autoFilter>"
+}
+
+test "filtros: validaciones de rango, lista vacia y columna fuera del autofiltro" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let r = filter_rule_new(FilterCriteria.EqualTo, .Some("A"), 0.0)
+    assert worksheet_filter_column(mut ws, 0, r) == LxwErrorCode.ParameterValidation
+    let lista = ["A"]
+    assert worksheet_filter_list(mut ws, 0, lista) == LxwErrorCode.ParameterValidation
+
+    let _ = worksheet_autofilter(mut ws, 0, 0, 50, 3)
+    assert worksheet_filter_column(mut ws, 4, r) == LxwErrorCode.ParameterValidation
+    let solo_blanks = ["Blanks"]
+    assert worksheet_filter_list(mut ws, 0, solo_blanks) == LxwErrorCode.ParameterValidation
+    let vacia: [str] = []
+    assert worksheet_filter_list(mut ws, 0, vacia) == LxwErrorCode.ParameterValidation
+}

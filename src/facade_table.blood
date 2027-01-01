@@ -275,6 +275,14 @@ pub enum ValidationCriteria {
     LessThanOrEqualTo,
 }
 
+/// Tipo de alerta mostrada al fallar una validación.
+@derive(Copy, Eq)
+pub enum ValidationErrorStyle {
+    Stop,
+    Warning,
+    Information,
+}
+
 /// Especificación de validación de datos.
 pub struct ValidationSpec {
     priv validate: ValidationType,
@@ -282,14 +290,18 @@ pub struct ValidationSpec {
     priv value_number: f64,
     priv value_formula: Option<str>,
     priv value_list: Vec<str>,
+    priv value_datetime: Option<ExcelDateTime>,
     priv minimum_number: f64,
     priv maximum_number: f64,
     priv minimum_formula: Option<str>,
     priv maximum_formula: Option<str>,
+    priv minimum_datetime: Option<ExcelDateTime>,
+    priv maximum_datetime: Option<ExcelDateTime>,
     priv input_title: Option<str>,
     priv input_message: Option<str>,
     priv error_title: Option<str>,
     priv error_message: Option<str>,
+    priv error_style: ValidationErrorStyle,
     priv ignore_blank: bool,
     priv show_input: bool,
     priv show_error: bool,
@@ -304,14 +316,18 @@ pub fn ValidationSpec.new() -> ValidationSpec {
         value_number: 0.0,
         value_formula: .None,
         value_list: Vec.new<str>(),
+        value_datetime: .None,
         minimum_number: 0.0,
         maximum_number: 0.0,
         minimum_formula: .None,
         maximum_formula: .None,
+        minimum_datetime: .None,
+        maximum_datetime: .None,
         input_title: .None,
         input_message: .None,
         error_title: .None,
         error_message: .None,
+        error_style: ValidationErrorStyle.Stop,
         ignore_blank: true,
         show_input: true,
         show_error: true,
@@ -375,6 +391,70 @@ pub fn ValidationSpec.custom(formula: str) -> ValidationSpec {
     spec
 }
 
+/// Validación de lista desplegable definida por fórmula o rango.
+pub fn ValidationSpec.list_formula(formula: str) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.ListFormula
+    spec.value_formula = .Some(formula.clone())
+    spec
+}
+
+/// Validación de fecha comprendida entre `min` y `max`.
+pub fn ValidationSpec.date_between(min: ExcelDateTime, max: ExcelDateTime) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Date
+    spec.criteria = ValidationCriteria.Between
+    spec.minimum_datetime = .Some(min)
+    spec.maximum_datetime = .Some(max)
+    spec
+}
+
+/// Validación de fecha mayor que `value`.
+pub fn ValidationSpec.date_greater_than(value: ExcelDateTime) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Date
+    spec.criteria = ValidationCriteria.GreaterThan
+    spec.value_datetime = .Some(value)
+    spec
+}
+
+/// Validación de fecha menor que `value`.
+pub fn ValidationSpec.date_less_than(value: ExcelDateTime) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Date
+    spec.criteria = ValidationCriteria.LessThan
+    spec.value_datetime = .Some(value)
+    spec
+}
+
+/// Validación de hora comprendida entre `min` y `max`.
+pub fn ValidationSpec.time_between(min: ExcelDateTime, max: ExcelDateTime) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Time
+    spec.criteria = ValidationCriteria.Between
+    spec.minimum_datetime = .Some(min)
+    spec.maximum_datetime = .Some(max)
+    spec
+}
+
+/// Validación de hora mayor que `value`.
+pub fn ValidationSpec.time_greater_than(value: ExcelDateTime) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Time
+    spec.criteria = ValidationCriteria.GreaterThan
+    spec.value_datetime = .Some(value)
+    spec
+}
+
+/// Validación de hora menor que `value`.
+pub fn ValidationSpec.time_less_than(value: ExcelDateTime) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Time
+    spec.criteria = ValidationCriteria.LessThan
+    spec.value_datetime = .Some(value)
+    spec
+}
+
 /// Validación de tipo personalizada libre.
 pub fn ValidationSpec.of(kind: ValidationType) -> ValidationSpec {
     let spec = ValidationSpec.new()
@@ -421,6 +501,30 @@ pub fn ValidationSpec.minimum_formula(move spec: ValidationSpec, formula: str) -
 /// Define la fórmula máxima (criterio Between).
 pub fn ValidationSpec.maximum_formula(move spec: ValidationSpec, formula: str) -> ValidationSpec {
     spec.maximum_formula = .Some(formula.clone())
+    spec
+}
+
+/// Define la fecha/hora del valor principal.
+pub fn ValidationSpec.value_date(move spec: ValidationSpec, value: ExcelDateTime) -> ValidationSpec {
+    spec.value_datetime = .Some(value)
+    spec
+}
+
+/// Define la fecha/hora mínima.
+pub fn ValidationSpec.minimum_date(move spec: ValidationSpec, value: ExcelDateTime) -> ValidationSpec {
+    spec.minimum_datetime = .Some(value)
+    spec
+}
+
+/// Define la fecha/hora máxima.
+pub fn ValidationSpec.maximum_date(move spec: ValidationSpec, value: ExcelDateTime) -> ValidationSpec {
+    spec.maximum_datetime = .Some(value)
+    spec
+}
+
+/// Define el tipo de alerta de error mostrada al usuario.
+pub fn ValidationSpec.error_style(move spec: ValidationSpec, style: ValidationErrorStyle) -> ValidationSpec {
+    spec.error_style = style
     spec
 }
 
@@ -512,14 +616,31 @@ priv fn validation_from_spec(spec: view ValidationSpec) -> DataValidation {
             v.value_list.push(item.to_owned())
         }
     }
+    v.value_datetime = match spec.value_datetime {
+        .Some(dt) => .Some(excel_datetime_to_core(dt)),
+        .None => .None,
+    }
     v.minimum_number = spec.minimum_number
     v.maximum_number = spec.maximum_number
     v.minimum_formula = match spec.minimum_formula { .Some(s) => .Some(s.clone()), .None => .None }
     v.maximum_formula = match spec.maximum_formula { .Some(s) => .Some(s.clone()), .None => .None }
+    v.minimum_datetime = match spec.minimum_datetime {
+        .Some(dt) => .Some(excel_datetime_to_core(dt)),
+        .None => .None,
+    }
+    v.maximum_datetime = match spec.maximum_datetime {
+        .Some(dt) => .Some(excel_datetime_to_core(dt)),
+        .None => .None,
+    }
     v.input_title = match spec.input_title { .Some(s) => .Some(s.clone()), .None => .None }
     v.input_message = match spec.input_message { .Some(s) => .Some(s.clone()), .None => .None }
     v.error_title = match spec.error_title { .Some(s) => .Some(s.clone()), .None => .None }
     v.error_message = match spec.error_message { .Some(s) => .Some(s.clone()), .None => .None }
+    v.error_type = match spec.error_style {
+        ValidationErrorStyle.Stop => ValidationErrorType.Stop,
+        ValidationErrorStyle.Warning => ValidationErrorType.Warning,
+        ValidationErrorStyle.Information => ValidationErrorType.Information,
+    }
     v.ignore_blank = if spec.ignore_blank { ValidationBoolean.Default } else { ValidationBoolean.Off }
     v.show_input = if spec.show_input { ValidationBoolean.Default } else { ValidationBoolean.Off }
     v.show_error = if spec.show_error { ValidationBoolean.Default } else { ValidationBoolean.Off }
@@ -549,6 +670,52 @@ pub enum IconStyle {
     Quarters5,
 }
 
+/// Período de tiempo para reglas condicionales de tipo fecha.
+@derive(Copy, Eq)
+pub enum TimePeriod {
+    Yesterday,
+    Today,
+    Tomorrow,
+    Last7Days,
+    LastWeek,
+    ThisWeek,
+    NextWeek,
+    LastMonth,
+    ThisMonth,
+    NextMonth,
+}
+
+/// Criterio de comparación con el promedio del rango.
+@derive(Copy, Eq)
+pub enum AverageRule {
+    Above,
+    Below,
+    AboveOrEqual,
+    BelowOrEqual,
+    OneStdAbove,
+    OneStdBelow,
+    TwoStdAbove,
+    TwoStdBelow,
+    ThreeStdAbove,
+    ThreeStdBelow,
+}
+
+/// Dirección de una barra de datos Excel 2010.
+@derive(Copy, Eq)
+pub enum DataBarDirection {
+    Context,
+    RightToLeft,
+    LeftToRight,
+}
+
+/// Posición del eje de una barra de datos Excel 2010.
+@derive(Copy, Eq)
+pub enum DataBarAxis {
+    Automatic,
+    Midpoint,
+    None,
+}
+
 /// Especificación de formato condicional.
 pub struct CondFormatSpec {
     priv options: ConditionalFormatOptions,
@@ -574,11 +741,62 @@ pub fn CondFormatSpec.cell_less_than(value: f64, format: Option<FormatId>) -> Co
     CondFormatSpec { options: opts }
 }
 
+/// Crea una regla de celda igual a `value`.
+pub fn CondFormatSpec.cell_equal_to(value: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Cell
+    opts.criteria = ConditionalCriteria.EqualTo
+    opts.value = value
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de celda distinta de `value`.
+pub fn CondFormatSpec.cell_not_equal_to(value: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Cell
+    opts.criteria = ConditionalCriteria.NotEqualTo
+    opts.value = value
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de celda mayor o igual que `value`.
+pub fn CondFormatSpec.cell_greater_than_or_equal_to(value: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Cell
+    opts.criteria = ConditionalCriteria.GreaterThanOrEqualTo
+    opts.value = value
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de celda menor o igual que `value`.
+pub fn CondFormatSpec.cell_less_than_or_equal_to(value: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Cell
+    opts.criteria = ConditionalCriteria.LessThanOrEqualTo
+    opts.value = value
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
 /// Crea una regla de celda entre `min` y `max`.
 pub fn CondFormatSpec.cell_between(min: f64, max: f64, format: Option<FormatId>) -> CondFormatSpec {
     let opts = conditional_format_options_new()
     opts.format_type = ConditionalType.Cell
     opts.criteria = ConditionalCriteria.Between
+    opts.min_value = min
+    opts.max_value = max
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de celda fuera del rango `min..=max`.
+pub fn CondFormatSpec.cell_not_between(min: f64, max: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Cell
+    opts.criteria = ConditionalCriteria.NotBetween
     opts.min_value = min
     opts.max_value = max
     opts.format = format
@@ -591,6 +809,76 @@ pub fn CondFormatSpec.text_contains(text: str, format: Option<FormatId>) -> Cond
     opts.format_type = ConditionalType.Text
     opts.criteria = ConditionalCriteria.TextContaining
     opts.value_string = .Some(text.clone())
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de texto que no contiene `text`.
+pub fn CondFormatSpec.text_not_contains(text: str, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Text
+    opts.criteria = ConditionalCriteria.TextNotContaining
+    opts.value_string = .Some(text.clone())
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de texto que comienza con `text`.
+pub fn CondFormatSpec.text_begins_with(text: str, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Text
+    opts.criteria = ConditionalCriteria.TextBeginsWith
+    opts.value_string = .Some(text.clone())
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de texto que termina con `text`.
+pub fn CondFormatSpec.text_ends_with(text: str, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Text
+    opts.criteria = ConditionalCriteria.TextEndsWith
+    opts.value_string = .Some(text.clone())
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla para un período de tiempo relativo.
+pub fn CondFormatSpec.time_period(period: TimePeriod, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.TimePeriod
+    opts.criteria = match period {
+        TimePeriod.Yesterday => ConditionalCriteria.TimeYesterday,
+        TimePeriod.Today => ConditionalCriteria.TimeToday,
+        TimePeriod.Tomorrow => ConditionalCriteria.TimeTomorrow,
+        TimePeriod.Last7Days => ConditionalCriteria.TimeLast7Days,
+        TimePeriod.LastWeek => ConditionalCriteria.TimeLastWeek,
+        TimePeriod.ThisWeek => ConditionalCriteria.TimeThisWeek,
+        TimePeriod.NextWeek => ConditionalCriteria.TimeNextWeek,
+        TimePeriod.LastMonth => ConditionalCriteria.TimeLastMonth,
+        TimePeriod.ThisMonth => ConditionalCriteria.TimeThisMonth,
+        TimePeriod.NextMonth => ConditionalCriteria.TimeNextMonth,
+    }
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla basada en el promedio del rango.
+pub fn CondFormatSpec.average(rule: AverageRule, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Average
+    opts.criteria = match rule {
+        AverageRule.Above => ConditionalCriteria.AverageAbove,
+        AverageRule.Below => ConditionalCriteria.AverageBelow,
+        AverageRule.AboveOrEqual => ConditionalCriteria.AverageAboveOrEqual,
+        AverageRule.BelowOrEqual => ConditionalCriteria.AverageBelowOrEqual,
+        AverageRule.OneStdAbove => ConditionalCriteria.Average1StdAbove,
+        AverageRule.OneStdBelow => ConditionalCriteria.Average1StdBelow,
+        AverageRule.TwoStdAbove => ConditionalCriteria.Average2StdAbove,
+        AverageRule.TwoStdBelow => ConditionalCriteria.Average2StdBelow,
+        AverageRule.ThreeStdAbove => ConditionalCriteria.Average3StdAbove,
+        AverageRule.ThreeStdBelow => ConditionalCriteria.Average3StdBelow,
+    }
     opts.format = format
     CondFormatSpec { options: opts }
 }
@@ -620,6 +908,38 @@ pub fn CondFormatSpec.unique(format: Option<FormatId>) -> CondFormatSpec {
     CondFormatSpec { options: opts }
 }
 
+/// Crea una regla para celdas vacías.
+pub fn CondFormatSpec.blanks(format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Blanks
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla para celdas no vacías.
+pub fn CondFormatSpec.no_blanks(format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.NoBlanks
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla para celdas con error.
+pub fn CondFormatSpec.errors(format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Errors
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla para celdas sin error.
+pub fn CondFormatSpec.no_errors(format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.NoErrors
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
 /// Crea una regla de los `n` valores más altos.
 pub fn CondFormatSpec.top(n: f64, format: Option<FormatId>) -> CondFormatSpec {
     let opts = conditional_format_options_new()
@@ -633,6 +953,26 @@ pub fn CondFormatSpec.top(n: f64, format: Option<FormatId>) -> CondFormatSpec {
 pub fn CondFormatSpec.bottom(n: f64, format: Option<FormatId>) -> CondFormatSpec {
     let opts = conditional_format_options_new()
     opts.format_type = ConditionalType.Bottom
+    opts.value = n
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla del porcentaje más alto.
+pub fn CondFormatSpec.top_percent(n: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Top
+    opts.criteria = ConditionalCriteria.TopOrBottomPercent
+    opts.value = n
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla del porcentaje más bajo.
+pub fn CondFormatSpec.bottom_percent(n: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Bottom
+    opts.criteria = ConditionalCriteria.TopOrBottomPercent
     opts.value = n
     opts.format = format
     CondFormatSpec { options: opts }
@@ -691,6 +1031,209 @@ pub fn CondFormatSpec.icon_set(style: IconStyle) -> CondFormatSpec {
     CondFormatSpec { options: opts }
 }
 
+/// Define un valor textual o fórmula para reglas de celda.
+pub fn CondFormatSpec.value_text(move spec: CondFormatSpec, value: str) -> CondFormatSpec {
+    spec.options.value_string = .Some(value.clone())
+    spec
+}
+
+/// Define un valor mínimo textual o fórmula para reglas de celda y escalas.
+pub fn CondFormatSpec.min_text(move spec: CondFormatSpec, value: str) -> CondFormatSpec {
+    spec.options.min_value_string = .Some(value.clone())
+    spec
+}
+
+/// Define un valor máximo textual o fórmula para reglas de celda y escalas.
+pub fn CondFormatSpec.max_text(move spec: CondFormatSpec, value: str) -> CondFormatSpec {
+    spec.options.max_value_string = .Some(value.clone())
+    spec
+}
+
+/// Configura el mínimo de una escala de color o barra como número.
+pub fn CondFormatSpec.min_number(move spec: CondFormatSpec, value: f64) -> CondFormatSpec {
+    spec.options.min_rule_type = ConditionalRuleType.Number
+    spec.options.min_value = value
+    spec.options.min_value_string = .None
+    spec
+}
+
+/// Configura el mínimo de una escala de color o barra como porcentaje.
+pub fn CondFormatSpec.min_percent(move spec: CondFormatSpec, value: f64) -> CondFormatSpec {
+    spec.options.min_rule_type = ConditionalRuleType.Percent
+    spec.options.min_value = value
+    spec.options.min_value_string = .None
+    spec
+}
+
+/// Configura el mínimo de una escala de color o barra como percentil.
+pub fn CondFormatSpec.min_percentile(move spec: CondFormatSpec, value: f64) -> CondFormatSpec {
+    spec.options.min_rule_type = ConditionalRuleType.Percentile
+    spec.options.min_value = value
+    spec.options.min_value_string = .None
+    spec
+}
+
+/// Configura el mínimo de una escala de color o barra mediante fórmula.
+pub fn CondFormatSpec.min_formula(move spec: CondFormatSpec, formula: str) -> CondFormatSpec {
+    spec.options.min_rule_type = ConditionalRuleType.Formula
+    spec.options.min_value_string = .Some(formula.clone())
+    spec
+}
+
+/// Configura el punto medio de una escala de color como número.
+pub fn CondFormatSpec.mid_number(move spec: CondFormatSpec, value: f64) -> CondFormatSpec {
+    spec.options.mid_rule_type = ConditionalRuleType.Number
+    spec.options.mid_value = value
+    spec.options.mid_value_string = .None
+    spec
+}
+
+/// Configura el punto medio de una escala de color como porcentaje.
+pub fn CondFormatSpec.mid_percent(move spec: CondFormatSpec, value: f64) -> CondFormatSpec {
+    spec.options.mid_rule_type = ConditionalRuleType.Percent
+    spec.options.mid_value = value
+    spec.options.mid_value_string = .None
+    spec
+}
+
+/// Configura el punto medio de una escala de color como percentil.
+pub fn CondFormatSpec.mid_percentile(move spec: CondFormatSpec, value: f64) -> CondFormatSpec {
+    spec.options.mid_rule_type = ConditionalRuleType.Percentile
+    spec.options.mid_value = value
+    spec.options.mid_value_string = .None
+    spec
+}
+
+/// Configura el punto medio de una escala de color mediante fórmula.
+pub fn CondFormatSpec.mid_formula(move spec: CondFormatSpec, formula: str) -> CondFormatSpec {
+    spec.options.mid_rule_type = ConditionalRuleType.Formula
+    spec.options.mid_value_string = .Some(formula.clone())
+    spec
+}
+
+/// Configura el máximo de una escala de color o barra como número.
+pub fn CondFormatSpec.max_number(move spec: CondFormatSpec, value: f64) -> CondFormatSpec {
+    spec.options.max_rule_type = ConditionalRuleType.Number
+    spec.options.max_value = value
+    spec.options.max_value_string = .None
+    spec
+}
+
+/// Configura el máximo de una escala de color o barra como porcentaje.
+pub fn CondFormatSpec.max_percent(move spec: CondFormatSpec, value: f64) -> CondFormatSpec {
+    spec.options.max_rule_type = ConditionalRuleType.Percent
+    spec.options.max_value = value
+    spec.options.max_value_string = .None
+    spec
+}
+
+/// Configura el máximo de una escala de color o barra como percentil.
+pub fn CondFormatSpec.max_percentile(move spec: CondFormatSpec, value: f64) -> CondFormatSpec {
+    spec.options.max_rule_type = ConditionalRuleType.Percentile
+    spec.options.max_value = value
+    spec.options.max_value_string = .None
+    spec
+}
+
+/// Configura el máximo de una escala de color o barra mediante fórmula.
+pub fn CondFormatSpec.max_formula(move spec: CondFormatSpec, formula: str) -> CondFormatSpec {
+    spec.options.max_rule_type = ConditionalRuleType.Formula
+    spec.options.max_value_string = .Some(formula.clone())
+    spec
+}
+
+/// Muestra solo la barra de datos sin el valor de la celda.
+pub fn CondFormatSpec.bar_only(move spec: CondFormatSpec) -> CondFormatSpec {
+    spec.options.bar_only = true
+    spec
+}
+
+/// Fuerza el formato Excel 2010 de barras de datos.
+pub fn CondFormatSpec.data_bar_2010(move spec: CondFormatSpec) -> CondFormatSpec {
+    spec.options.data_bar_2010 = true
+    spec
+}
+
+/// Activa el relleno sólido de la barra de datos (Excel 2010).
+pub fn CondFormatSpec.bar_solid(move spec: CondFormatSpec) -> CondFormatSpec {
+    spec.options.bar_solid = true
+    spec
+}
+
+/// Define el color de la parte negativa de la barra de datos.
+pub fn CondFormatSpec.bar_negative_color(move spec: CondFormatSpec, color: Color) -> CondFormatSpec {
+    spec.options.bar_negative_color = color.raw
+    spec
+}
+
+/// Define el color del borde de la barra de datos.
+pub fn CondFormatSpec.bar_border_color(move spec: CondFormatSpec, color: Color) -> CondFormatSpec {
+    spec.options.bar_border_color = color.raw
+    spec
+}
+
+/// Define el color del borde de la parte negativa de la barra.
+pub fn CondFormatSpec.bar_negative_border_color(move spec: CondFormatSpec, color: Color) -> CondFormatSpec {
+    spec.options.bar_negative_border_color = color.raw
+    spec
+}
+
+/// Usa el mismo color para la parte negativa y positiva de la barra.
+pub fn CondFormatSpec.bar_negative_color_same(move spec: CondFormatSpec) -> CondFormatSpec {
+    spec.options.bar_negative_color_same = true
+    spec
+}
+
+/// Usa el mismo color de borde para la parte negativa y positiva.
+pub fn CondFormatSpec.bar_negative_border_color_same(move spec: CondFormatSpec) -> CondFormatSpec {
+    spec.options.bar_negative_border_color_same = true
+    spec
+}
+
+/// Elimina el borde de la barra de datos (Excel 2010).
+pub fn CondFormatSpec.bar_no_border(move spec: CondFormatSpec) -> CondFormatSpec {
+    spec.options.bar_no_border = true
+    spec
+}
+
+/// Define la dirección de la barra de datos.
+pub fn CondFormatSpec.bar_direction(move spec: CondFormatSpec, direction: DataBarDirection) -> CondFormatSpec {
+    spec.options.bar_direction = match direction {
+        DataBarDirection.Context => ConditionalBarDirection.Context,
+        DataBarDirection.RightToLeft => ConditionalBarDirection.RightToLeft,
+        DataBarDirection.LeftToRight => ConditionalBarDirection.LeftToRight,
+    }
+    spec
+}
+
+/// Define la posición del eje de la barra de datos.
+pub fn CondFormatSpec.bar_axis_position(move spec: CondFormatSpec, position: DataBarAxis) -> CondFormatSpec {
+    spec.options.bar_axis_position = match position {
+        DataBarAxis.Automatic => ConditionalBarAxisPosition.Automatic,
+        DataBarAxis.Midpoint => ConditionalBarAxisPosition.Midpoint,
+        DataBarAxis.None => ConditionalBarAxisPosition.None,
+    }
+    spec
+}
+
+/// Define el color del eje de la barra de datos.
+pub fn CondFormatSpec.bar_axis_color(move spec: CondFormatSpec, color: Color) -> CondFormatSpec {
+    spec.options.bar_axis_color = color.raw
+    spec
+}
+
+/// Invierte el orden de los iconos del conjunto.
+pub fn CondFormatSpec.reverse_icons(move spec: CondFormatSpec) -> CondFormatSpec {
+    spec.options.reverse_icons = true
+    spec
+}
+
+/// Muestra únicamente el icono sin el valor de la celda.
+pub fn CondFormatSpec.icons_only(move spec: CondFormatSpec) -> CondFormatSpec {
+    spec.options.icons_only = true
+    spec
+}
+
 /// Marca la regla como "stop if true".
 pub fn CondFormatSpec.stop_if_true(move spec: CondFormatSpec) -> CondFormatSpec {
     spec.options.stop_if_true = true
@@ -701,6 +1244,129 @@ pub fn CondFormatSpec.stop_if_true(move spec: CondFormatSpec) -> CondFormatSpec 
 pub fn CondFormatSpec.multi_range(move spec: CondFormatSpec, ranges: str) -> CondFormatSpec {
     spec.options.multi_range = .Some(ranges.clone())
     spec
+}
+
+/// Criterio de comparación de una regla de autofiltro.
+@derive(Copy, Eq)
+pub enum AutoFilterCriteria {
+    EqualTo,
+    NotEqualTo,
+    GreaterThan,
+    LessThan,
+    GreaterThanOrEqualTo,
+    LessThanOrEqualTo,
+    Blanks,
+    NonBlanks,
+}
+
+/// Operador lógico que combina dos reglas de autofiltro.
+@derive(Copy, Eq)
+pub enum FilterLogic {
+    And,
+    Or,
+}
+
+/// Regla de filtro de una columna de autofiltro.
+pub struct FilterRuleSpec {
+    priv criteria: AutoFilterCriteria,
+    priv value_string: Option<str>,
+    priv value: f64,
+}
+
+/// Crea una regla de filtro con el criterio indicado.
+pub fn FilterRuleSpec.new(criteria: AutoFilterCriteria) -> FilterRuleSpec {
+    FilterRuleSpec {
+        criteria: criteria,
+        value_string: .None,
+        value: 0.0,
+    }
+}
+
+/// Asigna un valor textual a la regla de filtro.
+pub fn FilterRuleSpec.text(move spec: FilterRuleSpec, value: str) -> FilterRuleSpec {
+    spec.value_string = .Some(value.clone())
+    spec
+}
+
+/// Asigna un valor numérico a la regla de filtro.
+pub fn FilterRuleSpec.number(move spec: FilterRuleSpec, value: f64) -> FilterRuleSpec {
+    spec.value = value
+    spec.value_string = .None
+    spec
+}
+
+/// Convierte un criterio público en el criterio interno del núcleo.
+priv fn auto_filter_criteria_to_core(criteria: AutoFilterCriteria) -> FilterCriteria {
+    match criteria {
+        AutoFilterCriteria.EqualTo => FilterCriteria.EqualTo,
+        AutoFilterCriteria.NotEqualTo => FilterCriteria.NotEqualTo,
+        AutoFilterCriteria.GreaterThan => FilterCriteria.GreaterThan,
+        AutoFilterCriteria.LessThan => FilterCriteria.LessThan,
+        AutoFilterCriteria.GreaterThanOrEqualTo => FilterCriteria.GreaterThanOrEqualTo,
+        AutoFilterCriteria.LessThanOrEqualTo => FilterCriteria.LessThanOrEqualTo,
+        AutoFilterCriteria.Blanks => FilterCriteria.Blanks,
+        AutoFilterCriteria.NonBlanks => FilterCriteria.NonBlanks,
+    }
+}
+
+/// Convierte una regla pública en `FilterRule` del núcleo.
+priv fn filter_rule_from_spec(spec: view FilterRuleSpec) -> FilterRule {
+    let value_str: Option<str> = match spec.value_string {
+        .Some(s) => .Some(s.clone()),
+        .None => .None,
+    }
+    filter_rule_new(auto_filter_criteria_to_core(spec.criteria), value_str, spec.value)
+}
+
+/// Asigna una regla de filtro a una columna base 0 del rango de autofiltro.
+pub fn Workbook.filter_column(
+    mut wb: Workbook,
+    sheet: SheetId,
+    col: u64,
+    rule: FilterRuleSpec,
+) fails { XlsxError } {
+    let c = to_col(col)?
+    let internal = filter_rule_from_spec(rule)
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_filter_column(mut ws, c, internal)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al configurar filtro en la columna ${col}")?
+}
+
+/// Asigna dos reglas de filtro combinadas con `And` u `Or`.
+pub fn Workbook.filter_column2(
+    mut wb: Workbook,
+    sheet: SheetId,
+    col: u64,
+    rule1: FilterRuleSpec,
+    rule2: FilterRuleSpec,
+    logic: FilterLogic,
+) fails { XlsxError } {
+    let c = to_col(col)?
+    let r1 = filter_rule_from_spec(rule1)
+    let r2 = filter_rule_from_spec(rule2)
+    let op = match logic {
+        FilterLogic.And => FilterOperator.And,
+        FilterLogic.Or => FilterOperator.Or,
+    }
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_filter_column2(mut ws, c, r1, r2, op)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al configurar filtro doble en la columna ${col}")?
+}
+
+/// Asigna una lista de valores permitidos a una columna de autofiltro.
+pub fn Workbook.filter_list(
+    mut wb: Workbook,
+    sheet: SheetId,
+    col: u64,
+    list: [str],
+) fails { XlsxError } {
+    let c = to_col(col)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_filter_list(mut ws, c, list)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al configurar lista de filtro en la columna ${col}")?
 }
 
 /// Añade una tabla al rango indicado.

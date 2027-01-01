@@ -1,0 +1,199 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias de validación de datos, equivalentes a
+// `test/unit/worksheet/test_worksheet_write_data_validation1.c` y `2.c`.
+
+/// Devuelve el XML de `<dataValidations>` para la hoja indicada.
+priv fn validation_tests_xml(ws: WorksheetData) -> str {
+    let w = xml_writer_new()
+    write_data_validations_xml(mut w, ws)
+    xml_writer_str(w)
+}
+
+test "validacion: entero, decimal, formula, lista y lista por formula" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    let v1 = data_validation_new()
+    v1.validate = DataValidationType.Integer
+    v1.criteria = DataValidationCriteria.GreaterThan
+    v1.value_number = 0.0
+    assert worksheet_data_validation_cell(mut ws, 0, 0, v1) == LxwErrorCode.NoError
+
+    let v2 = data_validation_new()
+    v2.validate = DataValidationType.IntegerFormula
+    v2.criteria = DataValidationCriteria.GreaterThan
+    v2.value_formula = .Some("=E3")
+    assert worksheet_data_validation_cell(mut ws, 1, 0, v2) == LxwErrorCode.NoError
+
+    let v3 = data_validation_new()
+    v3.validate = DataValidationType.Decimal
+    v3.criteria = DataValidationCriteria.Between
+    v3.minimum_number = 0.1
+    v3.maximum_number = 0.5
+    assert worksheet_data_validation_cell(mut ws, 2, 0, v3) == LxwErrorCode.NoError
+
+    let v4 = data_validation_new()
+    v4.validate = DataValidationType.List
+    v4.value_list.push("open")
+    v4.value_list.push("high")
+    v4.value_list.push("close")
+    assert worksheet_data_validation_cell(mut ws, 3, 0, v4) == LxwErrorCode.NoError
+
+    let v5 = data_validation_new()
+    v5.validate = DataValidationType.ListFormula
+    v5.value_formula = .Some("=$$E$$4:$$G$$4")
+    assert worksheet_data_validation_cell(mut ws, 4, 0, v5) == LxwErrorCode.NoError
+
+    let xml = validation_tests_xml(ws)
+    assert xml == r#"<dataValidations count="5"><dataValidation type="whole" operator="greaterThan" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A1"><formula1>0</formula1></dataValidation><dataValidation type="whole" operator="greaterThan" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A2"><formula1>E3</formula1></dataValidation><dataValidation type="decimal" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A3"><formula1>0.1</formula1><formula2>0.5</formula2></dataValidation><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A4"><formula1>"open,high,close"</formula1></dataValidation><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A5"><formula1>$E$4:$G$4</formula1></dataValidation></dataValidations>"#
+}
+
+test "validacion: interruptores allow_blank, inputs, dropdown y errores" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    let v1 = data_validation_new()
+    v1.validate = DataValidationType.Integer
+    v1.criteria = DataValidationCriteria.GreaterThan
+    v1.ignore_blank = ValidationBoolean.Off
+    v1.show_input = ValidationBoolean.Off
+    v1.show_error = ValidationBoolean.Off
+    assert worksheet_data_validation_cell(mut ws, 0, 0, v1) == LxwErrorCode.NoError
+
+    let v2 = data_validation_new()
+    v2.validate = DataValidationType.Integer
+    v2.criteria = DataValidationCriteria.Between
+    v2.minimum_number = 1.0
+    v2.maximum_number = 100.0
+    v2.input_title = .Some("Enter an integer:")
+    v2.input_message = .Some("between 1 and 100")
+    v2.dropdown = ValidationBoolean.Off
+    v2.error_type = ValidationErrorType.Information
+    v2.error_title = .Some("Error")
+    v2.error_message = .Some("Valor incorrecto")
+    assert worksheet_data_validation_cell(mut ws, 6, 0, v2) == LxwErrorCode.NoError
+
+    let v3 = data_validation_new()
+    v3.validate = DataValidationType.Integer
+    v3.criteria = DataValidationCriteria.GreaterThan
+    v3.error_type = ValidationErrorType.Warning
+    assert worksheet_data_validation_cell(mut ws, 7, 0, v3) == LxwErrorCode.NoError
+
+    let xml = validation_tests_xml(ws)
+    assert(xml.contains(r#"<dataValidation type="whole" operator="greaterThan" sqref="A1"><formula1>0</formula1></dataValidation>"#))
+    assert(xml.contains(r#"<dataValidation type="whole" errorStyle="information" allowBlank="1" showDropDown="1" showInputMessage="1" showErrorMessage="1" errorTitle="Error" error="Valor incorrecto" promptTitle="Enter an integer:" prompt="between 1 and 100" sqref="A7"><formula1>1</formula1><formula2>100</formula2></dataValidation>"#))
+    assert(xml.contains(r#"<dataValidation type="whole" operator="greaterThan" errorStyle="warning" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A8"><formula1>0</formula1></dataValidation>"#))
+}
+
+test "validacion: fechas y horas con DateTime" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    let v1 = data_validation_new()
+    v1.validate = DataValidationType.Date
+    v1.criteria = DataValidationCriteria.Between
+    v1.minimum_datetime = .Some(datetime_new(2008, 1, 1, 0, 0, 0.0))
+    v1.maximum_datetime = .Some(datetime_new(2008, 12, 12, 0, 0, 0.0))
+    assert worksheet_data_validation_cell(mut ws, 0, 0, v1) == LxwErrorCode.NoError
+
+    let v2 = data_validation_new()
+    v2.validate = DataValidationType.Time
+    v2.criteria = DataValidationCriteria.GreaterThan
+    v2.value_datetime = .Some(datetime_new(0, 0, 0, 12, 30, 0.0))
+    assert worksheet_data_validation_cell(mut ws, 1, 0, v2) == LxwErrorCode.NoError
+
+    let v3 = data_validation_new()
+    v3.validate = DataValidationType.Date
+    v3.criteria = DataValidationCriteria.LessThan
+    v3.value_datetime = .Some(datetime_new(2026, 1, 1, 0, 0, 0.0))
+    assert worksheet_data_validation_cell(mut ws, 2, 0, v3) == LxwErrorCode.NoError
+
+    let xml = validation_tests_xml(ws)
+    assert(xml.contains(r#"<dataValidation type="date" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A1"><formula1>39448</formula1><formula2>39794</formula2></dataValidation>"#))
+    assert(xml.contains(r#"<dataValidation type="time" operator="greaterThan" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A2"><formula1>0.5208333333333334</formula1></dataValidation>"#))
+    assert(xml.contains(r#"<dataValidation type="date" operator="lessThan" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A3"><formula1>46023</formula1></dataValidation>"#))
+
+    // Época 1904: la misma fecha produce un serial distinto.
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws2.use_1904_epoch = true
+    assert worksheet_data_validation_cell(mut ws2, 0, 0, v3) == LxwErrorCode.NoError
+    assert(validation_tests_xml(ws2).contains("<formula1>44561</formula1>"))
+}
+
+test "validacion: tipo Any, listas UTF-8, rangos invertidos y UTF-16" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    let any_sin = data_validation_new()
+    any_sin.validate = DataValidationType.Any
+    assert worksheet_data_validation_cell(mut ws, 0, 0, any_sin) == LxwErrorCode.NoError
+    assert ws.data_validations.is_empty()
+
+    let any_con = data_validation_new()
+    any_con.validate = DataValidationType.Any
+    any_con.input_title = .Some("Titulo")
+    any_con.input_message = .Some("Mensaje")
+    assert worksheet_data_validation_cell(mut ws, 1, 0, any_con) == LxwErrorCode.NoError
+    assert validation_tests_xml(ws) == r#"<dataValidations count="1"><dataValidation allowBlank="1" showInputMessage="1" showErrorMessage="1" promptTitle="Titulo" prompt="Mensaje" sqref="A2"/></dataValidations>"#
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let lista = data_validation_new()
+    lista.validate = DataValidationType.List
+    lista.value_list.push("coffee")
+    lista.value_list.push("café")
+    assert worksheet_data_validation_cell(mut ws2, 0, 0, lista) == LxwErrorCode.NoError
+    assert validation_tests_xml(ws2) == r#"<dataValidations count="1"><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A1"><formula1>"coffee,café"</formula1></dataValidation></dataValidations>"#
+
+    // Rango invertido se normaliza.
+    let ws3 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let entero = data_validation_new()
+    entero.validate = DataValidationType.Integer
+    entero.criteria = DataValidationCriteria.EqualTo
+    entero.value_number = 1.0
+    assert worksheet_data_validation_range(mut ws3, 3, 2, 1, 0, entero) == LxwErrorCode.NoError
+    assert(validation_tests_xml(ws3).contains("sqref=\"A2:C4\""))
+}
+
+test "validacion: errores de parametros y limites de longitud" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    let sin_criteria = data_validation_new()
+    sin_criteria.validate = DataValidationType.Integer
+    assert worksheet_data_validation_cell(mut ws, 0, 0, sin_criteria) == LxwErrorCode.ParameterValidation
+
+    let formula_vacia = data_validation_new()
+    formula_vacia.validate = DataValidationType.CustomFormula
+    assert worksheet_data_validation_cell(mut ws, 0, 0, formula_vacia) == LxwErrorCode.ParameterValidation
+
+    let between_vacia = data_validation_new()
+    between_vacia.validate = DataValidationType.IntegerFormula
+    between_vacia.criteria = DataValidationCriteria.Between
+    between_vacia.minimum_formula = .Some("=A1")
+    assert worksheet_data_validation_cell(mut ws, 0, 0, between_vacia) == LxwErrorCode.ParameterValidation
+
+    let lista_vacia = data_validation_new()
+    lista_vacia.validate = DataValidationType.List
+    assert worksheet_data_validation_cell(mut ws, 0, 0, lista_vacia) == LxwErrorCode.ParameterValidation
+
+    let titulo_largo = data_validation_new()
+    titulo_largo.validate = DataValidationType.Any
+    titulo_largo.input_title = .Some("123456789012345678901234567890123")
+    assert worksheet_data_validation_cell(mut ws, 0, 0, titulo_largo) == LxwErrorCode.String32LengthExceeded
+
+    let mensaje_largo = data_validation_new()
+    mensaje_largo.validate = DataValidationType.Any
+    mensaje_largo.input_message = .Some("x")
+    mensaje_largo.error_message = .Some(validation_tests_larga(256))
+    assert worksheet_data_validation_cell(mut ws, 0, 0, mensaje_largo) == LxwErrorCode.String255LengthExceeded
+
+    let lista_larga = data_validation_new()
+    lista_larga.validate = DataValidationType.List
+    lista_larga.value_list.push(validation_tests_larga(256))
+    assert worksheet_data_validation_cell(mut ws, 0, 0, lista_larga) == LxwErrorCode.String255LengthExceeded
+}
+
+/// Crea una cadena ASCII repetida `n` veces para las pruebas de límites.
+priv fn validation_tests_larga(n: u64) -> str {
+    let buf = std.bytes.Bytes.with_capacity(n)
+    for _i in 0..n {
+        buf.push_byte(65)
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}

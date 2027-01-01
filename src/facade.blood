@@ -437,6 +437,38 @@ pub fn Workbook.write_unixtime(
     check_lxw_error(err, "Error al escribir fecha Unix en (${row}, ${col})")?
 }
 
+/// Escribe una fecha/hora civil en `(row, col)` como serial Excel según la época del libro.
+pub fn Workbook.write_datetime(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+    dt: ExcelDateTime,
+    format: Option<FormatId>,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_write_datetime(mut ws, r, c, excel_datetime_to_core(dt), format)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al escribir fecha/hora en (${row}, ${col})")?
+}
+
+/// Escribe una fecha/hora civil en una celda en notación `A1`.
+pub fn Workbook.write_datetime_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    a1: str,
+    dt: ExcelDateTime,
+    format: Option<FormatId>,
+) fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_write_datetime(mut ws, r, c, excel_datetime_to_core(dt), format)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al escribir fecha/hora en '${a1}'")?
+}
+
 /// Escribe un hipervínculo en `(row, col)` mostrando la propia URL como texto.
 pub fn Workbook.write_url(
     mut wb: Workbook,

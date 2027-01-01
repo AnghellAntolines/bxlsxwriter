@@ -1,0 +1,811 @@
+namespace bxlsxwriter
+
+// Fachada pública de opciones de hoja: impresión, vista, protección, errores
+// ignorados, paneles, selección y hoja de gráfico.
+
+/// Advertencia de error de Excel que puede ignorarse en un rango.
+@derive(Copy, Eq)
+pub enum IgnoredError {
+    NumberStoredAsText,
+    EvalError,
+    FormulaDiffers,
+    FormulaRange,
+    FormulaUnlocked,
+    EmptyCellReference,
+    ListDataValidation,
+    CalculatedColumn,
+    TwoDigitTextYear,
+}
+
+/// Opción de visibilidad de líneas de cuadrícula.
+@derive(Copy, Eq)
+pub enum GridlinesOption {
+    HideAll,
+    ShowScreen,
+    ShowPrint,
+    ShowAll,
+}
+
+/// Especificación fluida de protección de hoja.
+@derive(Copy, Eq)
+pub struct ProtectionSpec {
+    priv no_select_locked_cells: bool,
+    priv no_select_unlocked_cells: bool,
+    priv format_cells: bool,
+    priv format_columns: bool,
+    priv format_rows: bool,
+    priv insert_columns: bool,
+    priv insert_rows: bool,
+    priv insert_hyperlinks: bool,
+    priv delete_columns: bool,
+    priv delete_rows: bool,
+    priv sort: bool,
+    priv autofilter: bool,
+    priv pivot_tables: bool,
+    priv scenarios: bool,
+    priv objects: bool,
+    priv no_content: bool,
+    priv no_objects: bool,
+}
+
+/// Crea una especificación de protección vacía.
+pub fn ProtectionSpec.new() -> ProtectionSpec {
+    ProtectionSpec {
+        no_select_locked_cells: false,
+        no_select_unlocked_cells: false,
+        format_cells: false,
+        format_columns: false,
+        format_rows: false,
+        insert_columns: false,
+        insert_rows: false,
+        insert_hyperlinks: false,
+        delete_columns: false,
+        delete_rows: false,
+        sort: false,
+        autofilter: false,
+        pivot_tables: false,
+        scenarios: false,
+        objects: false,
+        no_content: false,
+        no_objects: false,
+    }
+}
+
+/// Convierte la especificación pública en opciones internas.
+priv fn protection_from_spec(spec: ProtectionSpec) -> ProtectionOptions {
+    ProtectionOptions {
+        no_select_locked_cells: spec.no_select_locked_cells,
+        no_select_unlocked_cells: spec.no_select_unlocked_cells,
+        format_cells: spec.format_cells,
+        format_columns: spec.format_columns,
+        format_rows: spec.format_rows,
+        insert_columns: spec.insert_columns,
+        insert_rows: spec.insert_rows,
+        insert_hyperlinks: spec.insert_hyperlinks,
+        delete_columns: spec.delete_columns,
+        delete_rows: spec.delete_rows,
+        sort: spec.sort,
+        autofilter: spec.autofilter,
+        pivot_tables: spec.pivot_tables,
+        scenarios: spec.scenarios,
+        objects: spec.objects,
+        no_content: spec.no_content,
+        no_objects: spec.no_objects,
+    }
+}
+
+/// Permite o impide seleccionar celdas bloqueadas.
+pub fn ProtectionSpec.select_locked_cells(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.no_select_locked_cells = !allow
+    s
+}
+
+/// Permite o impide seleccionar celdas desbloqueadas.
+pub fn ProtectionSpec.select_unlocked_cells(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.no_select_unlocked_cells = !allow
+    s
+}
+
+/// Permite formatear celdas.
+pub fn ProtectionSpec.format_cells(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.format_cells = allow
+    s
+}
+
+/// Permite formatear columnas.
+pub fn ProtectionSpec.format_columns(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.format_columns = allow
+    s
+}
+
+/// Permite formatear filas.
+pub fn ProtectionSpec.format_rows(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.format_rows = allow
+    s
+}
+
+/// Permite insertar columnas.
+pub fn ProtectionSpec.insert_columns(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.insert_columns = allow
+    s
+}
+
+/// Permite insertar filas.
+pub fn ProtectionSpec.insert_rows(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.insert_rows = allow
+    s
+}
+
+/// Permite insertar hipervínculos.
+pub fn ProtectionSpec.insert_hyperlinks(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.insert_hyperlinks = allow
+    s
+}
+
+/// Permite eliminar columnas.
+pub fn ProtectionSpec.delete_columns(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.delete_columns = allow
+    s
+}
+
+/// Permite eliminar filas.
+pub fn ProtectionSpec.delete_rows(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.delete_rows = allow
+    s
+}
+
+/// Permite ordenar datos.
+pub fn ProtectionSpec.sort(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.sort = allow
+    s
+}
+
+/// Permite usar autofiltros.
+pub fn ProtectionSpec.autofilter(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.autofilter = allow
+    s
+}
+
+/// Permite insertar tablas dinámicas.
+pub fn ProtectionSpec.pivot_tables(move s: ProtectionSpec, allow: bool) -> ProtectionSpec {
+    s.pivot_tables = allow
+    s
+}
+
+/// Protege escenarios.
+pub fn ProtectionSpec.scenarios(move s: ProtectionSpec, enable: bool) -> ProtectionSpec {
+    s.scenarios = enable
+    s
+}
+
+/// Protege objetos.
+pub fn ProtectionSpec.objects(move s: ProtectionSpec, enable: bool) -> ProtectionSpec {
+    s.objects = enable
+    s
+}
+
+/// Desactiva la protección de contenido de chartsheet.
+pub fn ProtectionSpec.no_content(move s: ProtectionSpec, enable: bool) -> ProtectionSpec {
+    s.no_content = enable
+    s
+}
+
+/// Desactiva la protección de objetos de chartsheet.
+pub fn ProtectionSpec.no_objects(move s: ProtectionSpec, enable: bool) -> ProtectionSpec {
+    s.no_objects = enable
+    s
+}
+
+/// Toma temporalmente una `ChartsheetData` del libro.
+priv fn take_chartsheet(mut wb: Workbook, sheet: SheetId) -> ChartsheetData fails { XlsxError } {
+    let idx = sheet_id_u64(sheet)
+    let .Some(sr) = wb.inner.sheets.get_view(idx) else {
+        fail xlsx_error(LxwErrorCode.WorksheetIndexOutOfRange, "La hoja no existe en el libro")
+    }
+    if sr is SheetRef.Worksheet(_) {
+        fail xlsx_error(LxwErrorCode.ParameterValidation, "La hoja indicada no es una hoja de gráfico")
+    }
+    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
+    let old = wb.inner.sheets.replace(idx, move placeholder) catch {
+        NotFound {} => fail xlsx_error(LxwErrorCode.WorksheetIndexOutOfRange, "La hoja no existe en el libro"),
+    }
+    match move old {
+        SheetRef.Chartsheet(cs) => cs,
+        SheetRef.Worksheet(ws) => {
+            let _ = wb.inner.sheets.replace(idx, SheetRef.Worksheet(move ws)) catch {
+                NotFound {} => fail xlsx_error(
+                    LxwErrorCode.WorksheetIndexOutOfRange,
+                    "La hoja no existe en el libro",
+                ),
+            }
+            fail xlsx_error(LxwErrorCode.ParameterValidation, "La hoja indicada no es una hoja de gráfico")
+        },
+    }
+}
+
+/// Reinserta una `ChartsheetData` en el libro.
+priv fn put_chartsheet(mut wb: Workbook, sheet: SheetId, move cs: ChartsheetData) {
+    let idx = sheet_id_u64(sheet)
+    let _ = wb.inner.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch {
+        NotFound {} => return,
+    }
+}
+
+/// Ignora una advertencia de error de Excel en un rango de la hoja.
+pub fn Workbook.ignore_errors(
+    mut wb: Workbook,
+    sheet: SheetId,
+    kind: IgnoredError,
+    range: str,
+) fails { XlsxError } {
+    let internal = match kind {
+        IgnoredError.NumberStoredAsText => IgnoreError.NumberStoredAsText,
+        IgnoredError.EvalError => IgnoreError.EvalError,
+        IgnoredError.FormulaDiffers => IgnoreError.FormulaDiffers,
+        IgnoredError.FormulaRange => IgnoreError.FormulaRange,
+        IgnoredError.FormulaUnlocked => IgnoreError.FormulaUnlocked,
+        IgnoredError.EmptyCellReference => IgnoreError.EmptyCellReference,
+        IgnoredError.ListDataValidation => IgnoreError.ListDataValidation,
+        IgnoredError.CalculatedColumn => IgnoreError.CalculatedColumn,
+        IgnoredError.TwoDigitTextYear => IgnoreError.TwoDigitTextYear,
+    }
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_ignore_errors(mut ws, internal, range)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al ignorar advertencia en '${range}'")?
+}
+
+/// Protege una hoja con contraseña y opciones granulares.
+pub fn Workbook.protect_with_options(
+    mut wb: Workbook,
+    sheet: SheetId,
+    password: str,
+    spec: ProtectionSpec,
+) fails { XlsxError } {
+    let pw: Option<str> = if password.is_empty() { .None } else { .Some(password.clone()) }
+    let opts = protection_from_spec(spec)
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_protect(mut ws, pw, .Some(opts))
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Establece el tipo de papel de impresión.
+pub fn Workbook.set_paper(mut wb: Workbook, sheet: SheetId, paper_size: u8) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_set_paper(mut ws, paper_size)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Imprime las páginas de izquierda a derecha y luego hacia abajo.
+pub fn Workbook.print_across(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_print_across(mut ws)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Ajusta la impresión a `width` páginas de ancho por `height` de alto.
+pub fn Workbook.fit_to_pages(
+    mut wb: Workbook,
+    sheet: SheetId,
+    width: u16,
+    height: u16,
+) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_fit_to_pages(mut ws, width, height)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Establece la escala de impresión (10..=400).
+pub fn Workbook.set_print_scale(mut wb: Workbook, sheet: SheetId, scale: u16) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_set_print_scale(mut ws, scale)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Establece el número de primera página impresa.
+pub fn Workbook.set_start_page(mut wb: Workbook, sheet: SheetId, start_page: u16) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_set_start_page(mut ws, start_page)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Activa la impresión en blanco y negro.
+pub fn Workbook.print_black_and_white(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_print_black_and_white(mut ws)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Configura la visibilidad de cuadrículas.
+pub fn Workbook.gridlines(
+    mut wb: Workbook,
+    sheet: SheetId,
+    option: GridlinesOption,
+) fails { XlsxError } {
+    let internal = match option {
+        GridlinesOption.HideAll => Gridlines.HideAllGridlines,
+        GridlinesOption.ShowScreen => Gridlines.ShowScreenGridlines,
+        GridlinesOption.ShowPrint => Gridlines.ShowPrintGridlines,
+        GridlinesOption.ShowAll => Gridlines.ShowAllGridlines,
+    }
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_gridlines(mut ws, internal)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Centra la página horizontalmente al imprimir.
+pub fn Workbook.center_horizontally(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_center_horizontally(mut ws)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Centra la página verticalmente al imprimir.
+pub fn Workbook.center_vertically(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_center_vertically(mut ws)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Imprime encabezados de fila y columna.
+pub fn Workbook.print_row_col_headers(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_print_row_col_headers(mut ws)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Oculta los valores cero.
+pub fn Workbook.hide_zero(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_hide_zero(mut ws)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Establece el sentido de derecha a izquierda.
+pub fn Workbook.right_to_left(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_right_to_left(mut ws)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Activa la vista de diseño de página.
+pub fn Workbook.set_page_view(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_set_page_view(mut ws)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Define saltos de página horizontales (filas base 0).
+pub fn Workbook.set_h_pagebreaks(
+    mut wb: Workbook,
+    sheet: SheetId,
+    rows: [u64],
+) fails { XlsxError } {
+    let breaks = Vec.with_capacity<Row>(rows.len())
+    for i in 0..rows.len() {
+        breaks.push(to_row(rows[i])?)
+    }
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_h_pagebreaks(mut ws, breaks.view_of())
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al definir saltos horizontales")?
+}
+
+/// Define saltos de página verticales (columnas base 0).
+pub fn Workbook.set_v_pagebreaks(
+    mut wb: Workbook,
+    sheet: SheetId,
+    cols: [u64],
+) fails { XlsxError } {
+    let breaks = Vec.with_capacity<Col>(cols.len())
+    for i in 0..cols.len() {
+        breaks.push(to_col(cols[i])?)
+    }
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_v_pagebreaks(mut ws, breaks.view_of())
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al definir saltos verticales")?
+}
+
+/// Configura paneles congelados con fila/columna visibles iniciales.
+pub fn Workbook.freeze_panes_opt(
+    mut wb: Workbook,
+    sheet: SheetId,
+    first_row: u64,
+    first_col: u64,
+    top_row: u64,
+    left_col: u64,
+    split: bool,
+) fails { XlsxError } {
+    let fr = to_row(first_row)?
+    let fc = to_col(first_col)?
+    let tr = to_row(top_row)?
+    let lc = to_col(left_col)?
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_freeze_panes_opt(mut ws, fr, fc, tr, lc, if split { 1 } else { 0 })
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Configura paneles divididos con posición inicial opcional.
+pub fn Workbook.split_panes_opt(
+    mut wb: Workbook,
+    sheet: SheetId,
+    y_split: f64,
+    x_split: f64,
+    top_row: u64,
+    left_col: u64,
+) fails { XlsxError } {
+    let tr = to_row(top_row)?
+    let lc = to_col(left_col)?
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_split_panes_opt(mut ws, y_split, x_split, tr, lc)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Selecciona un rango de celdas `(first_row, first_col)-(last_row, last_col)`.
+pub fn Workbook.set_selection(
+    mut wb: Workbook,
+    sheet: SheetId,
+    first_row: u64,
+    first_col: u64,
+    last_row: u64,
+    last_col: u64,
+) fails { XlsxError } {
+    let r1 = to_row(first_row)?
+    let c1 = to_col(first_col)?
+    let r2 = to_row(last_row)?
+    let c2 = to_col(last_col)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_selection(mut ws, r1, c1, r2, c2)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al seleccionar rango")?
+}
+
+/// Selecciona un rango indicado en notación `A1:B2`.
+pub fn Workbook.set_selection_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    range: str,
+) fails { XlsxError } {
+    let (r1, c1, r2, c2) = parse_range_a1(range)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_selection(mut ws, r1, c1, r2, c2)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al seleccionar rango '${range}'")?
+}
+
+/// Fija la celda superior izquierda visible.
+pub fn Workbook.set_top_left_cell(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_set_top_left_cell(mut ws, r, c)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Especificación de las opciones de esquema/outline de una hoja.
+@derive(Copy, Eq)
+pub struct OutlineSettings {
+    priv visible: bool,
+    priv symbols_below: bool,
+    priv symbols_right: bool,
+    priv auto_style: bool,
+}
+
+/// Crea opciones de outline con los valores por defecto de Excel.
+pub fn OutlineSettings.new() -> OutlineSettings {
+    OutlineSettings {
+        visible: true,
+        symbols_below: true,
+        symbols_right: false,
+        auto_style: true,
+    }
+}
+
+/// Muestra u oculta los símbolos del esquema.
+pub fn OutlineSettings.visible(move s: OutlineSettings, value: bool) -> OutlineSettings {
+    s.visible = value
+    s
+}
+
+/// Coloca los símbolos de agrupación debajo de las filas agrupadas.
+pub fn OutlineSettings.symbols_below(move s: OutlineSettings, value: bool) -> OutlineSettings {
+    s.symbols_below = value
+    s
+}
+
+/// Coloca los símbolos de agrupación a la derecha de las columnas agrupadas.
+pub fn OutlineSettings.symbols_right(move s: OutlineSettings, value: bool) -> OutlineSettings {
+    s.symbols_right = value
+    s
+}
+
+/// Activa el estilo automático de esquema.
+pub fn OutlineSettings.auto_style(move s: OutlineSettings, value: bool) -> OutlineSettings {
+    s.auto_style = value
+    s
+}
+
+/// Configura las opciones de esquema/outline de la hoja.
+pub fn Workbook.outline_settings(
+    mut wb: Workbook,
+    sheet: SheetId,
+    settings: OutlineSettings,
+) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_outline_settings(
+        mut ws,
+        settings.visible,
+        settings.symbols_below,
+        settings.symbols_right,
+        settings.auto_style,
+    )
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Especificación de opciones de fila o columna (oculta, nivel y colapso).
+@derive(Copy, Eq)
+pub struct RowColumnOptions {
+    priv hidden: bool,
+    priv level: u8,
+    priv collapsed: bool,
+}
+
+/// Crea opciones de fila/columna visibles y sin agrupación.
+pub fn RowColumnOptions.new() -> RowColumnOptions {
+    RowColumnOptions {
+        hidden: false,
+        level: 0,
+        collapsed: false,
+    }
+}
+
+/// Oculta la fila o columna.
+pub fn RowColumnOptions.hidden(move o: RowColumnOptions) -> RowColumnOptions {
+    o.hidden = true
+    o
+}
+
+/// Asigna el nivel de esquema (`0..=7`).
+pub fn RowColumnOptions.level(move o: RowColumnOptions, level: u8) -> RowColumnOptions {
+    o.level = level
+    o
+}
+
+/// Marca la fila o columna como colapsada.
+pub fn RowColumnOptions.collapsed(move o: RowColumnOptions) -> RowColumnOptions {
+    o.collapsed = true
+    o
+}
+
+/// Configura una fila con altura, formato y opciones de esquema.
+pub fn Workbook.set_row_opt(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    height: f64,
+    format: Option<FormatId>,
+    options: RowColumnOptions,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let opts = RowColOptions {
+        hidden: options.hidden,
+        level: options.level,
+        collapsed: options.collapsed,
+    }
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_row_opt(mut ws, r, height, format, .Some(opts))
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al configurar fila ${row} con opciones")?
+}
+
+/// Configura una columna o rango de columnas con ancho, formato y opciones de esquema.
+pub fn Workbook.set_column_opt(
+    mut wb: Workbook,
+    sheet: SheetId,
+    first_col: u64,
+    last_col: u64,
+    width: f64,
+    format: Option<FormatId>,
+    options: RowColumnOptions,
+) fails { XlsxError } {
+    let c1 = to_col(first_col)?
+    let c2 = to_col(last_col)?
+    let opts = RowColOptions {
+        hidden: options.hidden,
+        level: options.level,
+        collapsed: options.collapsed,
+    }
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_column_opt(mut ws, c1, c2, width, format, .Some(opts))
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al configurar columna ${first_col} con opciones")?
+}
+
+/// Establece la altura por defecto de filas y si se ocultan las no usadas.
+pub fn Workbook.set_default_row(
+    mut wb: Workbook,
+    sheet: SheetId,
+    height: f64,
+    hide_unused_rows: bool,
+) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_set_default_row(mut ws, height, hide_unused_rows)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+// ----------------------------------------------------------------------------
+// Chartsheets
+// ----------------------------------------------------------------------------
+
+/// Selecciona una hoja de gráfico.
+pub fn Workbook.select_chartsheet(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    chartsheet_select(mut cs)
+    put_chartsheet(mut wb, sheet, move cs)
+}
+
+/// Activa una hoja de gráfico.
+pub fn Workbook.activate_chartsheet(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    let idx = cs.index
+    let active_sheet: u16 = 0
+    chartsheet_activate(mut cs, mut active_sheet)
+    put_chartsheet(mut wb, sheet, move cs)
+    wb.inner.active_sheet = idx
+}
+
+/// Oculta una hoja de gráfico.
+pub fn Workbook.hide_chartsheet(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    let idx = cs.index
+    let active_sheet: u16 = if wb.inner.active_sheet == idx { idx } else { 0 }
+    let first_sheet: u16 = if wb.inner.first_sheet == idx { idx } else { 0 }
+    chartsheet_hide(mut cs, mut active_sheet, mut first_sheet)
+    put_chartsheet(mut wb, sheet, move cs)
+    if wb.inner.active_sheet == idx { wb.inner.active_sheet = 0 }
+    if wb.inner.first_sheet == idx { wb.inner.first_sheet = 0 }
+}
+
+/// Fija una hoja de gráfico como primera pestaña visible.
+pub fn Workbook.set_first_sheet_chartsheet(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    let idx = cs.index
+    let first_sheet: u16 = 0
+    chartsheet_set_first_sheet(mut cs, mut first_sheet)
+    put_chartsheet(mut wb, sheet, move cs)
+    wb.inner.first_sheet = idx
+}
+
+/// Establece el zoom de una hoja de gráfico.
+pub fn Workbook.set_chartsheet_zoom(
+    mut wb: Workbook,
+    sheet: SheetId,
+    scale: u16,
+) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    chartsheet_set_zoom(mut cs, scale)
+    put_chartsheet(mut wb, sheet, move cs)
+}
+
+/// Establece el papel de una hoja de gráfico.
+pub fn Workbook.set_chartsheet_paper(
+    mut wb: Workbook,
+    sheet: SheetId,
+    paper_size: u8,
+) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    chartsheet_set_paper(mut cs, paper_size)
+    put_chartsheet(mut wb, sheet, move cs)
+}
+
+/// Establece márgenes de una hoja de gráfico.
+pub fn Workbook.set_chartsheet_margins(
+    mut wb: Workbook,
+    sheet: SheetId,
+    left: f64,
+    right: f64,
+    top: f64,
+    bottom: f64,
+) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    chartsheet_set_margins(mut cs, left, right, top, bottom)
+    put_chartsheet(mut wb, sheet, move cs)
+}
+
+/// Configura orientación vertical u horizontal de una hoja de gráfico.
+pub fn Workbook.set_chartsheet_orientation(
+    mut wb: Workbook,
+    sheet: SheetId,
+    landscape: bool,
+) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    if landscape {
+        chartsheet_set_landscape(mut cs)
+    } else {
+        chartsheet_set_portrait(mut cs)
+    }
+    put_chartsheet(mut wb, sheet, move cs)
+}
+
+/// Establece el encabezado de una hoja de gráfico.
+pub fn Workbook.set_chartsheet_header(
+    mut wb: Workbook,
+    sheet: SheetId,
+    text: str,
+) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    let err = chartsheet_set_header(mut cs, text)
+    put_chartsheet(mut wb, sheet, move cs)
+    check_lxw_error(err, "Error al establecer encabezado de chartsheet")?
+}
+
+/// Establece el pie de una hoja de gráfico.
+pub fn Workbook.set_chartsheet_footer(
+    mut wb: Workbook,
+    sheet: SheetId,
+    text: str,
+) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    let err = chartsheet_set_footer(mut cs, text)
+    put_chartsheet(mut wb, sheet, move cs)
+    check_lxw_error(err, "Error al establecer pie de chartsheet")?
+}
+
+/// Establece el encabezado de una hoja de gráfico con opciones e imágenes.
+pub fn Workbook.set_chartsheet_header_opt(
+    mut wb: Workbook,
+    sheet: SheetId,
+    text: str,
+    spec: HeaderFooterSpec,
+) needs { std.sys.Fs } fails { XlsxError } {
+    let opts = header_footer_build_options(spec)?
+    let cs = take_chartsheet(mut wb, sheet)?
+    let err = chartsheet_set_header_opt(mut cs, text, .Some(opts))
+    put_chartsheet(mut wb, sheet, move cs)
+    check_lxw_error(err, "Error al establecer encabezado de chartsheet con opciones")?
+}
+
+/// Establece el pie de una hoja de gráfico con opciones e imágenes.
+pub fn Workbook.set_chartsheet_footer_opt(
+    mut wb: Workbook,
+    sheet: SheetId,
+    text: str,
+    spec: HeaderFooterSpec,
+) needs { std.sys.Fs } fails { XlsxError } {
+    let opts = header_footer_build_options(spec)?
+    let cs = take_chartsheet(mut wb, sheet)?
+    let err = chartsheet_set_footer_opt(mut cs, text, .Some(opts))
+    put_chartsheet(mut wb, sheet, move cs)
+    check_lxw_error(err, "Error al establecer pie de chartsheet con opciones")?
+}
+
+/// Protege una hoja de gráfico.
+pub fn Workbook.protect_chartsheet(
+    mut wb: Workbook,
+    sheet: SheetId,
+    password: str,
+    spec: ProtectionSpec,
+) fails { XlsxError } {
+    let pw: Option<str> = if password.is_empty() { .None } else { .Some(password.clone()) }
+    let opts = protection_from_spec(spec)
+    let cs = take_chartsheet(mut wb, sheet)?
+    chartsheet_protect(mut cs, pw, .Some(opts))
+    put_chartsheet(mut wb, sheet, move cs)
+}
+
+/// Asigna el color de pestaña de una hoja de gráfico.
+pub fn Workbook.set_chartsheet_tab_color(
+    mut wb: Workbook,
+    sheet: SheetId,
+    color: Color,
+) fails { XlsxError } {
+    let cs = take_chartsheet(mut wb, sheet)?
+    chartsheet_set_tab_color(mut cs, color.raw)
+    put_chartsheet(mut wb, sheet, move cs)
+}

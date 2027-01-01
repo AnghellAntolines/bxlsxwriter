@@ -16,3 +16,77 @@ test "facade document properties" {
     let bytes = wb.to_bytes()?
     assert bytes.len() > 500
 }
+
+test "facade custom properties, fechas, tamano y opciones de libro" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    wb.write_str_a1(ws, "A1", "Hola", .None)?
+    wb.set_properties(
+        DocumentProperties.new()
+            .title("Fechas")
+            .created(ExcelDateTime.new(2026, 1, 2, 3, 4, 5.0))
+            .modified(ExcelDateTime.date(2026, 12, 31)),
+    )
+    wb.set_custom_property_string("Cliente", "Acme")?
+    wb.set_custom_property_number("Descuento", 0.15)?
+    wb.set_custom_property_integer("Unidades", 42)?
+    wb.set_custom_property_boolean("Activo", true)?
+    wb.set_custom_property_datetime("Revisado", ExcelDateTime.new(2026, 5, 6, 7, 8, 9.0))?
+    wb.read_only_recommended()
+    wb.set_size(1200, 800)
+    wb.use_1904_epoch()
+    wb.define_name("TasaIVA", "=0.21")?
+    wb.define_name("Datos!Local", "=Datos!$$A$$1")?
+    wb.unset_default_url_format()
+
+    assert wb.inner.properties.created is .Some(dt)
+        && dt.year == 2026 && dt.month == 1 && dt.day == 2 && dt.hour == 3 && dt.min == 4 && dt.sec == 5.0
+    assert wb.inner.properties.modified is .Some(dt2)
+        && dt2.year == 2026 && dt2.month == 12 && dt2.day == 31
+    assert wb.inner.custom.properties.len() == 5
+    assert wb.inner.custom.properties[0].name == "Cliente"
+    assert wb.inner.custom.properties[4].name == "Revisado"
+    assert wb.inner.read_only == 2
+    assert wb.inner.window_width == 18000
+    assert wb.inner.window_height == 12000
+    assert wb.inner.use_1904_epoch
+    assert wb.inner.defined_names.len() == 2
+    assert wb.inner.default_url_format is .Some(_)
+
+    assert wb.num_sheets() == 1
+    assert wb.get_worksheet_by_name("datos") is .Some(found)
+        && found == ws
+    assert wb.get_worksheet_by_name("NoExiste") is .None
+    assert wb.get_chartsheet_by_name("Datos") is .None
+    assert wb.default_url_format() is .Some(_)
+
+    let duplicado = try wb.define_name("tasaiva", "=1")
+    assert duplicado.is_err()
+    let vacio = try wb.set_custom_property_string("", "x")
+    assert vacio.is_err()
+
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 1000
+
+    // ExcelDateTime expone sus componentes y es Copy.
+    let d = ExcelDateTime.date(2024, 2, 29)
+    assert d.year() == 2024 && d.month() == 2 && d.day() == 29
+    assert d.hour() == 0 && d.minute() == 0 && d.second() == 0.0
+    let t = ExcelDateTime.time(12, 30, 15.5)
+    assert t.year() == 0 && t.hour() == 12 && t.minute() == 30 && t.second() == 15.5
+}
+
+test "facade write_datetime y formato" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let fmt = wb.add_format(FormatSpec.new().num_format("yyyy-mm-dd hh:mm:ss"))
+    wb.write_datetime_a1(ws, "A1", ExcelDateTime.new(2024, 2, 29, 12, 30, 0.0), .Some(fmt))?
+    wb.write_datetime(ws, 1, 0, ExcelDateTime.time(6, 0, 0.0), .None)?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 500
+
+    let wb2 = Workbook.new()
+    let ws2 = wb2.add_worksheet("")?
+    let invalid = try wb2.write_datetime_a1(ws2, "A1", ExcelDateTime.date(1800, 1, 1), .None)
+    assert invalid.is_err()
+}

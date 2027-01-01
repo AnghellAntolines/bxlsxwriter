@@ -146,6 +146,61 @@ test "FormatSpec aplica bordes globales, individuales y colores de borde" {
     assert fmt2.right_color == 0x000080
 }
 
+test "FormatSpec aplica propiedades extendidas de format.h" {
+    let spec = FormatSpec.new()
+        .underline_accounting()
+        .font_script(FontScript.Superscript)
+        .font_outline()
+        .font_shadow()
+        .font_family(178)
+        .font_charset(178)
+        .font_scheme("minor")
+        .font_condense()
+        .font_extend()
+        .theme(3)
+        .color_indexed(7)
+        .font_only()
+        .diag_type(DiagonalBorder.UpDown)
+        .diag_border(BorderStyle.Hair)
+        .diag_color(Color.purple())
+        .num_format_index(15)
+        .text_justlast()
+
+    let fmt = format_from_spec(spec)
+    assert fmt.underline == LXW_UNDERLINE_SINGLE_ACCOUNTING
+    assert fmt.font_script == LXW_FONT_SUPERSCRIPT
+    assert fmt.font_outline
+    assert fmt.font_shadow
+    assert fmt.font_family == 178
+    assert fmt.font_charset == 178
+    assert fmt.font_scheme == "minor"
+    assert fmt.font_condense
+    assert fmt.font_extend
+    assert fmt.theme == 3
+    assert fmt.color_indexed == 7
+    assert fmt.font_only
+    assert fmt.diag_type == LXW_DIAGONAL_BORDER_UP_DOWN
+    assert fmt.diag_border == LXW_BORDER_HAIR
+    assert fmt.diag_color == 0x800080
+    assert fmt.num_format_index == 15
+    assert fmt.text_justlast
+
+    let spec2 = FormatSpec.new()
+        .double_underline_accounting()
+        .font_script(FontScript.Subscript)
+        .diag_type(DiagonalBorder.Down)
+        .diag_border(BorderStyle.Double)
+        .hyperlink()
+    let fmt2 = format_from_spec(spec2)
+    assert fmt2.font_script == LXW_FONT_SUBSCRIPT
+    assert fmt2.diag_type == LXW_DIAGONAL_BORDER_DOWN
+    assert fmt2.diag_border == LXW_BORDER_DOUBLE
+    assert fmt2.hyperlink
+    assert fmt2.xf_id == 1
+    assert fmt2.underline == LXW_UNDERLINE_SINGLE
+    assert fmt2.theme == 10
+}
+
 test "FormatSpec aplica protección, quote_prefix, shrink y reading_order" {
     let spec = FormatSpec.new()
         .unlocked()

@@ -1,0 +1,138 @@
+namespace bxlsxwriter
+
+// Ejemplo de la fachada pública ampliada: propiedades, fechas, validaciones,
+// formato condicional, autofiltro, protección, ignore_errors y chartsheet.
+
+/// Crea un libro con las opciones avanzadas de hoja y lo guarda en `ruta`.
+pub fn crear_libro_completo(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+
+    wb.set_properties(
+        DocumentProperties.new()
+            .title("Reporte completo")
+            .author("bxlsxwriter")
+            .company("Blood")
+            .created(ExcelDateTime.new(2026, 1, 2, 9, 30, 0.0)),
+    )
+    wb.set_custom_property_string("Proyecto", "bxlsxwriter")?
+    wb.set_custom_property_integer("Version", 1)?
+    wb.set_custom_property_boolean("Activo", true)?
+    wb.set_custom_property_datetime("Revisado", ExcelDateTime.date(2026, 1, 2))?
+    wb.use_1904_epoch()
+    wb.set_size(1280, 800)
+    wb.define_name("Tasa", "=0.21")?
+
+    let hoja = wb.add_worksheet("Datos")?
+    let cabecera = wb.add_format(
+        FormatSpec.new()
+            .bold()
+            .font_scheme("minor")
+            .font_family(2)
+            .bg_color(Color.hex("#1F4E78"))
+            .font_color(Color.white())
+            .align(Align.Center)
+            .border(BorderStyle.Thin),
+    )
+    let fecha_fmt = wb.add_format(FormatSpec.new().num_format("yyyy-mm-dd"))
+    let barra = wb.add_format(FormatSpec.new().bold())
+
+    wb.write_str_a1(hoja, "A1", "Región", .Some(cabecera))?
+    wb.write_str_a1(hoja, "B1", "Importe", .Some(cabecera))?
+    wb.write_str_a1(hoja, "C1", "Fecha", .Some(cabecera))?
+    wb.write_str_a1(hoja, "A2", "East", .None)?
+    wb.write_number_a1(hoja, "B2", 1500.0, .None)?
+    wb.write_datetime_a1(hoja, "C2", ExcelDateTime.date(2026, 1, 2), .Some(fecha_fmt))?
+    wb.write_str_a1(hoja, "A3", "South", .None)?
+    wb.write_number_a1(hoja, "B3", 3500.0, .None)?
+    wb.write_datetime_a1(hoja, "C3", ExcelDateTime.date(2026, 2, 15), .Some(fecha_fmt))?
+    wb.write_str_a1(hoja, "A4", "North", .None)?
+    wb.write_number_a1(hoja, "B4", 2500.0, .None)?
+    wb.write_datetime_a1(hoja, "C4", ExcelDateTime.date(2026, 3, 20), .Some(fecha_fmt))?
+
+    wb.add_validation_a1(
+        hoja,
+        "C2:C4",
+        ValidationSpec.date_between(
+                ExcelDateTime.date(2026, 1, 1),
+                ExcelDateTime.date(2026, 12, 31),
+            )
+            .error_style(ValidationErrorStyle.Warning),
+    )?
+    wb.add_validation_a1(
+        hoja,
+        "B2:B4",
+        ValidationSpec.decimal_greater_than(0.0),
+    )?
+
+    wb.add_conditional_format_a1(
+        hoja,
+        "B2:B4",
+        CondFormatSpec.data_bar(Color.hex("#638EC6"))
+            .data_bar_2010()
+            .bar_solid()
+            .min_number(0.0)
+            .max_number(5000.0)
+            .stop_if_true(),
+    )?
+    wb.add_conditional_format_a1(
+        hoja,
+        "A2:A4",
+        CondFormatSpec.text_contains("E", .Some(barra)),
+    )?
+
+    wb.autofilter_a1(hoja, "A1:C4")?
+    wb.filter_column(
+        hoja,
+        0,
+        FilterRuleSpec.new(AutoFilterCriteria.EqualTo).text("East"),
+    )?
+
+    wb.ignore_errors(hoja, IgnoredError.NumberStoredAsText, "B2:B4")?
+    wb.protect_with_options(
+        hoja,
+        "secreto",
+        ProtectionSpec.new()
+            .select_locked_cells(false)
+            .format_cells(true)
+            .sort(true)
+            .autofilter(true),
+    )?
+    wb.freeze_panes_opt(hoja, 1, 0, 1, 0, false)?
+    wb.set_selection_a1(hoja, "A1:C4")?
+    wb.outline_settings(
+        hoja,
+        OutlineSettings.new()
+            .symbols_below(true)
+            .symbols_right(true)
+            .auto_style(true),
+    )?
+    wb.set_default_row(hoja, 18.0, false)?
+    wb.set_paper(hoja, 9)?
+    wb.fit_to_pages(hoja, 1, 1)?
+    wb.gridlines(hoja, GridlinesOption.ShowPrint)?
+    wb.set_header(hoja, "&CReporte completo")?
+    wb.set_footer(hoja, "&RPágina &P de &N")?
+
+    let grafico = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Importes")
+            .series(
+                ChartSeriesSpec.new()
+                    .categories("=Datos!$$A$$2:$$A$$4")
+                    .values("=Datos!$$B$$2:$$B$$4")
+                    .name("Importe"),
+            ),
+    )
+    let hoja_grafico = wb.add_chartsheet("Resumen")?
+    wb.set_chartsheet_chart(hoja_grafico, grafico)?
+    wb.set_chartsheet_zoom(hoja_grafico, 120)?
+    wb.set_chartsheet_paper(hoja_grafico, 9)?
+    wb.set_chartsheet_orientation(hoja_grafico, true)?
+    wb.set_chartsheet_header(hoja_grafico, "&CImportes por región")?
+    wb.set_chartsheet_footer(hoja_grafico, "&RPágina &P")?
+    wb.set_chartsheet_tab_color(hoja_grafico, Color.orange())?
+    wb.select_chartsheet(hoja_grafico)?
+    wb.activate_chartsheet(hoja_grafico)?
+
+    wb.save(ruta)?
+}

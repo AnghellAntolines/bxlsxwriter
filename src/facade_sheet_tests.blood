@@ -1,0 +1,179 @@
+namespace bxlsxwriter
+
+// Pruebas de la fachada pública de opciones de hoja y chartsheets.
+
+/// Ensambla el XML de una hoja de cálculo tomándola temporalmente del libro.
+priv fn facade_sheet_xml(mut wb: Workbook, sheet: SheetId) -> str fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    let bytes = worksheet_assemble_xml_file(mut ws, wb.inner.formats.view_of())
+    put_worksheet(mut wb, sheet, move ws)
+    std.bytes.Bytes.into_str_lossy(move bytes)
+}
+
+test "facade_sheet: ignore_errors emite ignoredErrors en orden canonico" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+
+    wb.ignore_errors(ws, IgnoredError.TwoDigitTextYear, "I1:I5")?
+    wb.ignore_errors(ws, IgnoredError.NumberStoredAsText, "A1:A5")?
+    wb.ignore_errors(ws, IgnoredError.EvalError, "B1:B5")?
+    wb.ignore_errors(ws, IgnoredError.FormulaDiffers, "C1:C5")?
+    wb.ignore_errors(ws, IgnoredError.FormulaRange, "D1:D5")?
+    wb.ignore_errors(ws, IgnoredError.FormulaUnlocked, "E1:E5")?
+    wb.ignore_errors(ws, IgnoredError.EmptyCellReference, "F1:F5")?
+    wb.ignore_errors(ws, IgnoredError.ListDataValidation, "G1:G5")?
+    wb.ignore_errors(ws, IgnoredError.CalculatedColumn, "H1:H5")?
+
+    let xml = facade_sheet_xml(mut wb, ws)?
+    assert xml.contains(r#"<ignoredErrors><ignoredError sqref="A1:A5" numberStoredAsText="1"/><ignoredError sqref="B1:B5" evalError="1"/><ignoredError sqref="C1:C5" formula="1"/><ignoredError sqref="D1:D5" formulaRange="1"/><ignoredError sqref="E1:E5" unlockedFormula="1"/><ignoredError sqref="F1:F5" emptyCellReference="1"/><ignoredError sqref="G1:G5" listDataValidation="1"/><ignoredError sqref="H1:H5" calculatedColumn="1"/><ignoredError sqref="I1:I5" twoDigitTextYear="1"/></ignoredErrors>"#)
+
+    // Un rango vacío se rechaza como parámetro nulo ignorado.
+    let bad = try wb.ignore_errors(ws, IgnoredError.NumberStoredAsText, "")
+    assert bad.is_err()
+}
+
+test "facade_sheet: proteccion con opciones y pagina/vista completas" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+
+    let spec = ProtectionSpec.new()
+        .select_locked_cells(false)
+        .select_unlocked_cells(false)
+        .format_cells(true)
+        .format_columns(true)
+        .format_rows(true)
+        .insert_columns(true)
+        .insert_rows(true)
+        .insert_hyperlinks(true)
+        .delete_columns(true)
+        .delete_rows(true)
+        .sort(true)
+        .autofilter(true)
+        .pivot_tables(true)
+        .objects(true)
+    wb.protect_with_options(ws, "password", spec)?
+
+    wb.set_paper(ws, 9)?
+    wb.print_across(ws)?
+    wb.set_print_scale(ws, 75)?
+    wb.set_start_page(ws, 3)?
+    wb.print_black_and_white(ws)?
+    wb.gridlines(ws, GridlinesOption.ShowPrint)?
+    wb.center_horizontally(ws)?
+    wb.center_vertically(ws)?
+    wb.print_row_col_headers(ws)?
+    wb.hide_zero(ws)?
+    wb.right_to_left(ws)?
+    wb.set_page_view(ws)?
+    wb.set_h_pagebreaks(ws, [10, 20])?
+    wb.set_v_pagebreaks(ws, [3, 6])?
+    wb.freeze_panes_opt(ws, 1, 1, 2, 2, false)?
+    wb.set_selection_a1(ws, "B2:C3")?
+    wb.set_top_left_cell(ws, 4, 2)?
+    wb.outline_settings(
+        ws,
+        OutlineSettings.new()
+            .visible(false)
+            .symbols_below(false)
+            .symbols_right(true)
+            .auto_style(false),
+    )?
+    wb.set_default_row(ws, 22.0, true)?
+    wb.set_row_opt(ws, 2, 18.0, .None, RowColumnOptions.new().level(2).collapsed())?
+    wb.set_column_opt(ws, 1, 3, 12.0, .None, RowColumnOptions.new().level(1).hidden())?
+
+    let xml = facade_sheet_xml(mut wb, ws)?
+    assert xml.contains(
+        "<sheetProtection password=\"83AF\" sheet=\"1\" scenarios=\"1\" formatCells=\"0\" formatColumns=\"0\" formatRows=\"0\" insertColumns=\"0\" insertRows=\"0\" insertHyperlinks=\"0\" deleteColumns=\"0\" deleteRows=\"0\" selectLockedCells=\"1\" sort=\"0\" autoFilter=\"0\" pivotTables=\"0\" selectUnlockedCells=\"1\"/>",
+    )
+    assert xml.contains("<sheetPr><outlinePr summaryBelow=\"0\" showOutlineSymbols=\"0\"/></sheetPr>")
+    assert xml.contains("<pageSetup paperSize=\"9\" scale=\"75\" pageOrder=\"overThenDown\" firstPageNumber=\"3\" orientation=\"portrait\" blackAndWhite=\"1\" useFirstPageNumber=\"1\"/>")
+    assert xml.contains("<printOptions horizontalCentered=\"1\" verticalCentered=\"1\" headings=\"1\" gridLines=\"1\"/>")
+    assert xml.contains("<sheetView showZeros=\"0\" rightToLeft=\"1\" showOutlineSymbols=\"0\" view=\"pageLayout\" topLeftCell=\"C5\" workbookViewId=\"0\">")
+    assert xml.contains("<pane xSplit=\"1\" ySplit=\"1\" topLeftCell=\"C3\" activePane=\"bottomRight\" state=\"frozen\"/>")
+    assert xml.contains("<selection pane=\"bottomRight\" activeCell=\"B2\" sqref=\"B2:C3\"/>")
+    assert xml.contains("<ignoredErrors>") == false
+}
+
+test "facade_sheet: saltos de pagina y paneles divididos" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.set_h_pagebreaks(ws, [5, 10])?
+    wb.set_v_pagebreaks(ws, [2])?
+    wb.split_panes_opt(ws, 15.0, 8.43, 1, 1)?
+    let xml = facade_sheet_xml(mut wb, ws)?
+    assert xml.contains("<pane xSplit=\"1350\" ySplit=\"600\" topLeftCell=\"B2\"/>")
+    assert xml.contains("<selection pane=\"bottomRight\" activeCell=\"B2\" sqref=\"B2\"/>")
+    assert xml.contains("<rowBreaks count=\"2\" manualBreakCount=\"2\">")
+    assert xml.contains("<brk id=\"5\" max=\"16383\" man=\"1\"/>")
+    assert xml.contains("<brk id=\"10\" max=\"16383\" man=\"1\"/>")
+    assert xml.contains("<colBreaks count=\"1\" manualBreakCount=\"1\">")
+    assert xml.contains("<brk id=\"2\" max=\"1048575\" man=\"1\"/>")
+}
+
+test "facade_sheet: metodos de chartsheet (pagina, seleccion, proteccion y pestana)" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    wb.write_number_a1(ws, "A1", 1.0, .None)?
+    let chart = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .series(ChartSeriesSpec.new().values("=Datos!$$A$$1:$$A$$1")),
+    )
+    let cs = wb.add_chartsheet("Grafico")?
+    wb.set_chartsheet_chart(cs, chart)?
+
+    wb.set_chartsheet_zoom(cs, 150)?
+    wb.set_chartsheet_paper(cs, 9)?
+    wb.set_chartsheet_margins(cs, 0.5, 0.5, 0.75, 0.75)?
+    wb.set_chartsheet_orientation(cs, true)?
+    wb.set_chartsheet_header(cs, "&CInforme")?
+    wb.set_chartsheet_footer(cs, "&RPagina &P")?
+    wb.set_chartsheet_tab_color(cs, Color.red())?
+    wb.protect_chartsheet(cs, "password", ProtectionSpec.new())?
+    wb.select_chartsheet(cs)?
+    wb.activate_chartsheet(cs)?
+    wb.set_first_sheet_chartsheet(cs)?
+
+    let idx = sheet_id_u64(cs)
+    let .Some(sr) = wb.inner.sheets.get_view(idx) else {
+        assert false
+        return
+    }
+    match sr {
+        SheetRef.Chartsheet(view) => {
+            assert(view.ws.zoom == 150)
+            assert(view.ws.paper_size == 9)
+            assert(view.ws.margin_left == 0.5)
+            assert(!view.ws.orientation)
+            assert(view.ws.selected)
+            assert(view.ws.active)
+            assert(view.ws.tab_color == 0xFF0000)
+            assert(view.ws.header is .Some(h) && h == "&CInforme")
+            assert(view.ws.footer is .Some(f) && f == "&RPagina &P")
+            assert(view.ws.protection.is_configured)
+            assert(view.ws.protection.hash == "83AF")
+        },
+        SheetRef.Worksheet(_) => assert false,
+    }
+    assert wb.inner.active_sheet.to_u64() == 1
+    assert wb.inner.first_sheet.to_u64() == 1
+
+    wb.hide_chartsheet(cs)?
+    let .Some(sr2) = wb.inner.sheets.get_view(idx) else {
+        assert false
+        return
+    }
+    match sr2 {
+        SheetRef.Chartsheet(hidden) => {
+            assert(hidden.hidden)
+            assert(hidden.ws.hidden)
+            assert(!hidden.ws.selected)
+        },
+        SheetRef.Worksheet(_) => assert false,
+    }
+    assert wb.inner.active_sheet.to_u64() == 0
+    assert wb.inner.first_sheet.to_u64() == 0
+
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 2000
+}

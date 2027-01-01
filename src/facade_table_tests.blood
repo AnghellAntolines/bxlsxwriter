@@ -34,6 +34,154 @@ test "facade tablas, validacion, formato condicional, autofiltro y comentarios" 
     assert bytes.len() > 500
 }
 
+/// Ensambla el XML de una hoja de cálculo para aserciones de fachada.
+priv fn facade_table_sheet_xml(mut wb: Workbook, sheet: SheetId) -> str fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    let bytes = worksheet_assemble_xml_file(mut ws, wb.inner.formats.view_of())
+    put_worksheet(mut wb, sheet, move ws)
+    std.bytes.Bytes.into_str_lossy(move bytes)
+}
+
+test "facade validacion de fechas, horas, listas y estilos de error" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+
+    let fecha = ValidationSpec.date_between(
+            ExcelDateTime.date(2008, 1, 1),
+            ExcelDateTime.date(2008, 12, 12),
+        )
+        .input_title("Fecha")
+        .input_message("Entre 2008")
+        .error_title("Invalida")
+        .error_message("Fuera de rango")
+        .error_style(ValidationErrorStyle.Warning)
+    wb.add_validation_a1(ws, "A1", fecha)?
+
+    let hora = ValidationSpec.time_greater_than(ExcelDateTime.time(12, 0, 0.0))
+        .allow_blank(false)
+        .show_input(false)
+        .show_error(false)
+        .show_dropdown(false)
+    wb.add_validation_a1(ws, "A2", hora)?
+
+    let lista = ValidationSpec.list_formula("=$$E$$4:$$G$$4")
+    wb.add_validation_a1(ws, "A3", lista)?
+
+    let fecha_menor = ValidationSpec.date_less_than(ExcelDateTime.date(2026, 1, 1))
+    wb.add_validation_a1(ws, "A4", fecha_menor)?
+    let hora_entre = ValidationSpec.time_between(
+        ExcelDateTime.time(8, 0, 0.0),
+        ExcelDateTime.time(17, 0, 0.0),
+    )
+    wb.add_validation_a1(ws, "A5", hora_entre)?
+
+    let xml = facade_table_sheet_xml(mut wb, ws)?
+    assert xml.contains(r#"<dataValidations count="5">"#)
+    assert xml.contains(r#"<dataValidation type="date" errorStyle="warning" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="Invalida" error="Fuera de rango" promptTitle="Fecha" prompt="Entre 2008" sqref="A1"><formula1>39448</formula1><formula2>39794</formula2></dataValidation>"#)
+    assert xml.contains(r#"<dataValidation type="time" operator="greaterThan" showDropDown="1" sqref="A2"><formula1>0.5</formula1></dataValidation>"#)
+    assert xml.contains(r#"<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A3"><formula1>$E$4:$G$4</formula1></dataValidation>"#)
+    assert xml.contains(r#"<dataValidation type="date" operator="lessThan" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A4"><formula1>46023</formula1></dataValidation>"#)
+    assert xml.contains(r#"<dataValidation type="time" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="A5"><formula1>0.3333333333333333</formula1><formula2>0.7083333333333334</formula2></dataValidation>"#)
+}
+
+test "facade filtros de autofiltro: columna, doble regla y lista" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    wb.autofilter_a1(ws, "A1:D51")?
+
+    wb.filter_column(ws, 0, FilterRuleSpec.new(AutoFilterCriteria.EqualTo).text("East"))?
+    wb.filter_column2(
+        ws,
+        2,
+        FilterRuleSpec.new(AutoFilterCriteria.GreaterThanOrEqualTo).number(1000.0),
+        FilterRuleSpec.new(AutoFilterCriteria.LessThanOrEqualTo).number(2000.0),
+        FilterLogic.And,
+    )?
+    wb.filter_list(ws, 3, ["Blanks", "East", "North"])?
+
+    let xml = facade_table_sheet_xml(mut wb, ws)?
+    assert xml.contains(r#"<autoFilter ref="A1:D51">"#)
+    assert xml.contains(r#"<filterColumn colId="0"><filters><filter val="East"/></filters></filterColumn>"#)
+    assert xml.contains(r#"<filterColumn colId="2"><customFilters and="1"><customFilter operator="greaterThanOrEqual" val="1000"/><customFilter operator="lessThanOrEqual" val="2000"/></customFilters></filterColumn>"#)
+    assert xml.contains(r#"<filterColumn colId="3"><filters blank="1"><filter val="East"/><filter val="North"/></filters></filterColumn>"#)
+    assert xml.contains(r#"<sheetPr filterMode="1"/>"#)
+
+    // Sin rango de autofiltro debe fallar.
+    let wb2 = Workbook.new()
+    let ws2 = wb2.add_worksheet("")?
+    let err = try wb2.filter_column(ws2, 0, FilterRuleSpec.new(AutoFilterCriteria.Blanks))
+    assert err.is_err()
+    let err2 = try wb2.filter_list(ws2, 0, ["A"])
+    assert err2.is_err()
+}
+
+test "facade formato condicional ampliado, escalas, barras e iconos" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let fmt = wb.add_format(FormatSpec.new().bold())
+
+    wb.add_conditional_format_a1(ws, "A1:A4", CondFormatSpec.text_begins_with("b", .Some(fmt)))?
+    wb.add_conditional_format_a1(ws, "B1:B4", CondFormatSpec.text_ends_with("z", .Some(fmt)))?
+    wb.add_conditional_format_a1(ws, "C1:C4", CondFormatSpec.time_period(TimePeriod.Today, .Some(fmt)))?
+    wb.add_conditional_format_a1(ws, "D1:D4", CondFormatSpec.average(AverageRule.OneStdAbove, .Some(fmt)))?
+    wb.add_conditional_format_a1(ws, "E1:E4", CondFormatSpec.top_percent(10.0, .Some(fmt)))?
+    wb.add_conditional_format_a1(ws, "F1:F4", CondFormatSpec.blanks(.Some(fmt)))?
+    wb.add_conditional_format_a1(ws, "G1:G4", CondFormatSpec.errors(.Some(fmt)))?
+    wb.add_conditional_format_a1(ws, "H1:H4", CondFormatSpec.cell_not_between(1.0, 5.0, .Some(fmt)))?
+    wb.add_conditional_format_a1(
+        ws,
+        "I1:I4",
+        CondFormatSpec.color_scale_3(Color.red(), Color.yellow(), Color.green())
+            .min_formula("=$$A$$1")
+            .mid_percentile(50.0)
+            .max_number(100.0),
+    )?
+    wb.add_conditional_format_a1(
+        ws,
+        "J1:J4",
+        CondFormatSpec.data_bar(Color.hex("#638EC6"))
+            .data_bar_2010()
+            .min_number(5.0)
+            .max_percent(90.0)
+            .bar_solid()
+            .bar_negative_color(Color.red())
+            .bar_border_color(Color.blue())
+            .bar_negative_border_color(Color.green())
+            .bar_negative_color_same()
+            .bar_negative_border_color_same()
+            .bar_no_border()
+            .bar_direction(DataBarDirection.LeftToRight)
+            .bar_axis_position(DataBarAxis.Midpoint)
+            .bar_axis_color(Color.black())
+            .stop_if_true(),
+    )?
+    wb.add_conditional_format_a1(
+        ws,
+        "K1:K4",
+        CondFormatSpec.icon_set(IconStyle.Ratings5).reverse_icons().icons_only(),
+    )?
+    wb.add_conditional_format_a1(
+        ws,
+        "L1:L4",
+        CondFormatSpec.top(5.0, .Some(fmt)).multi_range("L1:L4 L6:L8"),
+    )?
+
+    let xml = facade_table_sheet_xml(mut wb, ws)?
+    assert xml.contains(r#"<cfRule type="beginsWith" priority="1" operator="beginsWith" text="b">"#)
+    assert xml.contains(r#"<cfRule type="timePeriod" priority="3" timePeriod="today">"#)
+    assert xml.contains(r#"<cfRule type="aboveAverage" priority="4" stdDev="1"/>"#)
+    assert xml.contains(r#"<cfRule type="top10" priority="5" percent="1" rank="10"/>"#)
+    assert xml.contains(r#"<cfRule type="containsBlanks" priority="6">"#)
+    assert xml.contains(r#"<cfRule type="containsErrors" priority="7">"#)
+    assert xml.contains(r#"<cfRule type="cellIs" priority="8" operator="notBetween">"#)
+    assert xml.contains(r#"<colorScale><cfvo type="formula" val="$A$1"/><cfvo type="percentile" val="50"/><cfvo type="num" val="100"/><color rgb="FFFF0000"/><color rgb="FFFFFF00"/><color rgb="FF008000"/></colorScale>"#)
+    assert xml.contains(r#"<cfRule type="dataBar" priority="10"><dataBar><cfvo type="num" val="5"/><cfvo type="percent" val="90"/><color rgb="FF638EC6"/></dataBar><extLst><ext xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}"><x14:id>{DA7ABA51-AAAA-BBBB-0001-000000000001}</x14:id></ext></extLst></cfRule>"#)
+    assert xml.contains(r#"<x14:conditionalFormatting"#)
+    assert xml.contains(r#"<x14:dataBar minLength="0" maxLength="100" gradient="0" direction="leftToRight" negativeBarColorSameAsPositive="1" axisPosition="middle">"#)
+    assert xml.contains(r#"<cfRule type="iconSet" priority="11"><iconSet iconSet="5Rating" reverse="1" showValue="0"><cfvo type="percent" val="0"/><cfvo type="percent" val="20"/><cfvo type="percent" val="40"/><cfvo type="percent" val="60"/><cfvo type="percent" val="80"/></iconSet></cfRule>"#)
+    assert xml.contains(r#"<conditionalFormatting sqref="L1:L4 L6:L8">"#)
+}
+
 test "facade validacion y formato condicional reportan errores de rango" {
     let wb = Workbook.new()
     let ws = wb.add_worksheet("Datos")?

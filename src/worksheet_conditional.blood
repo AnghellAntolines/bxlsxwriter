@@ -999,7 +999,23 @@ priv fn cond_write_rule_data_bar(mut w: XmlWriter, cf: view ConditionalFormatObj
     }
     cond_write_color(mut w, cf.bar_color)
     xml_end_tag(mut w, "dataBar")
+    if cf.data_bar_2010 {
+        cond_write_data_bar_ext(mut w, cf)
+    }
     xml_end_tag(mut w, "cfRule")
+}
+
+/// Escribe `<extLst>` con el GUID de una barra de datos Excel 2010
+/// (`worksheet.c: _worksheet_write_data_bar_ext`).
+priv fn cond_write_data_bar_ext(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    xml_start_tag(mut w, "extLst", [])
+    let ext_attrs = Vec.with_capacity<XmlAttr>(2)
+    ext_attrs.push(xml_attr_str("xmlns:x14", "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"))
+    ext_attrs.push(xml_attr_str("uri", "{B025F937-C7B1-47D3-B67F-A62EFF666E3E}"))
+    xml_start_tag(mut w, "ext", ext_attrs)
+    xml_data_element(mut w, "x14:id", cf.guid, [])
+    xml_end_tag(mut w, "ext")
+    xml_end_tag(mut w, "extLst")
 }
 
 /// Devuelve el índice numérico de un estilo de icono.
@@ -1060,7 +1076,6 @@ priv fn cond_write_icon_set(mut w: XmlWriter, cf: view ConditionalFormatObj) {
         cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 60.0, false)
         cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 80.0, false)
     }
-    xml_end_tag(mut w, "iconSet")
 }
 
 /// Escribe un `<cfRule>` de conjunto de iconos (`worksheet.c: _worksheet_write_cf_rule_icons`).
