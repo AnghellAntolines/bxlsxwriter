@@ -115,40 +115,43 @@ priv fn write_hyperlinks(mut w: XmlWriter, mut ws: WorksheetData) {
         for c_idx in 0..cells.len() {
             let link = cells[c_idx]
             match link.value {
-                CellValue.HyperlinkUrl { url, display: loc, tooltip: tip } => {
+                CellValue.HyperlinkUrl(data_box) => {
+                    let data = data_box.view_of()[0]
                     ws.rel_count += 1
-                    let as_display = if loc is .Some(l) { l == url } else { false }
+                    let as_display = if data.display is .Some(l) { l == data.url } else { false }
                     write_hyperlink_external(
                         mut w,
                         link.row_num,
                         link.col_num,
-                        loc,
-                        tip,
+                        data.display,
+                        data.tooltip,
                         ws.rel_count,
                         as_display,
                     )
                 },
-                CellValue.HyperlinkExternal { url, display: loc, tooltip: tip } => {
+                CellValue.HyperlinkExternal(data_box) => {
+                    let data = data_box.view_of()[0]
                     ws.rel_count += 1
-                    let as_display = if loc is .Some(l) { l == url } else { false }
+                    let as_display = if data.display is .Some(l) { l == data.url } else { false }
                     write_hyperlink_external(
                         mut w,
                         link.row_num,
                         link.col_num,
-                        loc,
-                        tip,
+                        data.display,
+                        data.tooltip,
                         ws.rel_count,
                         as_display,
                     )
                 },
-                CellValue.HyperlinkInternal { url: loc, display: disp, tooltip: tip } => {
+                CellValue.HyperlinkInternal(data_box) => {
+                    let data = data_box.view_of()[0]
                     write_hyperlink_internal(
                         mut w,
                         link.row_num,
                         link.col_num,
-                        loc,
-                        disp,
-                        tip,
+                        data.url,
+                        data.display,
+                        data.tooltip,
                     )
                 },
                 _ => {},
@@ -411,8 +414,12 @@ priv fn write_sheet_data(mut w: XmlWriter, ws: WorksheetData, formats: [Format])
             return
         }
         xml_start_tag(mut w, "sheetData", Vec.new<XmlAttr>())
-        let resolved = optimize_resolve_rows_xml(ws.optimize_rows_xml.view_of(), formats)
-        w.buf.push_bytes(resolved.view_of())
+        if ws.optimize_has_markers {
+            let resolved = optimize_resolve_rows_xml(ws.optimize_rows_xml.view_of(), formats)
+            w.buf.push_bytes(resolved.view_of())
+        } else {
+            w.buf.push_bytes(ws.optimize_rows_xml.view_of())
+        }
         xml_end_tag(mut w, "sheetData")
         return
     }

@@ -45,19 +45,14 @@ test "rich_value_from_workbook omite chartsheets y lee embedded_image_props de h
     let wb = workbook_new("")
     wb.num_embedded_images = 1
 
-    let cs = ChartsheetData {
-        name: "Chart1",
-        quoted_name: "Chart1",
-        index: 0,
-        hidden: false,
-        ws: worksheet_data_new(0, "Chart1", "Chart1"),
-    }
-    wb.sheets.push(SheetRef.Chartsheet(cs))
+    let cs = worksheet_data_new(0, "Chart1", "Chart1")
+    cs.is_chartsheet = true
+    wb.sheets.push(move cs)
 
     let ws = worksheet_data_new(1, "Sheet1", "Sheet1")
     let img = image_props_default(0, 0, std.bytes.Bytes.new())
     ws.embedded_image_props.push(move img)
-    wb.sheets.push(SheetRef.Worksheet(ws))
+    wb.sheets.push(move ws)
 
     let rv = rich_value_new()
     let got = rich_value_bytes_to_str(rich_value_assemble_xml_from_workbook(rv, wb))

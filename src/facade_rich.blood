@@ -78,9 +78,9 @@ pub fn Workbook.write_rich_string(
     let c = to_col(col)?
     let fragments = rich_string_to_core(rich)
     let formats = wb.inner.formats.view_of().to_vec()
-    let ws = take_worksheet(mut wb, sheet)?
+    let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_write_rich_string(
-        mut ws,
+        mut wb.inner.sheets[ws_idx],
         mut wb.inner.sst,
         formats.view_of(),
         r,
@@ -88,7 +88,6 @@ pub fn Workbook.write_rich_string(
         fragments.view_of(),
         format,
     )
-    put_worksheet(mut wb, sheet, move ws)
     check_lxw_error(err, "Error al escribir cadena enriquecida en (${row}, ${col})")?
 }
 

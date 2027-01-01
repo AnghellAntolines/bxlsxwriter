@@ -42,7 +42,11 @@ test "worksheet_write_url escribe enlace http y registra relación externa" {
 
     let .Some(link_cell) = find_hyperlink_cell(ws, 1, 2) else { assert false; return }
     match link_cell.value {
-        CellValue.HyperlinkUrl { url, display, tooltip } => {
+        CellValue.HyperlinkUrl(b) => {
+            let l = b.view_of()[0]
+            let url = l.url
+            let display = l.display
+            let tooltip = l.tooltip
             assert url == "http://www.ejemplo.com/"
             assert display.is_none()
             assert tooltip.is_none()
@@ -74,7 +78,11 @@ test "worksheet_write_url_opt con https, display, tooltip, ancla y escape" {
 
     let .Some(link_cell) = find_hyperlink_cell(ws, 0, 0) else { assert false; return }
     match link_cell.value {
-        CellValue.HyperlinkUrl { url, display, tooltip } => {
+        CellValue.HyperlinkUrl(b) => {
+            let l = b.view_of()[0]
+            let url = l.url
+            let display = l.display
+            let tooltip = l.tooltip
             assert url == "https://ejemplo.com/ruta%20con%20espacios"
             assert display == .Some("seccion 1")
             assert tooltip == .Some("Abrir enlace")
@@ -116,7 +124,11 @@ test "worksheet_write_url_opt maneja enlaces internal: sin relación externa" {
 
     let .Some(c0) = find_hyperlink_cell(ws, 0, 0) else { assert false; return }
     match c0.value {
-        CellValue.HyperlinkInternal { url, display, tooltip } => {
+        CellValue.HyperlinkInternal(b) => {
+            let l = b.view_of()[0]
+            let url = l.url
+            let display = l.display
+            let tooltip = l.tooltip
             assert url == "Hoja2!A1"
             assert display == .Some("Hoja2!A1")
             assert tooltip.is_none()
@@ -126,7 +138,11 @@ test "worksheet_write_url_opt maneja enlaces internal: sin relación externa" {
 
     let .Some(c1) = find_hyperlink_cell(ws, 1, 0) else { assert false; return }
     match c1.value {
-        CellValue.HyperlinkInternal { url, display, tooltip } => {
+        CellValue.HyperlinkInternal(b) => {
+            let l = b.view_of()[0]
+            let url = l.url
+            let display = l.display
+            let tooltip = l.tooltip
             assert url == "Hoja2!B2"
             assert display == .Some("ancla")
             assert tooltip == .Some("Salto interno")
@@ -150,7 +166,11 @@ test "worksheet_write_url_opt normaliza enlaces external: locales y con unidad" 
 
     let .Some(c1) = find_hyperlink_cell(ws, 1, 0) else { assert false; return }
     match c1.value {
-        CellValue.HyperlinkExternal { url, display, tooltip } => {
+        CellValue.HyperlinkExternal(b) => {
+            let l = b.view_of()[0]
+            let url = l.url
+            let display = l.display
+            let tooltip = l.tooltip
             assert url == "file:///c:\\temp\\datos.xlsx"
             assert display == .Some("Hoja1!A1")
             assert tooltip.is_none()
@@ -189,9 +209,10 @@ test "worksheet_write_comment y _opt crean comentarios, placeholder y actualizan
 
     let .Some(c1) = find_comment_cell(ws, 2, 3) else { assert false; return }
     match c1.value {
-        CellValue.Comment { text, author, .. } => {
-            assert text == "Nota en D3"
-            assert author == .Some("AutorHoja")
+        CellValue.Comment(b) => {
+            let d = b.view_of()[0]
+            assert d.text == "Nota en D3"
+            assert d.author == .Some("AutorHoja")
         },
         _ => assert false,
     }
@@ -210,9 +231,10 @@ test "worksheet_write_comment y _opt crean comentarios, placeholder y actualizan
 
     let .Some(c2) = find_comment_cell(ws, 4, 1) else { assert false; return }
     match c2.value {
-        CellValue.Comment { text, author, .. } => {
-            assert text == "Nota con autor"
-            assert author == .Some("María")
+        CellValue.Comment(b) => {
+            let d = b.view_of()[0]
+            assert d.text == "Nota con autor"
+            assert d.author == .Some("María")
         },
         _ => assert false,
     }

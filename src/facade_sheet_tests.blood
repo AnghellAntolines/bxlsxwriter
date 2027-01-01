@@ -139,22 +139,18 @@ test "facade_sheet: metodos de chartsheet (pagina, seleccion, proteccion y pesta
         assert false
         return
     }
-    match sr {
-        SheetRef.Chartsheet(view) => {
-            assert(view.ws.zoom == 150)
-            assert(view.ws.paper_size == 9)
-            assert(view.ws.margin_left == 0.5)
-            assert(!view.ws.orientation)
-            assert(view.ws.selected)
-            assert(view.ws.active)
-            assert(view.ws.tab_color == 0xFF0000)
-            assert(view.ws.header is .Some(h) && h == "&CInforme")
-            assert(view.ws.footer is .Some(f) && f == "&RPagina &P")
-            assert(view.ws.protection.is_configured)
-            assert(view.ws.protection.hash == "83AF")
-        },
-        SheetRef.Worksheet(_) => assert false,
-    }
+    assert(sr.is_chartsheet)
+    assert(sr.zoom == 150)
+    assert(sr.paper_size == 9)
+    assert(sr.margin_left == 0.5)
+    assert(!sr.orientation)
+    assert(sr.selected)
+    assert(sr.active)
+    assert(sr.tab_color == 0xFF0000)
+    assert(sr.header is .Some(h) && h == "&CInforme")
+    assert(sr.footer is .Some(f) && f == "&RPagina &P")
+    assert(sr.protection.is_configured)
+    assert(sr.protection.hash == "83AF")
     assert wb.inner.active_sheet.to_u64() == 1
     assert wb.inner.first_sheet.to_u64() == 1
 
@@ -163,14 +159,9 @@ test "facade_sheet: metodos de chartsheet (pagina, seleccion, proteccion y pesta
         assert false
         return
     }
-    match sr2 {
-        SheetRef.Chartsheet(hidden) => {
-            assert(hidden.hidden)
-            assert(hidden.ws.hidden)
-            assert(!hidden.ws.selected)
-        },
-        SheetRef.Worksheet(_) => assert false,
-    }
+    assert(sr2.is_chartsheet)
+    assert(sr2.hidden)
+    assert(!sr2.selected)
     assert wb.inner.active_sheet.to_u64() == 0
     assert wb.inner.first_sheet.to_u64() == 0
 

@@ -23,6 +23,25 @@ priv fn is_ascii_whitespace(b: u8) -> bool {
     b == 32 || (b >= 9 && b <= 13)
 }
 
+/// Escribe la apertura `<c r="...` con estilo opcional directamente en `w.buf` sin asignar la referencia A1.
+@inline
+priv fn push_cell_open(mut w: XmlWriter, row: Row, col: Col, style_index: i32) {
+    w.buf.push_str("<c r=\"")
+    push_cell_abs(mut w.buf, row, col, false, false)
+    if style_index != 0 {
+        w.buf.push_str("\" s=\"")
+        w.buf.push_i64(style_index.to_i64())
+    }
+}
+
+/// Escribe una celda numérica `<c r="A1" [s="N"]><v>...</v></c>` (`worksheet.c: _write_number_cell`).
+priv fn write_number_cell_at(mut w: XmlWriter, row: Row, col: Col, style_index: i32, value: f64) {
+    push_cell_open(mut w, row, col, style_index)
+    w.buf.push_str("\"><v>")
+    w.buf.push_str(format_dbl(value))
+    w.buf.push_str("</v></c>")
+}
+
 /// Escribe una celda numérica `<c r="A1" [s="N"]><v>...</v></c>` (`worksheet.c: _write_number_cell`).
 priv fn write_number_cell(mut w: XmlWriter, range: str, style_index: i32, value: f64) {
     w.buf.push_str("<c r=\"")
@@ -37,6 +56,14 @@ priv fn write_number_cell(mut w: XmlWriter, range: str, style_index: i32, value:
 }
 
 /// Escribe una celda de cadena compartida `<c r="A1" [s="N"] t="s"><v>idx</v></c>` (`worksheet.c: _write_string_cell`).
+priv fn write_string_cell_at(mut w: XmlWriter, row: Row, col: Col, style_index: i32, string_id: u32) {
+    push_cell_open(mut w, row, col, style_index)
+    w.buf.push_str("\" t=\"s\"><v>")
+    w.buf.push_u64(string_id.to_u64())
+    w.buf.push_str("</v></c>")
+}
+
+/// Escribe una celda de cadena compartida `<c r="A1" [s="N"] t="s"><v>idx</v></c>` (`worksheet.c: _write_string_cell`).
 priv fn write_string_cell(mut w: XmlWriter, range: str, style_index: i32, string_id: u32) {
     w.buf.push_str("<c r=\"")
     w.buf.push_str(range)
@@ -47,6 +74,21 @@ priv fn write_string_cell(mut w: XmlWriter, range: str, style_index: i32, string
     w.buf.push_str("\" t=\"s\"><v>")
     w.buf.push_u64(string_id.to_u64())
     w.buf.push_str("</v></c>")
+}
+
+/// Escribe una celda de texto en línea `<c ... t="inlineStr"><is><t [xml:space="preserve"]>...</t></is></c>`
+/// (`worksheet.c: _write_inline_string_cell`).
+priv fn write_inline_string_cell_at(mut w: XmlWriter, row: Row, col: Col, style_index: i32, text: str) {
+    let len = text.len()
+    let preserve = len > 0 && (is_ascii_whitespace(text.byte(0)) || is_ascii_whitespace(text.byte(len - 1)))
+    push_cell_open(mut w, row, col, style_index)
+    if preserve {
+        w.buf.push_str("\" t=\"inlineStr\"><is><t xml:space=\"preserve\">")
+    } else {
+        w.buf.push_str("\" t=\"inlineStr\"><is><t>")
+    }
+    push_escaped_data(mut w.buf, text)
+    w.buf.push_str("</t></is></c>")
 }
 
 /// Escribe una celda de texto en línea `<c ... t="inlineStr"><is><t [xml:space="preserve"]>...</t></is></c>`
@@ -72,6 +114,15 @@ priv fn write_inline_string_cell(mut w: XmlWriter, range: str, style_index: i32,
 
 /// Escribe una celda de texto enriquecido en línea sin escapar `<c ... t="inlineStr"><is>...</is></c>`
 /// (`worksheet.c: _write_inline_rich_string_cell`).
+priv fn write_inline_rich_string_cell_at(mut w: XmlWriter, row: Row, col: Col, style_index: i32, rich_xml: str) {
+    push_cell_open(mut w, row, col, style_index)
+    w.buf.push_str("\" t=\"inlineStr\"><is>")
+    w.buf.push_str(rich_xml)
+    w.buf.push_str("</is></c>")
+}
+
+/// Escribe una celda de texto enriquecido en línea sin escapar `<c ... t="inlineStr"><is>...</is></c>`
+/// (`worksheet.c: _write_inline_rich_string_cell`).
 priv fn write_inline_rich_string_cell(mut w: XmlWriter, range: str, style_index: i32, rich_xml: str) {
     w.buf.push_str("<c r=\"")
     w.buf.push_str(range)
@@ -82,6 +133,24 @@ priv fn write_inline_rich_string_cell(mut w: XmlWriter, range: str, style_index:
     w.buf.push_str("\" t=\"inlineStr\"><is>")
     w.buf.push_str(rich_xml)
     w.buf.push_str("</is></c>")
+}
+
+/// Escribe una celda de fórmula numérica completa sin asignaciones intermedias.
+@inline
+priv fn write_formula_num_cell_at(
+    mut w: XmlWriter,
+    row: Row,
+    col: Col,
+    style_index: i32,
+    formula: str,
+    result: f64,
+) {
+    push_cell_open(mut w, row, col, style_index)
+    w.buf.push_str("\"><f>")
+    push_escaped_data(mut w.buf, formula)
+    w.buf.push_str("</f><v>")
+    w.buf.push_str(format_dbl(result))
+    w.buf.push_str("</v></c>")
 }
 
 /// Escribe el contenido `<f>...</f><v>...</v>` de una fórmula con resultado numérico
@@ -141,8 +210,6 @@ priv fn write_cell(
     cell: CellData,
     row_format: Option<FormatId>,
 ) {
-    let range = rowcol_to_cell(cell.row_num, cell.col_num)
-
     let style_index: i32 = if cell.format.is_some() {
         resolve_style_index(cell.format, formats)
     } else if row_format.is_some() {
@@ -158,24 +225,29 @@ priv fn write_cell(
 
     match cell.value {
         CellValue.Number(val) => {
-            write_number_cell(mut w, range, style_index, val)
+            write_number_cell_at(mut w, cell.row_num, cell.col_num, style_index, val)
             return
         },
         CellValue.StringIndex(sid) => {
-            write_string_cell(mut w, range, style_index, sid)
+            write_string_cell_at(mut w, cell.row_num, cell.col_num, style_index, sid)
             return
         },
         CellValue.InlineString(s) => {
-            write_inline_string_cell(mut w, range, style_index, s)
+            write_inline_string_cell_at(mut w, cell.row_num, cell.col_num, style_index, s)
             return
         },
         CellValue.InlineRichString(s) => {
-            write_inline_rich_string_cell(mut w, range, style_index, s)
+            write_inline_rich_string_cell_at(mut w, cell.row_num, cell.col_num, style_index, s)
+            return
+        },
+        CellValue.Formula { formula, result } => {
+            write_formula_num_cell_at(mut w, cell.row_num, cell.col_num, style_index, formula, result)
             return
         },
         _ => {},
     }
 
+    let range = rowcol_to_cell(cell.row_num, cell.col_num)
     let attrs = Vec.with_capacity(4)
     attrs.push(xml_attr_str("r", range))
     if style_index != 0 {
@@ -183,11 +255,6 @@ priv fn write_cell(
     }
 
     match cell.value {
-        CellValue.Formula { formula, result } => {
-            xml_start_tag(mut w, "c", attrs)
-            write_formula_num_cell(mut w, formula, result)
-            xml_end_tag(mut w, "c")
-        },
         CellValue.FormulaStr { formula, result } => {
             attrs.push(xml_attr_str("t", "str"))
             xml_start_tag(mut w, "c", attrs)
@@ -205,12 +272,20 @@ priv fn write_cell(
             write_boolean_cell(mut w, b)
             xml_end_tag(mut w, "c")
         },
-        CellValue.ArrayFormula { formula, range: arr_range, result, is_dynamic } => {
-            if is_dynamic {
+        CellValue.ArrayFormula(arr_box) => {
+            let arr = arr_box.view_of()[0]
+            if arr.is_dynamic {
                 attrs.push(xml_attr_str("cm", "1"))
             }
             xml_start_tag(mut w, "c", attrs)
-            write_array_formula_num_cell(mut w, cell.row_num, cell.col_num, formula, arr_range, result)
+            write_array_formula_num_cell(
+                mut w,
+                cell.row_num,
+                cell.col_num,
+                arr.formula,
+                arr.range,
+                arr.result,
+            )
             xml_end_tag(mut w, "c")
         },
         CellValue.Error(err_num) => {
@@ -220,15 +295,26 @@ priv fn write_cell(
             write_error_cell(mut w)
             xml_end_tag(mut w, "c")
         },
-        CellValue.Number(_)
+        CellValue.Formula { .. }
+        | CellValue.Number(_)
         | CellValue.StringIndex(_)
         | CellValue.InlineString(_)
         | CellValue.InlineRichString(_)
-        | CellValue.HyperlinkUrl { .. }
-        | CellValue.HyperlinkInternal { .. }
-        | CellValue.HyperlinkExternal { .. }
-        | CellValue.Comment { .. } => {},
+        | CellValue.HyperlinkUrl(_)
+        | CellValue.HyperlinkInternal(_)
+        | CellValue.HyperlinkExternal(_)
+        | CellValue.Comment(_) => {},
     }
+}
+
+/// Escribe un marcador de estilo `\x01F<id>\x01` directamente en `buf`
+/// (equivalente a la asignación diferida de `lxw_format_get_xf_index` en C).
+@inline
+priv fn push_format_marker(mut buf: std.bytes.Bytes, fid: FormatId) {
+    buf.push_byte(1)
+    buf.push_byte(70)
+    buf.push_u64(format_id_u64(fid))
+    buf.push_byte(1)
 }
 
 /// Crea un marcador de estilo para resolver el `xf_index` al ensamblar la hoja
@@ -265,37 +351,43 @@ priv fn optimize_cell_format(
 /// (`worksheet.c: _write_row` y `lxw_worksheet_write_single_row`).
 priv fn write_row_optimized(mut w: XmlWriter, ws: WorksheetData, row: RowData) {
     let height = if row.height_changed { row.height } else { ws.default_row_height }
-    let attrs = Vec.with_capacity<XmlAttr>(10)
-    attrs.push(xml_attr_int("r", (row.row_num + 1).to_i32()))
+    w.buf.push_str("<row r=\"")
+    w.buf.push_i64((row.row_num + 1).to_i64())
+    w.buf.push_byte(34)
 
     if row.format is .Some(fid) {
-        attrs.push(xml_attr_str("s", optimize_format_marker(fid)))
-        attrs.push(xml_attr_str("customFormat", "1"))
+        w.buf.push_str(" s=\"")
+        push_format_marker(mut w.buf, fid)
+        w.buf.push_str("\" customFormat=\"1\"")
     }
 
     if height != LXW_DEF_ROW_HEIGHT {
-        attrs.push(xml_attr_dbl("ht", height))
+        w.buf.push_str(" ht=\"")
+        w.buf.push_str(format_dbl(height))
+        w.buf.push_byte(34)
     }
     if row.hidden {
-        attrs.push(xml_attr_str("hidden", "1"))
+        w.buf.push_str(" hidden=\"1\"")
     }
     if height != LXW_DEF_ROW_HEIGHT {
-        attrs.push(xml_attr_str("customHeight", "1"))
+        w.buf.push_str(" customHeight=\"1\"")
     }
     if row.level != 0 {
-        attrs.push(xml_attr_int("outlineLevel", row.level.to_i32()))
+        w.buf.push_str(" outlineLevel=\"")
+        w.buf.push_i64(row.level.to_i64())
+        w.buf.push_byte(34)
     }
     if row.collapsed {
-        attrs.push(xml_attr_str("collapsed", "1"))
+        w.buf.push_str(" collapsed=\"1\"")
     }
     if ws.excel_version == 2010 {
-        attrs.push(xml_attr_str("x14ac:dyDescent", "0.25"))
+        w.buf.push_str(" x14ac:dyDescent=\"0.25\"")
     }
 
     if !row.data_changed {
-        xml_empty_tag(mut w, "row", attrs)
+        w.buf.push_str("/>")
     } else {
-        xml_start_tag(mut w, "row", attrs)
+        w.buf.push_byte(62)
     }
 }
 
@@ -307,93 +399,147 @@ priv fn write_cell_optimized(
     cell: CellData,
     row_format: Option<FormatId>,
 ) {
-    let range = rowcol_to_cell(cell.row_num, cell.col_num)
     let effective = optimize_cell_format(ws, cell, row_format)
-
-    let attrs = Vec.with_capacity<XmlAttr>(4)
-    attrs.push(xml_attr_str("r", range))
-    if effective is .Some(fid) {
-        attrs.push(xml_attr_str("s", optimize_format_marker(fid)))
-    }
 
     match cell.value {
         CellValue.Number(val) => {
-            xml_start_tag(mut w, "c", attrs)
-            xml_data_element(mut w, "v", format_dbl(val), [])
-            xml_end_tag(mut w, "c")
-        },
-        CellValue.StringIndex(sid) => {
-            attrs.push(xml_attr_str("t", "s"))
-            xml_start_tag(mut w, "c", attrs)
-            let val = ""
-            std.text.push_u64(mut val, sid.to_u64())
-            xml_data_element(mut w, "v", val, [])
-            xml_end_tag(mut w, "c")
+            w.buf.push_str("<c r=\"")
+            push_cell_abs(mut w.buf, cell.row_num, cell.col_num, false, false)
+            if effective is .Some(fid) {
+                w.buf.push_str("\" s=\"")
+                push_format_marker(mut w.buf, fid)
+            }
+            w.buf.push_str("\"><v>")
+            w.buf.push_str(format_dbl(val))
+            w.buf.push_str("</v></c>")
         },
         CellValue.InlineString(text) => {
-            attrs.push(xml_attr_str("t", "inlineStr"))
-            xml_start_tag(mut w, "c", attrs)
-            xml_start_tag(mut w, "is", [])
             let len = text.len()
             let preserve = len > 0
                 && (is_ascii_whitespace(text.byte(0)) || is_ascii_whitespace(text.byte(len - 1)))
-            if preserve {
-                xml_data_element(mut w, "t", text, [xml_attr_str("xml:space", "preserve")])
-            } else {
-                xml_data_element(mut w, "t", text, [])
+            w.buf.push_str("<c r=\"")
+            push_cell_abs(mut w.buf, cell.row_num, cell.col_num, false, false)
+            if effective is .Some(fid) {
+                w.buf.push_str("\" s=\"")
+                push_format_marker(mut w.buf, fid)
             }
-            xml_end_tag(mut w, "is")
-            xml_end_tag(mut w, "c")
+            if preserve {
+                w.buf.push_str("\" t=\"inlineStr\"><is><t xml:space=\"preserve\">")
+            } else {
+                w.buf.push_str("\" t=\"inlineStr\"><is><t>")
+            }
+            push_escaped_data(mut w.buf, text)
+            w.buf.push_str("</t></is></c>")
         },
         CellValue.InlineRichString(rich_xml) => {
-            attrs.push(xml_attr_str("t", "inlineStr"))
-            xml_start_tag(mut w, "c", attrs)
-            xml_start_tag(mut w, "is", [])
+            w.buf.push_str("<c r=\"")
+            push_cell_abs(mut w.buf, cell.row_num, cell.col_num, false, false)
+            if effective is .Some(fid) {
+                w.buf.push_str("\" s=\"")
+                push_format_marker(mut w.buf, fid)
+            }
+            w.buf.push_str("\" t=\"inlineStr\"><is>")
             w.buf.push_str(rich_xml)
-            xml_end_tag(mut w, "is")
-            xml_end_tag(mut w, "c")
+            w.buf.push_str("</is></c>")
+        },
+        CellValue.StringIndex(sid) => {
+            w.buf.push_str("<c r=\"")
+            push_cell_abs(mut w.buf, cell.row_num, cell.col_num, false, false)
+            if effective is .Some(fid) {
+                w.buf.push_str("\" s=\"")
+                push_format_marker(mut w.buf, fid)
+            }
+            w.buf.push_str("\" t=\"s\"><v>")
+            w.buf.push_u64(sid.to_u64())
+            w.buf.push_str("</v></c>")
         },
         CellValue.Formula { formula, result } => {
-            xml_start_tag(mut w, "c", attrs)
-            write_formula_num_cell(mut w, formula, result)
-            xml_end_tag(mut w, "c")
+            w.buf.push_str("<c r=\"")
+            push_cell_abs(mut w.buf, cell.row_num, cell.col_num, false, false)
+            if effective is .Some(fid) {
+                w.buf.push_str("\" s=\"")
+                push_format_marker(mut w.buf, fid)
+            }
+            w.buf.push_str("\"><f>")
+            push_escaped_data(mut w.buf, formula)
+            w.buf.push_str("</f><v>")
+            w.buf.push_str(format_dbl(result))
+            w.buf.push_str("</v></c>")
         },
         CellValue.FormulaStr { formula, result } => {
-            attrs.push(xml_attr_str("t", "str"))
-            xml_start_tag(mut w, "c", attrs)
-            write_formula_str_cell(mut w, formula, result)
-            xml_end_tag(mut w, "c")
+            w.buf.push_str("<c r=\"")
+            push_cell_abs(mut w.buf, cell.row_num, cell.col_num, false, false)
+            if effective is .Some(fid) {
+                w.buf.push_str("\" s=\"")
+                push_format_marker(mut w.buf, fid)
+            }
+            w.buf.push_str("\" t=\"str\"><f>")
+            push_escaped_data(mut w.buf, formula)
+            w.buf.push_str("</f><v>")
+            push_escaped_data(mut w.buf, result)
+            w.buf.push_str("</v></c>")
         },
         CellValue.Blank => {
             if cell.format.is_some() {
-                xml_empty_tag(mut w, "c", attrs)
+                w.buf.push_str("<c r=\"")
+                push_cell_abs(mut w.buf, cell.row_num, cell.col_num, false, false)
+                if effective is .Some(fid) {
+                    w.buf.push_str("\" s=\"")
+                    push_format_marker(mut w.buf, fid)
+                }
+                w.buf.push_str("\"/>")
             }
         },
         CellValue.Boolean(b) => {
-            attrs.push(xml_attr_str("t", "b"))
-            xml_start_tag(mut w, "c", attrs)
-            write_boolean_cell(mut w, b)
-            xml_end_tag(mut w, "c")
+            w.buf.push_str("<c r=\"")
+            push_cell_abs(mut w.buf, cell.row_num, cell.col_num, false, false)
+            if effective is .Some(fid) {
+                w.buf.push_str("\" s=\"")
+                push_format_marker(mut w.buf, fid)
+            }
+            w.buf.push_str("\" t=\"b\"><v>")
+            if b { w.buf.push_byte(49) } else { w.buf.push_byte(48) }
+            w.buf.push_str("</v></c>")
         },
-        CellValue.ArrayFormula { formula, range: arr_range, result, is_dynamic } => {
-            if is_dynamic {
+        CellValue.ArrayFormula(arr_box) => {
+            let arr = arr_box.view_of()[0]
+            let range = rowcol_to_cell(cell.row_num, cell.col_num)
+            let attrs = Vec.with_capacity(4)
+            attrs.push(xml_attr_str("r", range))
+            if effective is .Some(fid) {
+                attrs.push(xml_attr_str("s", optimize_format_marker(fid)))
+            }
+            if arr.is_dynamic {
                 attrs.push(xml_attr_str("cm", "1"))
             }
             xml_start_tag(mut w, "c", attrs)
-            write_array_formula_num_cell(mut w, cell.row_num, cell.col_num, formula, arr_range, result)
+            write_array_formula_num_cell(
+                mut w,
+                cell.row_num,
+                cell.col_num,
+                arr.formula,
+                arr.range,
+                arr.result,
+            )
             xml_end_tag(mut w, "c")
         },
         CellValue.Error(err_num) => {
+            let range = rowcol_to_cell(cell.row_num, cell.col_num)
+            let attrs = Vec.with_capacity(4)
+            attrs.push(xml_attr_str("r", range))
+            if effective is .Some(fid) {
+                attrs.push(xml_attr_str("s", optimize_format_marker(fid)))
+            }
             attrs.push(xml_attr_str("t", "e"))
             attrs.push(xml_attr_dbl("vm", err_num.to_f64()))
             xml_start_tag(mut w, "c", attrs)
             write_error_cell(mut w)
             xml_end_tag(mut w, "c")
         },
-        CellValue.HyperlinkUrl { .. }
-        | CellValue.HyperlinkInternal { .. }
-        | CellValue.HyperlinkExternal { .. }
-        | CellValue.Comment { .. } => {},
+        CellValue.HyperlinkUrl(_)
+        | CellValue.HyperlinkInternal(_)
+        | CellValue.HyperlinkExternal(_)
+        | CellValue.Comment(_) => {},
     }
 }
 
@@ -406,30 +552,39 @@ priv fn worksheet_flush_optimize_row(mut ws: WorksheetData, row: RowData) {
 
     if row.data_changed {
         if row.format is .Some(fid) {
-            ws.optimize_used_formats.push(fid)
+            if ws.optimize_formats_seen.insert(format_id_u64(fid)) {
+                ws.optimize_used_formats.push(fid)
+            }
+            ws.optimize_has_markers = true
         }
         for i in 0..row.cells.len() {
             let cell = row.cells[i]
             if optimize_cell_format(ws, cell, row.format) is .Some(fid) {
-                ws.optimize_used_formats.push(fid)
+                if ws.optimize_formats_seen.insert(format_id_u64(fid)) {
+                    ws.optimize_used_formats.push(fid)
+                }
+                ws.optimize_has_markers = true
             }
         }
     } else if row.format is .Some(fid) {
-        ws.optimize_used_formats.push(fid)
+        if ws.optimize_formats_seen.insert(format_id_u64(fid)) {
+            ws.optimize_used_formats.push(fid)
+        }
+        ws.optimize_has_markers = true
     }
 
-    let w = xml_writer_with_capacity(128)
+    let previous = std.mem.replace(mut ws.optimize_rows_xml, std.bytes.Bytes.new())
+    let w = XmlWriter { buf: previous }
     write_row_optimized(mut w, ws, row)
     if row.data_changed {
         let cells = row.cells.view_of()
         for c_idx in 0..cells.len() {
             write_cell_optimized(mut w, ws, cells[c_idx], row.format)
         }
-        xml_end_tag(mut w, "row")
+        w.buf.push_str("</row>")
     }
 
-    let bytes = xml_writer_into_bytes(move w)
-    ws.optimize_rows_xml.push_bytes(bytes.view_of())
+    ws.optimize_rows_xml = w.buf
 }
 
 /// Finaliza el streaming volcando la última fila activa (`packager.c: _write_worksheet_files`).
@@ -455,39 +610,48 @@ priv fn worksheet_optimize_finalize(mut ws: WorksheetData) {
 priv fn optimize_resolve_rows_xml(raw: [u8], formats: [Format]) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.with_capacity(raw.len())
     let len = raw.len()
-    let i: u64 = 0
-    while i < len {
-        if i + 6 < len
-            && raw[i] == 32
-            && raw[i + 1] == 115
-            && raw[i + 2] == 61
-            && raw[i + 3] == 34
-            && raw[i + 4] == 1
-            && raw[i + 5] == 70
-        {
-            let j = i + 6
-            let id: u64 = 0
-            while j < len && raw[j] >= 48 && raw[j] <= 57 {
-                id = id * 10 + (raw[j] - 48).to_u64()
-                j += 1
+    let cursor: u64 = 0
+    while cursor < len {
+        // Buscar el marcador de estilo `\x01F` con búsqueda por chunks (sin copiar byte a byte).
+        let marker = std.bytes.find(raw, cursor, len, "\x01F")
+        if marker == len {
+            if cursor < len {
+                out.push_bytes(raw[cursor..len])
             }
-            if j < len && raw[j] == 1 && j + 1 < len && raw[j + 1] == 34 {
-                let xf: i32 = if id < formats.len() {
-                    format_xf_index(formats[id])
-                } else {
-                    0
-                }
-                if xf != 0 {
-                    out.push_str(" s=\"")
-                    out.push_i64(xf.to_i64())
-                    out.push_byte(34)
-                }
-                i = j + 2
-                continue
-            }
+            return out
         }
-        out.push_byte(raw[i])
-        i += 1
+        let has_attr_prefix = marker >= 4
+            && raw[marker - 4] == 32
+            && raw[marker - 3] == 115
+            && raw[marker - 2] == 61
+            && raw[marker - 1] == 34
+        let attr_start = if has_attr_prefix { marker - 4 } else { marker }
+        if attr_start > cursor {
+            out.push_bytes(raw[cursor..attr_start])
+        }
+        let j = marker + 2
+        let id: u64 = 0
+        let j2 = j
+        while j2 < len && raw[j2] >= 48 && raw[j2] <= 57 {
+            id = id * 10 + (raw[j2] - 48).to_u64()
+            j2 += 1
+        }
+        if has_attr_prefix && j2 < len && raw[j2] == 1 && j2 + 1 < len && raw[j2 + 1] == 34 {
+            let xf: i32 = if id < formats.len() {
+                format_xf_index(formats[id])
+            } else {
+                0
+            }
+            if xf != 0 {
+                out.push_str(" s=\"")
+                out.push_i64(xf.to_i64())
+                out.push_byte(34)
+            }
+            cursor = j2 + 2
+        } else {
+            out.push_bytes(raw[marker..marker + 2])
+            cursor = marker + 2
+        }
     }
     out
 }
@@ -532,51 +696,60 @@ priv fn write_row(
     let xf_index = resolve_style_index(row.format, formats)
     let height = if row.height_changed { row.height } else { ws.default_row_height }
 
-    let attrs = Vec.with_capacity(11)
-    attrs.push(xml_attr_int("r", (row.row_num + 1).to_i32()))
+    w.buf.push_str("<row r=\"")
+    w.buf.push_i64((row.row_num + 1).to_i64())
+    w.buf.push_byte(34)
 
     if spans is .Some(s) {
         if !s.is_empty() {
-            attrs.push(xml_attr_str("spans", s))
+            w.buf.push_str(" spans=\"")
+            w.buf.push_str(s)
+            w.buf.push_byte(34)
         }
     }
 
     if xf_index != 0 {
-        attrs.push(xml_attr_int("s", xf_index))
+        w.buf.push_str(" s=\"")
+        w.buf.push_i64(xf_index.to_i64())
+        w.buf.push_byte(34)
     }
 
     if row.format.is_some() {
-        attrs.push(xml_attr_str("customFormat", "1"))
+        w.buf.push_str(" customFormat=\"1\"")
     }
 
     if height != LXW_DEF_ROW_HEIGHT {
-        attrs.push(xml_attr_dbl("ht", height))
+        w.buf.push_str(" ht=\"")
+        w.buf.push_str(format_dbl(height))
+        w.buf.push_byte(34)
     }
 
     if row.hidden {
-        attrs.push(xml_attr_str("hidden", "1"))
+        w.buf.push_str(" hidden=\"1\"")
     }
 
     if height != LXW_DEF_ROW_HEIGHT {
-        attrs.push(xml_attr_str("customHeight", "1"))
+        w.buf.push_str(" customHeight=\"1\"")
     }
 
     if row.level != 0 {
-        attrs.push(xml_attr_int("outlineLevel", row.level.to_i32()))
+        w.buf.push_str(" outlineLevel=\"")
+        w.buf.push_i64(row.level.to_i64())
+        w.buf.push_byte(34)
     }
 
     if row.collapsed {
-        attrs.push(xml_attr_str("collapsed", "1"))
+        w.buf.push_str(" collapsed=\"1\"")
     }
 
     if ws.excel_version == 2010 {
-        attrs.push(xml_attr_str("x14ac:dyDescent", "0.25"))
+        w.buf.push_str(" x14ac:dyDescent=\"0.25\"")
     }
 
     if !row.data_changed {
-        xml_empty_tag(mut w, "row", attrs)
+        w.buf.push_str("/>")
     } else {
-        xml_start_tag(mut w, "row", attrs)
+        w.buf.push_byte(62)
     }
 }
 

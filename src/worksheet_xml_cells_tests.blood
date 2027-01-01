@@ -75,23 +75,23 @@ test "worksheet_xml_cells: formulas num/str/array/dynamic, boolean, error y blan
 
     // Fórmula matricial celda única (range == None -> ref="A1") y rango
     let w3 = xml_writer_new()
-    let c_arr1 = cell_data_new(0, 0, CellValue.ArrayFormula {
+    let c_arr1 = cell_data_new(0, 0, CellValue.ArrayFormula(Box.new(CellArrayData {
         formula: "SUM(B1:C1*B2:C2)",
         range: .None,
         result: 9500.0,
         is_dynamic: false,
-    }, .None)
+    })), .None)
     write_cell(mut w3, ws, formats.view_of(), c_arr1, .None)
     assert xml_writer_str(w3) == "<c r=\"A1\"><f t=\"array\" ref=\"A1\">SUM(B1:C1*B2:C2)</f><v>9500</v></c>"
 
     // Fórmula dinámica (añade cm="1")
     let w4 = xml_writer_new()
-    let c_dyn = cell_data_new(4, 0, CellValue.ArrayFormula {
+    let c_dyn = cell_data_new(4, 0, CellValue.ArrayFormula(Box.new(CellArrayData {
         formula: "UNIQUE(B5:B7)",
         range: .Some("A5:A7"),
         result: 10.0,
         is_dynamic: true,
-    }, .None)
+    })), .None)
     write_cell(mut w4, ws, formats.view_of(), c_dyn, .None)
     assert xml_writer_str(w4) == "<c r=\"A5\" cm=\"1\"><f t=\"array\" ref=\"A5:A7\">UNIQUE(B5:B7)</f><v>10</v></c>"
 

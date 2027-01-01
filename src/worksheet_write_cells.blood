@@ -8,6 +8,7 @@ namespace bxlsxwriter
 priv const LXW_STR_MAX: u64 = 32767
 
 /// Valida los límites de fila/columna y actualiza las dimensiones de la hoja (`worksheet.c: _check_dimensions`).
+@inline
 priv fn worksheet_check_dimensions(
     mut ws: WorksheetData,
     row_num: Row,
@@ -44,6 +45,7 @@ priv fn strip_leading_equals(formula: str) -> str {
 }
 
 /// Escribe un número de punto flotante en `(row, col)` (`worksheet.c: worksheet_write_number`).
+@inline
 priv fn worksheet_write_number(
     mut ws: WorksheetData,
     row: Row,
@@ -64,6 +66,7 @@ priv fn worksheet_write_number(
 
 /// Escribe una cadena de texto en `(row, col)` usando SST o `InlineString` si `optimize` está activo
 /// (`worksheet.c: worksheet_write_string`).
+@inline
 priv fn worksheet_write_string(
     mut ws: WorksheetData,
     mut sst: Sst,
@@ -85,7 +88,7 @@ priv fn worksheet_write_string(
         return err
     }
 
-    if utf16_strlen(text) > LXW_STR_MAX {
+    if text.len() > LXW_STR_MAX && utf16_strlen(text) > LXW_STR_MAX {
         return LxwErrorCode.MaxStringLengthExceeded
     }
 
@@ -170,7 +173,7 @@ priv fn worksheet_write_rich_string(
 
     let rich_xml = rich_string_build_xml(fragments, formats)
 
-    if utf16_strlen(rich_xml) > LXW_STR_MAX {
+    if rich_xml.len() > LXW_STR_MAX && utf16_strlen(rich_xml) > LXW_STR_MAX {
         return LxwErrorCode.MaxStringLengthExceeded
     }
 
@@ -192,6 +195,7 @@ priv fn worksheet_write_rich_string(
 }
 
 /// Escribe una fórmula con resultado numérico en `(row, col)` (`worksheet.c: worksheet_write_formula_num`).
+@inline
 priv fn worksheet_write_formula_num(
     mut ws: WorksheetData,
     row: Row,
@@ -322,12 +326,12 @@ priv fn store_array_formula(
     let cell = cell_data_new(
         r1,
         c1,
-        CellValue.ArrayFormula {
+        CellValue.ArrayFormula(Box.new(CellArrayData {
             formula: formula_copy,
             range: range,
             result: result,
             is_dynamic: is_dynamic,
-        },
+        })),
         format,
     )
     worksheet_insert_cell(mut ws, move cell)

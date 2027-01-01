@@ -30,15 +30,14 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
     // y escribir las celdas de error `#VALUE!` con `vm` (`workbook.c: _prepare_drawings`).
     for i in 0..wb.sheets.len() {
         let .Some(sheet_view) = wb.sheets.get_view(i) else { continue }
-        if sheet_view is SheetRef.Chartsheet(_) {
+        if sheet_view.is_chartsheet {
             continue
         }
-        let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
+        let placeholder = worksheet_data_new(0, "", "")
         let old = wb.sheets.replace(i, move placeholder) catch {
             NotFound {} => continue,
         }
-        match move old {
-            SheetRef.Worksheet(ws) => {
+        let ws = old
                 let pending = Vec.new<(Row, Col, Option<FormatId>, u32)>()
                 for j in 0..ws.embedded_image_props.len() {
                     workbook_store_image_type(mut wb, ws.embedded_image_props[j].image_type)
@@ -73,16 +72,9 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
                     let (row, col, fmt, rid) = pending[k]
                     worksheet_set_error_cell(mut ws, row, col, fmt, rid)
                 }
-                let _ = wb.sheets.replace(i, SheetRef.Worksheet(move ws)) catch {
+                let _ = wb.sheets.replace(i, move ws) catch {
                     NotFound {} => continue,
                 }
-            },
-            SheetRef.Chartsheet(cs) => {
-                let _ = wb.sheets.replace(i, SheetRef.Chartsheet(move cs)) catch {
-                    NotFound {} => continue,
-                }
-            },
-        }
     }
 
     for i in 0..wb.sheets.len() {
@@ -90,13 +82,13 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
             continue
         }
 
-        let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
+        let placeholder = worksheet_data_new(0, "", "")
         let old = wb.sheets.replace(i, move placeholder) catch {
             NotFound {} => continue,
         }
 
-        match move old {
-            SheetRef.Worksheet(ws) => {
+        let ws = old
+        if !ws.is_chartsheet {
                 if !ws.image_props.is_empty() || !ws.chart_data.is_empty() {
                     drawing_id += 1
                 }
@@ -185,24 +177,21 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
                     }
                 }
 
-                let _ = wb.sheets.replace(i, SheetRef.Worksheet(move ws)) catch {
+                let _ = wb.sheets.replace(i, move ws) catch {
                     NotFound {} => continue,
                 }
-            },
-            SheetRef.Chartsheet(cs) => {
-                let cs = cs
-                if !cs.ws.chart_data.is_empty() {
+        } else {
+                if !ws.chart_data.is_empty() {
                     drawing_id += 1
-                    for j in 0..cs.ws.chart_data.len() {
+                    for j in 0..ws.chart_data.len() {
                         chart_ref_id += 1
-                        cs.ws.chart_data[j].chart_ref_id = chart_ref_id
-                        worksheet_prepare_chart(mut cs.ws, chart_ref_id, drawing_id, j, true)
+                        ws.chart_data[j].chart_ref_id = chart_ref_id
+                        worksheet_prepare_chart(mut ws, chart_ref_id, drawing_id, j, true)
                     }
                 }
-                let _ = wb.sheets.replace(i, SheetRef.Chartsheet(move cs)) catch {
+                let _ = wb.sheets.replace(i, move ws) catch {
                     NotFound {} => continue,
                 }
-            },
         }
     }
 

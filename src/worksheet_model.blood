@@ -65,6 +65,28 @@ priv enum ImagePosition {
     FooterRight,
 }
 
+/// Datos de fórmula matricial/dinámica (variante voluminosa almacenada en `Box` para compactar `CellData`).
+priv struct CellArrayData {
+    priv formula: str,
+    priv range: Option<str>,
+    priv result: f64,
+    priv is_dynamic: bool,
+}
+
+/// Datos de hipervínculo (variante voluminosa almacenada en `Box` para compactar `CellData`).
+priv struct CellLinkData {
+    priv url: str,
+    priv display: Option<str>,
+    priv tooltip: Option<str>,
+}
+
+/// Datos de comentario (variante voluminosa almacenada en `Box` para compactar `CellData`).
+priv struct CellCommentData {
+    priv text: str,
+    priv author: Option<str>,
+    priv options: CommentOptions,
+}
+
 /// Valor tipado almacenado en una celda de hoja (`worksheet.h: struct lxw_cell` + `enum cell_types`).
 priv enum CellValue {
     Blank,
@@ -74,13 +96,13 @@ priv enum CellValue {
     InlineRichString(str),
     Formula { formula: str, result: f64 },
     FormulaStr { formula: str, result: str },
-    ArrayFormula { formula: str, range: Option<str>, result: f64, is_dynamic: bool },
+    ArrayFormula(Box<CellArrayData>),
     Boolean(bool),
     Error(u32),
-    HyperlinkUrl { url: str, display: Option<str>, tooltip: Option<str> },
-    HyperlinkInternal { url: str, display: Option<str>, tooltip: Option<str> },
-    HyperlinkExternal { url: str, display: Option<str>, tooltip: Option<str> },
-    Comment { text: str, author: Option<str>, options: CommentOptions },
+    HyperlinkUrl(Box<CellLinkData>),
+    HyperlinkInternal(Box<CellLinkData>),
+    HyperlinkExternal(Box<CellLinkData>),
+    Comment(Box<CellCommentData>),
 }
 
 /// Celda individual dentro de una fila (`worksheet.h: struct lxw_cell`).
@@ -296,7 +318,9 @@ priv struct WorksheetData {
     priv optimize: bool,
     priv optimize_row: Option<RowData>,
     priv optimize_rows_xml: std.bytes.Bytes,
+    priv optimize_has_markers: bool,
     priv optimize_used_formats: Vec<FormatId>,
+    priv optimize_formats_seen: Set<u64>,
 
     priv fit_height: u16,
     priv fit_width: u16,
@@ -482,6 +506,7 @@ priv fn row_data_new(row_num: Row) -> RowData {
 }
 
 /// Crea una celda nueva (`worksheet.c: _new_*_cell`).
+@inline
 priv fn cell_data_new(
     row_num: Row,
     col_num: Col,
@@ -506,8 +531,8 @@ priv fn cell_type_of(cell: CellData) -> CellType {
         CellValue.InlineRichString(_) => CellType.InlineRichStringCell,
         CellValue.Formula { .. } => CellType.FormulaCell,
         CellValue.FormulaStr { .. } => CellType.FormulaCell,
-        CellValue.ArrayFormula { is_dynamic, .. } => {
-            if is_dynamic {
+        CellValue.ArrayFormula(a) => {
+            if a.view_of()[0].is_dynamic {
                 CellType.DynamicArrayFormulaCell
             } else {
                 CellType.ArrayFormulaCell
@@ -515,10 +540,10 @@ priv fn cell_type_of(cell: CellData) -> CellType {
         },
         CellValue.Boolean(_) => CellType.BooleanCell,
         CellValue.Error(_) => CellType.ErrorCell,
-        CellValue.HyperlinkUrl { .. } => CellType.HyperlinkUrl,
-        CellValue.HyperlinkInternal { .. } => CellType.HyperlinkInternal,
-        CellValue.HyperlinkExternal { .. } => CellType.HyperlinkExternal,
-        CellValue.Comment { .. } => CellType.Comment,
+        CellValue.HyperlinkUrl(_) => CellType.HyperlinkUrl,
+        CellValue.HyperlinkInternal(_) => CellType.HyperlinkInternal,
+        CellValue.HyperlinkExternal(_) => CellType.HyperlinkExternal,
+        CellValue.Comment(_) => CellType.Comment,
     }
 }
 
@@ -589,7 +614,9 @@ priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> Worksheet
         optimize: false,
         optimize_row: .Some(row_data_new(0)),
         optimize_rows_xml: std.bytes.Bytes.new(),
+        optimize_has_markers: false,
         optimize_used_formats: Vec.new<FormatId>(),
+        optimize_formats_seen: Set.new<u64>(),
 
         fit_height: 0,
         fit_width: 0,
@@ -724,6 +751,20 @@ priv fn row_find(ws: WorksheetData, row_num: Row) -> Option<u64> {
 
 /// Obtiene el índice de la fila `row_num` en `rows` o la crea manteniendo el orden (`worksheet.c: _get_row_list`).
 priv fn row_get_or_create_in(mut rows: Vec<RowData>, row_num: Row) -> u64 {
+    let n = rows.len()
+    if n > 0 {
+        let last_row = rows[n - 1].row_num
+        if last_row == row_num {
+            return n - 1
+        }
+        if last_row < row_num {
+            rows.push(row_data_new(row_num))
+            return n
+        }
+    } else {
+        rows.push(row_data_new(row_num))
+        return 0
+    }
     let (found, idx) = row_lower_bound(rows.view_of(), row_num)
     if found {
         return idx
@@ -773,15 +814,30 @@ priv fn cell_find(row: RowData, col_num: Col) -> Option<u64> {
 }
 
 /// Inserta o reemplaza una celda en `row.cells` manteniendo orden por `col_num` (`worksheet.c: _insert_cell_list`).
+@inline
 priv fn row_insert_cell(mut row: RowData, move cell: CellData) {
     let col_num = cell.col_num
-    let (found, idx) = cell_lower_bound(row.cells.view_of(), col_num)
     row.data_changed = true
+    let n = row.cells.len()
+    if n == 0 {
+        row.cells.push(move cell)
+        return
+    }
+    let last_col = row.cells[n - 1].col_num
+    if col_num > last_col {
+        row.cells.push(move cell)
+        return
+    }
+    if col_num == last_col {
+        let _old = row.cells.replace(n - 1, move cell) catch { NotFound {} => return }
+        return
+    }
+    let (found, idx) = cell_lower_bound(row.cells.view_of(), col_num)
     if found {
         let _old = row.cells.replace(idx, move cell) catch { NotFound {} => return }
         return
     }
-    if (idx == row.cells.len()) {
+    if (idx == n) {
         row.cells.push(move cell)
     } else {
         row.cells.insert(idx, move cell) catch { NotFound {} => return }
@@ -810,17 +866,33 @@ priv fn worksheet_optimize_advance(mut ws: WorksheetData, row_num: Row) -> bool 
 }
 
 /// Inserta o reemplaza una celda en `ws.rows` creando la fila si no existe (`worksheet.c: _insert_cell`).
+@inline
 priv fn worksheet_insert_cell(mut ws: WorksheetData, move cell: CellData) {
     if ws.optimize {
-        if !worksheet_optimize_advance(mut ws, cell.row_num) {
+        let target_row = cell.row_num
+        let old = std.mem.replace(mut ws.optimize_row, .None)
+        let .Some(row_data) = old else {
+            let r = row_data_new(target_row)
+            let mut_r = r
+            row_insert_cell(mut mut_r, move cell)
+            ws.optimize_row = .Some(move mut_r)
             return
         }
-        let old = std.mem.replace(mut ws.optimize_row, .None)
-        if old is .Some(row_data) {
-            let r = row_data
-            row_insert_cell(mut r, move cell)
-            ws.optimize_row = .Some(move r)
+        if target_row < row_data.row_num {
+            ws.optimize_row = .Some(move row_data)
+            return
         }
+        if target_row == row_data.row_num {
+            let mut_r = row_data
+            row_insert_cell(mut mut_r, move cell)
+            ws.optimize_row = .Some(move mut_r)
+            return
+        }
+        worksheet_flush_optimize_row(mut ws, row_data)
+        let r = row_data_new(target_row)
+        let mut_r = r
+        row_insert_cell(mut mut_r, move cell)
+        ws.optimize_row = .Some(move mut_r)
         return
     }
     let row_idx = row_get_or_create(mut ws, cell.row_num)
@@ -846,6 +918,7 @@ priv fn worksheet_find_cell(ws: WorksheetData, row_num: Row, col_num: Col) -> Op
 }
 
 /// Actualiza las dimensiones mínimas y máximas de la hoja (`worksheet.c: _check_dimensions`).
+@inline
 priv fn update_dimensions(
     mut ws: WorksheetData,
     row_num: Row,

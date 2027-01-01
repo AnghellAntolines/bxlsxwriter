@@ -98,12 +98,10 @@ priv fn workbook_store_defined_name(
 
             let found_idx: Option<u16> = .None
             for i in 0..wb.sheets.len() {
-                if wb.sheets.get_view(i) is .Some(sheet_ref) {
-                    if sheet_ref is SheetRef.Worksheet(ws) {
-                        if ws.name == sheet_name {
-                            found_idx = .Some(ws.index)
-                            norm_sheet = sheet_name.clone()
-                        }
+                if wb.sheets.get_view(i) is .Some(ws) {
+                    if !ws.is_chartsheet && ws.name == sheet_name {
+                        found_idx = .Some(ws.index)
+                        norm_sheet = sheet_name.clone()
                     }
                 }
             }
@@ -189,8 +187,8 @@ priv fn workbook_prepare_defined_names(mut wb: WorkbookData) {
         let rr = repeat_rows_default()
         let rc = repeat_cols_default()
 
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
+        if wb.sheets.get_view(i) is .Some(ws) {
+            if !ws.is_chartsheet {
                 is_ws = true
                 ws_index = ws.index.to_i16()
                 quoted_name = ws.quoted_name.clone()

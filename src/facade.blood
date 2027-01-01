@@ -85,6 +85,7 @@ priv fn xlsx_error(code: LxwErrorCode, detail: str) -> XlsxError {
 }
 
 /// Verifica el resultado de una llamada al núcleo y propaga `XlsxError` si hubo fallo.
+@inline
 priv fn check_lxw_error(code: LxwErrorCode, context: str) fails { XlsxError } {
     if code != LxwErrorCode.NoError {
         fail xlsx_error(code, context)
@@ -92,6 +93,7 @@ priv fn check_lxw_error(code: LxwErrorCode, context: str) fails { XlsxError } {
 }
 
 /// Valida y convierte una fila `u64` (base 0) al tipo acotado `Row`.
+@inline
 priv fn to_row(row: u64) -> Row fails { XlsxError } {
     if row >= LXW_ROW_MAX.to_u64() {
         fail xlsx_error(
@@ -109,6 +111,7 @@ priv fn to_row(row: u64) -> Row fails { XlsxError } {
 }
 
 /// Valida y convierte una columna `u64` (base 0) al tipo acotado `Col`.
+@inline
 priv fn to_col(col: u64) -> Col fails { XlsxError } {
     if col >= LXW_COL_MAX.to_u64() {
         fail xlsx_error(
@@ -153,6 +156,43 @@ priv fn parse_range_a1(range: str) -> (Row, Col, Row, Col) fails { XlsxError } {
     }
 }
 
+/// Valida que `sheet` exista y sea una hoja de cálculo; devuelve su índice en `wb.inner.sheets`.
+@inline
+priv fn worksheet_index(wb: Workbook, sheet: SheetId) -> u64 fails { XlsxError } {
+    let idx = sheet_id_u64(sheet)
+    let .Some(sr) = wb.inner.sheets.get_view(idx) else {
+        fail xlsx_error(
+            LxwErrorCode.WorksheetIndexOutOfRange,
+            "El identificador de hoja no existe en el libro",
+        )
+    }
+    if sr.is_chartsheet {
+        fail xlsx_error(
+            LxwErrorCode.ParameterValidation,
+            "El identificador corresponde a una hoja de gráfico, no a una hoja de cálculo",
+        )
+    }
+    idx
+}
+
+/// Valida que `sheet` exista y sea una hoja de gráfico; devuelve su índice en `wb.inner.sheets`.
+priv fn chartsheet_index(wb: Workbook, sheet: SheetId) -> u64 fails { XlsxError } {
+    let idx = sheet_id_u64(sheet)
+    let .Some(sr) = wb.inner.sheets.get_view(idx) else {
+        fail xlsx_error(
+            LxwErrorCode.WorksheetIndexOutOfRange,
+            "El identificador de hoja no existe en el libro",
+        )
+    }
+    if !sr.is_chartsheet {
+        fail xlsx_error(
+            LxwErrorCode.ParameterValidation,
+            "El identificador corresponde a una hoja de cálculo, no a una hoja de gráfico",
+        )
+    }
+    idx
+}
+
 /// Extrae temporalmente la `WorksheetData` de `wb.inner.sheets` para mutarla junto con `wb.inner.sst`.
 priv fn take_worksheet(mut wb: Workbook, sheet: SheetId) -> WorksheetData fails { XlsxError } {
     let idx = sheet_id_u64(sheet)
@@ -162,41 +202,34 @@ priv fn take_worksheet(mut wb: Workbook, sheet: SheetId) -> WorksheetData fails 
             "El identificador de hoja no existe en el libro",
         )
     }
-    if sr is SheetRef.Chartsheet(_) {
+    if sr.is_chartsheet {
         fail xlsx_error(
             LxwErrorCode.ParameterValidation,
             "El identificador corresponde a una hoja de gráfico, no a una hoja de cálculo",
         )
     }
 
-    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
+    let placeholder = worksheet_data_new(0, "", "")
     let old = wb.inner.sheets.replace(idx, move placeholder) catch {
         NotFound {} => fail xlsx_error(
             LxwErrorCode.WorksheetIndexOutOfRange,
             "El identificador de hoja no existe en el libro",
         ),
     }
-    match move old {
-        SheetRef.Worksheet(ws) => ws,
-        SheetRef.Chartsheet(cs) => {
-            let _ = wb.inner.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch {
-                NotFound {} => fail xlsx_error(
-                    LxwErrorCode.WorksheetIndexOutOfRange,
-                    "El identificador de hoja no existe en el libro",
-                ),
-            }
-            fail xlsx_error(
-                LxwErrorCode.ParameterValidation,
-                "El identificador corresponde a una hoja de gráfico, no a una hoja de cálculo",
-            )
-        },
+    if old.is_chartsheet {
+        wb.inner.sheets[idx] = move old
+        fail xlsx_error(
+            LxwErrorCode.ParameterValidation,
+            "El identificador corresponde a una hoja de gráfico, no a una hoja de cálculo",
+        )
     }
+    old
 }
 
 /// Reinserta una `WorksheetData` previamente extraída con `take_worksheet`.
 priv fn put_worksheet(mut wb: Workbook, sheet: SheetId, move ws: WorksheetData) {
     let idx = sheet_id_u64(sheet)
-    let _ = wb.inner.sheets.replace(idx, SheetRef.Worksheet(move ws)) catch {
+    let _ = wb.inner.sheets.replace(idx, move ws) catch {
         NotFound {} => return,
     }
 }
@@ -266,9 +299,8 @@ pub fn Workbook.write_str(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_string(mut ws, mut wb.inner.sst, r, c, text, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_string(mut wb.inner.sheets[ws_idx], mut wb.inner.sst, r, c, text, format)
     check_lxw_error(err, "Error al escribir texto en (${row}, ${col})")?
 }
 
@@ -281,9 +313,8 @@ pub fn Workbook.write_str_a1(
     format: Option<FormatId>,
 ) fails { XlsxError } {
     let (r, c) = parse_a1(a1)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_string(mut ws, mut wb.inner.sst, r, c, text, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_string(mut wb.inner.sheets[ws_idx], mut wb.inner.sst, r, c, text, format)
     check_lxw_error(err, "Error al escribir texto en '${a1}'")?
 }
 
@@ -298,9 +329,8 @@ pub fn Workbook.write_number(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_number(mut ws, r, c, value, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_number(mut wb.inner.sheets[ws_idx], r, c, value, format)
     check_lxw_error(err, "Error al escribir número en (${row}, ${col})")?
 }
 
@@ -313,9 +343,8 @@ pub fn Workbook.write_number_a1(
     format: Option<FormatId>,
 ) fails { XlsxError } {
     let (r, c) = parse_a1(a1)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_number(mut ws, r, c, value, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_number(mut wb.inner.sheets[ws_idx], r, c, value, format)
     check_lxw_error(err, "Error al escribir número en '${a1}'")?
 }
 
@@ -330,9 +359,8 @@ pub fn Workbook.write_formula(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_formula(mut ws, r, c, formula, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_formula(mut wb.inner.sheets[ws_idx], r, c, formula, format)
     check_lxw_error(err, "Error al escribir fórmula en (${row}, ${col})")?
 }
 
@@ -348,9 +376,8 @@ pub fn Workbook.write_formula_num(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_formula_num(mut ws, r, c, formula, format, result)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_formula_num(mut wb.inner.sheets[ws_idx], r, c, formula, format, result)
     check_lxw_error(err, "Error al escribir fórmula numérica en (${row}, ${col})")?
 }
 
@@ -363,9 +390,8 @@ pub fn Workbook.write_formula_a1(
     format: Option<FormatId>,
 ) fails { XlsxError } {
     let (r, c) = parse_a1(a1)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_formula(mut ws, r, c, formula, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_formula(mut wb.inner.sheets[ws_idx], r, c, formula, format)
     check_lxw_error(err, "Error al escribir fórmula en '${a1}'")?
 }
 
@@ -381,9 +407,8 @@ pub fn Workbook.write_formula_str(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_formula_str(mut ws, r, c, formula, format, result)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_formula_str(mut wb.inner.sheets[ws_idx], r, c, formula, format, result)
     check_lxw_error(err, "Error al escribir fórmula de texto en (${row}, ${col})")?
 }
 
@@ -398,9 +423,8 @@ pub fn Workbook.write_boolean(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_boolean(mut ws, r, c, value, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_boolean(mut wb.inner.sheets[ws_idx], r, c, value, format)
     check_lxw_error(err, "Error al escribir booleano en (${row}, ${col})")?
 }
 
@@ -414,9 +438,8 @@ pub fn Workbook.write_blank(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_blank(mut ws, r, c, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_blank(mut wb.inner.sheets[ws_idx], r, c, format)
     check_lxw_error(err, "Error al escribir celda en blanco en (${row}, ${col})")?
 }
 
@@ -431,9 +454,8 @@ pub fn Workbook.write_unixtime(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_unixtime(mut ws, r, c, unixtime, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_unixtime(mut wb.inner.sheets[ws_idx], r, c, unixtime, format)
     check_lxw_error(err, "Error al escribir fecha Unix en (${row}, ${col})")?
 }
 
@@ -448,9 +470,8 @@ pub fn Workbook.write_datetime(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_datetime(mut ws, r, c, excel_datetime_to_core(dt), format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_datetime(mut wb.inner.sheets[ws_idx], r, c, excel_datetime_to_core(dt), format)
     check_lxw_error(err, "Error al escribir fecha/hora en (${row}, ${col})")?
 }
 
@@ -463,9 +484,8 @@ pub fn Workbook.write_datetime_a1(
     format: Option<FormatId>,
 ) fails { XlsxError } {
     let (r, c) = parse_a1(a1)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_datetime(mut ws, r, c, excel_datetime_to_core(dt), format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_datetime(mut wb.inner.sheets[ws_idx], r, c, excel_datetime_to_core(dt), format)
     check_lxw_error(err, "Error al escribir fecha/hora en '${a1}'")?
 }
 
@@ -480,9 +500,8 @@ pub fn Workbook.write_url(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_url(mut ws, mut wb.inner.sst, r, c, url, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_url(mut wb.inner.sheets[ws_idx], mut wb.inner.sst, r, c, url, format)
     check_lxw_error(err, "Error al escribir URL en (${row}, ${col})")?
 }
 
@@ -495,9 +514,8 @@ pub fn Workbook.write_url_a1(
     format: Option<FormatId>,
 ) fails { XlsxError } {
     let (r, c) = parse_a1(a1)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_url(mut ws, mut wb.inner.sst, r, c, url, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_url(mut wb.inner.sheets[ws_idx], mut wb.inner.sst, r, c, url, format)
     check_lxw_error(err, "Error al escribir URL en '${a1}'")?
 }
 
@@ -514,9 +532,8 @@ pub fn Workbook.write_url_opt(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_url_opt(mut ws, mut wb.inner.sst, r, c, url, format, display, tooltip)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_url_opt(mut wb.inner.sheets[ws_idx], mut wb.inner.sst, r, c, url, format, display, tooltip)
     check_lxw_error(err, "Error al escribir URL opcional en (${row}, ${col})")?
 }
 
@@ -535,9 +552,8 @@ pub fn Workbook.merge_range(
     let c1 = to_col(first_col)?
     let r2 = to_row(last_row)?
     let c2 = to_col(last_col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_merge_range_sst(mut ws, mut wb.inner.sst, r1, c1, r2, c2, text, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_merge_range_sst(mut wb.inner.sheets[ws_idx], mut wb.inner.sst, r1, c1, r2, c2, text, format)
     check_lxw_error(
         err,
         "Error al combinar rango (${first_row}, ${first_col}):(${last_row}, ${last_col})",
@@ -553,9 +569,8 @@ pub fn Workbook.merge_range_a1(
     format: Option<FormatId>,
 ) fails { XlsxError } {
     let (r1, c1, r2, c2) = parse_range_a1(range)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_merge_range_sst(mut ws, mut wb.inner.sst, r1, c1, r2, c2, text, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_merge_range_sst(mut wb.inner.sheets[ws_idx], mut wb.inner.sst, r1, c1, r2, c2, text, format)
     check_lxw_error(err, "Error al combinar rango '${range}'")?
 }
 
@@ -567,9 +582,8 @@ pub fn Workbook.set_column_width(
     width: f64,
 ) fails { XlsxError } {
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_column(mut ws, c, c, width, .None)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_column(mut wb.inner.sheets[ws_idx], c, c, width, .None)
     check_lxw_error(err, "Error al fijar ancho de columna ${col}")?
 }
 
@@ -583,9 +597,8 @@ pub fn Workbook.set_column_width_range(
 ) fails { XlsxError } {
     let c1 = to_col(first_col)?
     let c2 = to_col(last_col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_column(mut ws, c1, c2, width, .None)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_column(mut wb.inner.sheets[ws_idx], c1, c2, width, .None)
     check_lxw_error(err, "Error al fijar ancho de columnas ${first_col}..${last_col}")?
 }
 
@@ -600,9 +613,8 @@ pub fn Workbook.set_column(
 ) fails { XlsxError } {
     let c1 = to_col(first_col)?
     let c2 = to_col(last_col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_column(mut ws, c1, c2, width, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_column(mut wb.inner.sheets[ws_idx], c1, c2, width, format)
     check_lxw_error(err, "Error al configurar columnas ${first_col}..${last_col}")?
 }
 
@@ -614,9 +626,8 @@ pub fn Workbook.set_row_height(
     height: f64,
 ) fails { XlsxError } {
     let r = to_row(row)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_row(mut ws, r, height, .None)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_row(mut wb.inner.sheets[ws_idx], r, height, .None)
     check_lxw_error(err, "Error al fijar alto de fila ${row}")?
 }
 
@@ -629,37 +640,34 @@ pub fn Workbook.set_row_format(
     format: Option<FormatId>,
 ) fails { XlsxError } {
     let r = to_row(row)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_row(mut ws, r, height, format)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_row(mut wb.inner.sheets[ws_idx], r, height, format)
     check_lxw_error(err, "Error al configurar fila ${row}")?
 }
 
 /// Oculta una fila de la hoja.
 pub fn Workbook.hide_row(mut wb: Workbook, sheet: SheetId, row: u64) fails { XlsxError } {
     let r = to_row(row)?
-    let ws = take_worksheet(mut wb, sheet)?
+    let ws_idx = worksheet_index(wb, sheet)?
     let opts = RowColOptions {
         hidden: true,
         level: 0,
         collapsed: false,
     }
-    let err = worksheet_set_row_opt(mut ws, r, LXW_DEF_ROW_HEIGHT, .None, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let err = worksheet_set_row_opt(mut wb.inner.sheets[ws_idx], r, LXW_DEF_ROW_HEIGHT, .None, .Some(opts))
     check_lxw_error(err, "Error al ocultar fila ${row}")?
 }
 
 /// Oculta una columna de la hoja.
 pub fn Workbook.hide_column(mut wb: Workbook, sheet: SheetId, col: u64) fails { XlsxError } {
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
+    let ws_idx = worksheet_index(wb, sheet)?
     let opts = RowColOptions {
         hidden: true,
         level: 0,
         collapsed: false,
     }
-    let err = worksheet_set_column_opt(mut ws, c, c, LXW_DEF_COL_WIDTH, .None, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let err = worksheet_set_column_opt(mut wb.inner.sheets[ws_idx], c, c, LXW_DEF_COL_WIDTH, .None, .Some(opts))
     check_lxw_error(err, "Error al ocultar columna ${col}")?
 }
 
@@ -672,9 +680,8 @@ pub fn Workbook.freeze_panes(
 ) fails { XlsxError } {
     let r = to_row(rows.to_u64())?
     let c = to_col(cols.to_u64())?
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_freeze_panes(mut ws, r, c)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_freeze_panes(mut wb.inner.sheets[ws_idx], r, c)
 }
 
 /// Divide los paneles de la hoja en las coordenadas `(y, x)`.
@@ -684,23 +691,20 @@ pub fn Workbook.split_panes(
     y: f64,
     x: f64,
 ) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_split_panes(mut ws, y, x)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_split_panes(mut wb.inner.sheets[ws_idx], y, x)
 }
 
 /// Establece orientación horizontal (apaisada) para impresión de la hoja.
 pub fn Workbook.set_landscape(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_landscape(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_landscape(mut wb.inner.sheets[ws_idx])
 }
 
 /// Establece orientación vertical (retrato) para impresión de la hoja.
 pub fn Workbook.set_portrait(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_portrait(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_portrait(mut wb.inner.sheets[ws_idx])
 }
 
 /// Establece los márgenes de página en pulgadas (valores negativos conservan el actual).
@@ -712,16 +716,14 @@ pub fn Workbook.set_margins(
     top: f64,
     bottom: f64,
 ) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_margins(mut ws, left, right, top, bottom)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_margins(mut wb.inner.sheets[ws_idx], left, right, top, bottom)
 }
 
 /// Establece el factor de zoom de la hoja (`10..=400`).
 pub fn Workbook.set_zoom(mut wb: Workbook, sheet: SheetId, scale: u16) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_zoom(mut ws, scale)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_zoom(mut wb.inner.sheets[ws_idx], scale)
 }
 
 /// Define el área de impresión de la hoja usando notación `A1:B2`.
@@ -731,9 +733,8 @@ pub fn Workbook.print_area_a1(
     range: str,
 ) fails { XlsxError } {
     let (r1, c1, r2, c2) = parse_range_a1(range)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_print_area(mut ws, r1, c1, r2, c2)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_print_area(mut wb.inner.sheets[ws_idx], r1, c1, r2, c2)
     check_lxw_error(err, "Error al definir área de impresión '${range}'")?
 }
 
@@ -746,9 +747,8 @@ pub fn Workbook.repeat_rows(
 ) fails { XlsxError } {
     let r1 = to_row(first_row)?
     let r2 = to_row(last_row)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_repeat_rows(mut ws, r1, r2)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_repeat_rows(mut wb.inner.sheets[ws_idx], r1, r2)
     check_lxw_error(err, "Error al configurar filas repetidas ${first_row}..${last_row}")?
 }
 
@@ -758,9 +758,8 @@ pub fn Workbook.set_tab_color(
     sheet: SheetId,
     color: Color,
 ) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_tab_color(mut ws, color.raw)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_tab_color(mut wb.inner.sheets[ws_idx], color.raw)
 }
 
 /// Activa la protección de la hoja con contraseña opcional (`""` protege sin contraseña).
@@ -774,9 +773,8 @@ pub fn Workbook.protect(
     } else {
         .Some(password.clone())
     }
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_protect(mut ws, pw, .None)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_protect(mut wb.inner.sheets[ws_idx], pw, .None)
 }
 
 /// Empaqueta y serializa el libro completo como archivo `.xlsx` en memoria (`Bytes`).

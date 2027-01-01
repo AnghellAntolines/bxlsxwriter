@@ -153,9 +153,8 @@ pub fn Workbook.insert_image_buffer(
     let r = to_row(row)?
     let c = to_col(col)?
     let opts = image_spec_to_options(spec, "")
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_insert_image_buffer_opt(mut ws, r, c, data, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_insert_image_buffer_opt(mut wb.inner.sheets[ws_idx], r, c, data, .Some(opts))
     check_lxw_error(err, "Error al insertar imagen desde buffer en (${row}, ${col})")?
 }
 
@@ -197,14 +196,13 @@ pub fn Workbook.insert_image(
     let c = to_col(col)?
     let default_desc = image_path_basename(path)
     let opts = image_spec_to_options(spec, default_desc)
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_insert_image_buffer_opt(mut ws, r, c, raw.view_of(), .Some(opts))
-    if err == LxwErrorCode.NoError && !ws.image_props.is_empty() {
-        let last_idx = ws.image_props.len() - 1
-        ws.image_props[last_idx].filename = path.clone()
-        ws.image_props[last_idx].is_image_buffer = false
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_insert_image_buffer_opt(mut wb.inner.sheets[ws_idx], r, c, raw.view_of(), .Some(opts))
+    if err == LxwErrorCode.NoError && !wb.inner.sheets[ws_idx].image_props.is_empty() {
+        let last_idx = wb.inner.sheets[ws_idx].image_props.len() - 1
+        wb.inner.sheets[ws_idx].image_props[last_idx].filename = path.clone()
+        wb.inner.sheets[ws_idx].image_props[last_idx].is_image_buffer = false
     }
-    put_worksheet(mut wb, sheet, move ws)
     check_lxw_error(err, "Error al insertar imagen '${path}' en (${row}, ${col})")?
 }
 
@@ -220,16 +218,15 @@ pub fn Workbook.embed_image_buffer(
     let r = to_row(row)?
     let c = to_col(col)?
     let opts = image_spec_to_options(spec, "")
-    let ws = take_worksheet(mut wb, sheet)?
+    let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_embed_image_buffer_opt(
-        mut ws,
+        mut wb.inner.sheets[ws_idx],
         mut wb.inner.sst,
         r,
         c,
         data,
         .Some(opts),
     )
-    put_worksheet(mut wb, sheet, move ws)
     check_lxw_error(err, "Error al incrustar imagen desde buffer en (${row}, ${col})")?
 }
 
@@ -268,9 +265,9 @@ pub fn Workbook.embed_image(
     let r = to_row(row)?
     let c = to_col(col)?
     let opts = image_spec_to_options(spec, "")
-    let ws = take_worksheet(mut wb, sheet)?
+    let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_embed_image_opt(
-        mut ws,
+        mut wb.inner.sheets[ws_idx],
         mut wb.inner.sst,
         r,
         c,
@@ -278,7 +275,6 @@ pub fn Workbook.embed_image(
         raw.view_of(),
         .Some(opts),
     )
-    put_worksheet(mut wb, sheet, move ws)
     check_lxw_error(err, "Error al incrustar imagen '${path}' en (${row}, ${col})")?
 }
 

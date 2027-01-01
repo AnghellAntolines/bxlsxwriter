@@ -13,25 +13,10 @@ priv fn test_wb_add_table(
     options: Option<TableOptions>,
 ) -> LxwErrorCode {
     let idx = sheet_id_u64(id)
-    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
-    let old = wb.sheets.replace(idx, move placeholder) catch {
-        NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+    if idx >= wb.sheets.len() || wb.sheets[idx].is_chartsheet {
+        return LxwErrorCode.ParameterValidation
     }
-    match move old {
-        SheetRef.Worksheet(ws) => {
-            let err = worksheet_add_table_sst(mut ws, mut wb.sst, first_row, first_col, last_row, last_col, options)
-            let _ = wb.sheets.replace(idx, SheetRef.Worksheet(move ws))? catch {
-                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
-            }
-            err
-        },
-        SheetRef.Chartsheet(cs) => {
-            let _ = wb.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch {
-                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
-            }
-            LxwErrorCode.ParameterValidation
-        },
-    }
+    worksheet_add_table_sst(mut wb.sheets[idx], mut wb.sst, first_row, first_col, last_row, last_col, options)
 }
 
 test "worksheet_add_table crea encabezados por defecto y normaliza rango" {
@@ -173,7 +158,8 @@ test "workbook_prepare_tables asigna ids consecutivos, nombres por defecto y rel
 
     workbook_prepare_tables(mut wb)
 
-    if wb.sheets.get_view(0) is .Some(SheetRef.Worksheet(ws1)) {
+    if wb.sheets.get_view(0) is .Some(ws1) {
+        assert !ws1.is_chartsheet
         assert ws1.tables.len() == 2
         assert ws1.tables[0].id == 1
         assert ws1.tables[0].name == "Table1"
@@ -188,7 +174,8 @@ test "workbook_prepare_tables asigna ids consecutivos, nombres por defecto y rel
         fail Malformed { at: 0 }
     }
 
-    if wb.sheets.get_view(1) is .Some(SheetRef.Worksheet(ws2)) {
+    if wb.sheets.get_view(1) is .Some(ws2) {
+        assert !ws2.is_chartsheet
         assert ws2.tables.len() == 1
         assert ws2.tables[0].id == 3
         assert ws2.tables[0].name == "Table3"
@@ -205,16 +192,11 @@ test "worksheet_assemble_xml_file y workbook_package emiten tableParts, rels, co
 
     // Añade un hyperlink externo primero (rId1) y dos tablas después (rId2, rId3)
     let idx = sheet_id_u64(s1)
-    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
-    let old = wb.sheets.replace(idx, move placeholder)?
-    if move old is SheetRef.Worksheet(ws) {
-        assert worksheet_write_url_opt(mut ws, mut wb.sst, 0, 0, "https://example.org", .None, .None, .None) == LxwErrorCode.NoError
-        assert worksheet_add_table_sst(mut ws, mut wb.sst, 2, 0, 4, 1, .None) == LxwErrorCode.NoError
-        let opts = table_options_default()
-        opts.name = .Some("Resumen")
-        assert worksheet_add_table_sst(mut ws, mut wb.sst, 6, 0, 8, 1, .Some(opts)) == LxwErrorCode.NoError
-        let _ = wb.sheets.replace(idx, SheetRef.Worksheet(move ws))?
-    }
+    assert worksheet_write_url_opt(mut wb.sheets[idx], mut wb.sst, 0, 0, "https://example.org", .None, .None, .None) == LxwErrorCode.NoError
+    assert worksheet_add_table_sst(mut wb.sheets[idx], mut wb.sst, 2, 0, 4, 1, .None) == LxwErrorCode.NoError
+    let opts = table_options_default()
+    opts.name = .Some("Resumen")
+    assert worksheet_add_table_sst(mut wb.sheets[idx], mut wb.sst, 6, 0, 8, 1, .Some(opts)) == LxwErrorCode.NoError
 
     let pkg = workbook_package(mut wb) catch {
         _ => fail Malformed { at: 0 }
@@ -238,9 +220,11 @@ test "worksheet_assemble_xml_file y workbook_package emiten tableParts, rels, co
 
     // Verifica que el XML de la hoja tiene <tableParts count="2"><tablePart r:id="rId2"/><tablePart r:id="rId3"/></tableParts>
     // y que sheet1.xml.rels tiene rId1 (hyperlink) seguido de rId2 y rId3 (tablas)
-    let placeholder2 = SheetRef.Chartsheet(chartsheet_placeholder())
-    let old2 = wb.sheets.replace(0, move placeholder2)?
-    if move old2 is SheetRef.Worksheet(ws_after) {
+    let idx0 = sheet_id_u64(s1)
+    let ws_after = wb.sheets.replace(idx0, worksheet_data_new(0, "", "")) catch {
+        NotFound {} => fail Malformed { at: 1 }
+    }
+    {
         let rels = relationships_new()
         for j in 0..ws_after.external_hyperlinks.len() {
             let rel = ws_after.external_hyperlinks[j]
@@ -264,7 +248,8 @@ test "worksheet_assemble_xml_file y workbook_package emiten tableParts, rels, co
         let sheet_xml = worksheet_assemble_xml_file(mut ws_after, formats.view_of())
         let sheet_str = std.text.from_utf8_slice(sheet_xml.view_of())?
         assert sheet_str.contains("<tableParts count=\"2\"><tablePart r:id=\"rId2\"/><tablePart r:id=\"rId3\"/></tableParts>")
-    } else {
-        fail Malformed { at: 1 }
+    }
+    let _ = wb.sheets.replace(idx0, move ws_after) catch {
+        NotFound {} => fail Malformed { at: 2 }
     }
 }

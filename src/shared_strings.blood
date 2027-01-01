@@ -110,7 +110,7 @@ priv fn write_sst_strings(mut w: XmlWriter, elements: Vec<SstElement>) {
 
 /// Escribe una entrada `<si><t>...</t></si>` escapando caracteres de control (`shared_strings.c: _write_si`).
 priv fn write_si(mut w: XmlWriter, text: str) {
-    xml_start_tag(mut w, "si", [])
+    w.buf.push_str("<si>")
 
     if has_control_characters(text) {
         let escaped = escape_control_characters(text)
@@ -119,7 +119,7 @@ priv fn write_si(mut w: XmlWriter, text: str) {
         write_t(mut w, text)
     }
 
-    xml_end_tag(mut w, "si")
+    w.buf.push_str("</si>")
 }
 
 /// Escribe el elemento `<t>` preservando espacios iniciales o finales ASCII (`shared_strings.c: _write_t`).
@@ -128,10 +128,12 @@ priv fn write_t(mut w: XmlWriter, text: str) {
     let preserve = len > 0 && (is_ascii_space(text.byte(0)) || is_ascii_space(text.byte(len - 1)))
 
     if preserve {
-        xml_data_element(mut w, "t", text, [xml_attr_str("xml:space", "preserve")])
+        w.buf.push_str("<t xml:space=\"preserve\">")
     } else {
-        xml_data_element(mut w, "t", text, [])
+        w.buf.push_str("<t>")
     }
+    push_escaped_data(mut w.buf, text)
+    w.buf.push_str("</t>")
 }
 
 /// Indica si un byte es espacio en blanco ASCII según `isspace` de C (`' '`, `\t`, `\n`, `\v`, `\f`, `\r`).

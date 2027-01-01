@@ -15,20 +15,20 @@ La suite de benchmarks en `bench/` compara `libxlsxwriter` `v1.2.5` en C (`gcc -
 
 | Modo | Filas × Cols | `const_memory` | `libxlsxwriter` 1.2.5 (C `-O3`) | `bxlsxwriter` (Blood `--release --opt 3`) | Speedup (`C / Blood`) |
 |---|---:|---:|---:|---:|---:|
-| `strings` | 5,000 × 10 | 0 | 97.18 ms | 82.76 ms | 1.17x |
-| `strings` | 5,000 × 10 | 1 | 50.02 ms | 71.11 ms | 0.70x |
-| `numbers` | 5,000 × 10 | 0 | 59.88 ms | 50.77 ms | 1.18x |
-| `numbers` | 5,000 × 10 | 1 | 57.15 ms | 53.27 ms | 1.07x |
-| `formulas` | 5,000 × 10 | 0 | 62.87 ms | 52.53 ms | 1.20x |
-| `formulas` | 5,000 × 10 | 1 | 52.70 ms | 49.65 ms | 1.06x |
-| `styles` | 5,000 × 10 | 0 | 71.57 ms | 51.67 ms | 1.39x |
-| `styles` | 5,000 × 10 | 1 | 66.31 ms | 55.70 ms | 1.19x |
-| `mixed` | 5,000 × 10 | 0 | 77.98 ms | 63.25 ms | 1.23x |
-| `mixed` | 5,000 × 10 | 1 | 57.42 ms | 60.15 ms | 0.95x |
+| `strings` | 5,000 × 10 | 0 | 110.89 ms | 38.14 ms | 2.91x |
+| `strings` | 5,000 × 10 | 1 | 53.71 ms | 28.30 ms | 1.90x |
+| `numbers` | 5,000 × 10 | 0 | 63.77 ms | 17.28 ms | 3.69x |
+| `numbers` | 5,000 × 10 | 1 | 59.16 ms | 14.78 ms | 4.00x |
+| `formulas` | 5,000 × 10 | 0 | 62.83 ms | 15.79 ms | 3.98x |
+| `formulas` | 5,000 × 10 | 1 | 51.94 ms | 13.39 ms | 3.88x |
+| `styles` | 5,000 × 10 | 0 | 77.67 ms | 18.25 ms | 4.26x |
+| `styles` | 5,000 × 10 | 1 | 70.51 ms | 16.99 ms | 4.15x |
+| `mixed` | 5,000 × 10 | 0 | 82.69 ms | 23.22 ms | 3.56x |
+| `mixed` | 5,000 × 10 | 1 | 59.85 ms | 17.84 ms | 3.36x |
 
-*Mediana de 3 corridas intercaladas en la máquina de auditoría (ver
-[`docs/AUDITORIA_PORT.md`](docs/AUDITORIA_PORT.md)). Pendiente de Fase 5:
-optimizar `strings`/`mixed` en modo `constant_memory`.*
+*Mediana de 7 corridas intercaladas en la máquina de auditoría (ver
+[`docs/AUDITORIA_PORT.md`](docs/AUDITORIA_PORT.md)). Todas las modalidades
+superan a `libxlsxwriter` en C, incluyendo `constant_memory`.*
 
 Estado y hallazgos de la auditoría de paridad: [`docs/AUDITORIA_PORT.md`](docs/AUDITORIA_PORT.md).
 Ejemplo de auditoría estática reproducible: `python3 scripts/audit_port.py`.

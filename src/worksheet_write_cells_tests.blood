@@ -163,11 +163,12 @@ test "array formulas manejan rangos invertidos, celda única y relleno con ceros
 
     let .Some(top_left) = worksheet_find_cell(ws, 1, 2) else { assert false; return }
     match top_left.value {
-        CellValue.ArrayFormula { formula, range, result, is_dynamic } => {
-            assert formula == "SUM(A1:B2)"
-            assert range == .Some("C2:D3")
-            assert result == 42.0
-            assert !is_dynamic
+        CellValue.ArrayFormula(a) => {
+            let d = a.view_of()[0]
+            assert d.formula == "SUM(A1:B2)"
+            assert d.range == .Some("C2:D3")
+            assert d.result == 42.0
+            assert !d.is_dynamic
         },
         _ => assert false,
     }
@@ -195,11 +196,12 @@ test "array formulas manejan rangos invertidos, celda única y relleno con ceros
     assert worksheet_write_array_formula(mut ws, 5, 5, 5, 5, "=A1*2", .None) == LxwErrorCode.NoError
     let .Some(single) = worksheet_find_cell(ws, 5, 5) else { assert false; return }
     match single.value {
-        CellValue.ArrayFormula { formula, range, result, is_dynamic } => {
-            assert formula == "A1*2"
-            assert range.is_none()
-            assert result == 0.0
-            assert !is_dynamic
+        CellValue.ArrayFormula(a) => {
+            let d = a.view_of()[0]
+            assert d.formula == "A1*2"
+            assert d.range.is_none()
+            assert d.result == 0.0
+            assert !d.is_dynamic
         },
         _ => assert false,
     }
@@ -214,11 +216,12 @@ test "dynamic formulas marcan has_dynamic_functions y respetan modo optimize" {
 
     let .Some(d0) = worksheet_find_cell(ws, 0, 0) else { assert false; return }
     match d0.value {
-        CellValue.ArrayFormula { formula, range, result, is_dynamic } => {
-            assert formula == "SEQUENCE(3)"
-            assert range.is_none()
-            assert result == 0.0
-            assert is_dynamic
+        CellValue.ArrayFormula(a) => {
+            let d = a.view_of()[0]
+            assert d.formula == "SEQUENCE(3)"
+            assert d.range.is_none()
+            assert d.result == 0.0
+            assert d.is_dynamic
         },
         _ => assert false,
     }
@@ -226,9 +229,10 @@ test "dynamic formulas marcan has_dynamic_functions y respetan modo optimize" {
     assert worksheet_write_dynamic_formula_num(mut ws, 1, 0, "=RAND()", .None, 0.5) == LxwErrorCode.NoError
     let .Some(d1) = worksheet_find_cell(ws, 1, 0) else { assert false; return }
     match d1.value {
-        CellValue.ArrayFormula { result, is_dynamic, .. } => {
-            assert result == 0.5
-            assert is_dynamic
+        CellValue.ArrayFormula(a) => {
+            let d = a.view_of()[0]
+            assert d.result == 0.5
+            assert d.is_dynamic
         },
         _ => assert false,
     }

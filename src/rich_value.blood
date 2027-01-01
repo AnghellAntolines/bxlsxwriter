@@ -59,19 +59,17 @@ priv fn rich_value_from_workbook(wb: WorkbookData) -> RichValue {
     }
     let i: u64 = 0
     while i < wb.sheets.len() {
-        match wb.sheets[i] {
-            SheetRef.Chartsheet(_) => {}
-            SheetRef.Worksheet(ws) => {
-                let j: u64 = 0
-                while j < ws.embedded_image_props.len() {
-                    let props = ws.embedded_image_props[j]
-                    rv.images.push(RichValueImage {
-                        is_duplicate: props.is_duplicate,
-                        decorative: props.decorative,
-                        description: props.description.clone(),
-                    })
-                    j += 1
-                }
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
+            let j: u64 = 0
+            while j < ws.embedded_image_props.len() {
+                let props = ws.embedded_image_props[j]
+                rv.images.push(RichValueImage {
+                    is_duplicate: props.is_duplicate,
+                    decorative: props.decorative,
+                    description: props.description.clone(),
+                })
+                j += 1
             }
         }
         i += 1

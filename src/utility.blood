@@ -319,17 +319,31 @@ priv fn utf8_strlen(s: str) -> u64 {
 }
 
 /// Cuenta las unidades UTF-16 de una cadena UTF-8 según los límites de Excel (`utility.c: lxw_utf16_strlen`).
+@inline
 priv fn utf16_strlen(s: str) -> u64 {
     let len = s.len()
-    let unit_count: u64 = 0
-    for i in 0..len {
-        let b = s.byte(i)
+    let bytes: [u8] = s
+    // Camino rápido ASCII: cada byte es una unidad UTF-16.
+    let i: u64 = 0
+    while i < len {
+        if bytes[i] >= 0x80 {
+            break
+        }
+        i += 1
+    }
+    if i == len {
+        return len
+    }
+    let unit_count: u64 = i
+    while i < len {
+        let b = bytes[i]
         if (b & 0xC0) != 0x80 {
             unit_count += 1
         }
         if (b & 0xF8) == 0xF0 {
             unit_count += 1
         }
+        i += 1
     }
     unit_count
 }

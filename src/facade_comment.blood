@@ -157,9 +157,8 @@ pub fn Workbook.write_comment_spec(
     let r = to_row(row)?
     let c = to_col(col)?
     let opts = comment_spec_to_options(spec)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_comment_opt(mut ws, r, c, text, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_comment_opt(mut wb.inner.sheets[ws_idx], r, c, text, .Some(opts))
     check_lxw_error(err, "Error al escribir comentario en (${row}, ${col})")?
 }
 

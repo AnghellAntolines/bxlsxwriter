@@ -15,39 +15,13 @@ priv struct DefinedName {
     priv normalised_sheetname: str,
 }
 
-/// Hoja de gráfico (`chartsheet.h: struct lxw_chartsheet`).
-priv struct ChartsheetData {
-    priv name: str,
-    priv quoted_name: str,
-    priv index: u16,
-    priv hidden: bool,
-    priv ws: WorksheetData,
-}
-
-/// Crea un `ChartsheetData` vacío usado como marcador temporal en extracciones de hojas.
-priv fn chartsheet_placeholder() -> ChartsheetData {
-    ChartsheetData {
-        name: "",
-        quoted_name: "",
-        index: 0,
-        hidden: false,
-        ws: worksheet_data_new(0, "", ""),
-    }
-}
-
-/// Referencia unificada a una hoja de cálculo o de gráfico (`workbook.h: struct lxw_sheet`).
-priv enum SheetRef {
-    Worksheet(WorksheetData),
-    Chartsheet(ChartsheetData),
-}
-
 /// Estado completo en memoria de un libro Excel (`workbook.h: struct lxw_workbook`).
 priv struct WorkbookData {
     priv filename: Option<str>,
     priv constant_memory: bool,
     priv use_zip64: bool,
 
-    priv sheets: Vec<SheetRef>,
+    priv sheets: Vec<WorksheetData>,
     priv num_sheets: u16,
     priv num_worksheets: u16,
     priv num_chartsheets: u16,
@@ -124,7 +98,7 @@ priv fn workbook_new_opt(
         constant_memory: constant_memory,
         use_zip64: use_zip64,
 
-        sheets: Vec.new<SheetRef>(),
+        sheets: Vec.new<WorksheetData>(),
         num_sheets: 0,
         num_worksheets: 0,
         num_chartsheets: 0,
@@ -261,7 +235,7 @@ priv fn workbook_add_worksheet(
     ws.default_url_format = wb.default_url_format
 
     let idx = wb.sheets.len()
-    wb.sheets.push(SheetRef.Worksheet(move ws))
+    wb.sheets.push(move ws)
     wb.num_worksheets += 1
     wb.num_sheets += 1
 
@@ -292,7 +266,7 @@ priv fn workbook_add_chartsheet(
     let cs = chartsheet_new(wb.num_sheets, name, quoted_name)
 
     let idx = wb.sheets.len()
-    wb.sheets.push(SheetRef.Chartsheet(move cs))
+    wb.sheets.push(move cs)
     wb.num_chartsheets += 1
     wb.num_sheets += 1
 
@@ -302,11 +276,9 @@ priv fn workbook_add_chartsheet(
 /// Busca una hoja de cálculo por nombre sin distinguir mayúsculas/minúsculas ASCII (`workbook.c: workbook_get_worksheet_by_name`).
 priv fn workbook_get_worksheet_by_name(wb: WorkbookData, name: str) -> Option<SheetId> {
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
-                if std.text.eq_ignore_ascii_case(ws.name, name) {
-                    return .Some(sheet_id_new(i))
-                }
+        if wb.sheets.get_view(i) is .Some(ws) {
+            if !ws.is_chartsheet && std.text.eq_ignore_ascii_case(ws.name, name) {
+                return .Some(sheet_id_new(i))
             }
         }
     }
@@ -316,11 +288,9 @@ priv fn workbook_get_worksheet_by_name(wb: WorkbookData, name: str) -> Option<Sh
 /// Busca una hoja de gráfico por nombre sin distinguir mayúsculas/minúsculas ASCII (`workbook.c: workbook_get_chartsheet_by_name`).
 priv fn workbook_get_chartsheet_by_name(wb: WorkbookData, name: str) -> Option<SheetId> {
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Chartsheet(cs) {
-                if std.text.eq_ignore_ascii_case(cs.name, name) {
-                    return .Some(sheet_id_new(i))
-                }
+        if wb.sheets.get_view(i) is .Some(ws) {
+            if ws.is_chartsheet && std.text.eq_ignore_ascii_case(ws.name, name) {
+                return .Some(sheet_id_new(i))
             }
         }
     }
@@ -353,10 +323,11 @@ priv fn workbook_num_sheets(wb: WorkbookData) -> u16 {
 /// Devuelve una vista de solo lectura de la hoja de cálculo indicada por `SheetId`.
 priv fn workbook_worksheet(wb: WorkbookData, id: SheetId) -> Option<view WorksheetData> {
     let idx = sheet_id_u64(id)
-    let .Some(sheet_ref) = wb.sheets.get_view(idx) else { return .None }
-    match sheet_ref {
-        SheetRef.Worksheet(ws) => .Some(ws),
-        SheetRef.Chartsheet(_) => .None,
+    let .Some(ws) = wb.sheets.get_view(idx) else { return .None }
+    if ws.is_chartsheet {
+        .None
+    } else {
+        .Some(ws)
     }
 }
 
@@ -368,21 +339,8 @@ priv fn workbook_with_worksheet_mut<T>(
 ) -> Option<T> {
     let idx = sheet_id_u64(id)
     let .Some(sr) = wb.sheets.get_view(idx) else { return .None }
-    if sr is SheetRef.Chartsheet(_) {
+    if sr.is_chartsheet {
         return .None
     }
-
-    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
-    let old = wb.sheets.replace(idx, move placeholder) catch { NotFound {} => return .None }
-    match move old {
-        SheetRef.Worksheet(ws) => {
-            let res = f(mut ws)
-            let _ = wb.sheets.replace(idx, SheetRef.Worksheet(move ws)) catch { NotFound {} => return .None }
-            .Some(res)
-        },
-        SheetRef.Chartsheet(cs) => {
-            let _ = wb.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch { NotFound {} => return .None }
-            .None
-        },
-    }
+    .Some(f(mut wb.sheets[idx]))
 }

@@ -199,14 +199,15 @@ priv fn worksheet_prepare_vml_objects(
     for r_idx in 0..ws.comments.len() {
         for c_idx in 0..ws.comments[r_idx].cells.len() {
             let cell = ws.comments[r_idx].cells[c_idx]
-            if cell.value is CellValue.Comment { text, author, options } {
+            if cell.value is CellValue.Comment(comment_box) {
+                let data = comment_box.view_of()[0]
                 let (c_obj, v_obj) = build_comment_and_vml(
                     ws,
                     cell.row_num,
                     cell.col_num,
-                    text,
-                    author,
-                    options,
+                    data.text,
+                    data.author,
+                    data.options,
                 )
                 ws.comment_objs.push(move c_obj)
                 ws.vml_comment_objs.push(move v_obj)

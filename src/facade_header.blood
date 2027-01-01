@@ -93,9 +93,8 @@ pub fn Workbook.set_header(
     sheet: SheetId,
     text: str,
 ) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_header(mut ws, text)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_header(mut wb.inner.sheets[ws_idx], text)
     check_lxw_error(err, "Error al establecer encabezado de página")?
 }
 
@@ -105,9 +104,8 @@ pub fn Workbook.set_footer(
     sheet: SheetId,
     text: str,
 ) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_footer(mut ws, text)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_footer(mut wb.inner.sheets[ws_idx], text)
     check_lxw_error(err, "Error al establecer pie de página")?
 }
 
@@ -119,9 +117,8 @@ pub fn Workbook.set_header_opt(
     spec: HeaderFooterSpec,
 ) needs { std.sys.Fs } fails { XlsxError } {
     let opts = header_footer_build_options(spec)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_header_opt(mut ws, text, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_header_opt(mut wb.inner.sheets[ws_idx], text, .Some(opts))
     check_lxw_error(err, "Error al establecer encabezado de página con opciones")?
 }
 
@@ -133,9 +130,8 @@ pub fn Workbook.set_footer_opt(
     spec: HeaderFooterSpec,
 ) needs { std.sys.Fs } fails { XlsxError } {
     let opts = header_footer_build_options(spec)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_footer_opt(mut ws, text, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_footer_opt(mut wb.inner.sheets[ws_idx], text, .Some(opts))
     check_lxw_error(err, "Error al establecer pie de página con opciones")?
 }
 
@@ -156,9 +152,8 @@ pub fn Workbook.set_background(
             detail: "No se pudo leer la imagen de fondo '${path}': ${io_err}",
         },
     }
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_background(mut ws, path, raw.view_of())
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_background(mut wb.inner.sheets[ws_idx], path, raw.view_of())
     check_lxw_error(err, "Error al establecer imagen de fondo '${path}'")?
 }
 
@@ -168,8 +163,7 @@ pub fn Workbook.set_background_buffer(
     sheet: SheetId,
     data: [u8],
 ) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_background_buffer(mut ws, data)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_background_buffer(mut wb.inner.sheets[ws_idx], data)
     check_lxw_error(err, "Error al establecer imagen de fondo desde buffer")?
 }

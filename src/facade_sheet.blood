@@ -197,36 +197,25 @@ pub fn ProtectionSpec.no_objects(move s: ProtectionSpec, enable: bool) -> Protec
 }
 
 /// Toma temporalmente una `ChartsheetData` del libro.
-priv fn take_chartsheet(mut wb: Workbook, sheet: SheetId) -> ChartsheetData fails { XlsxError } {
+priv fn take_chartsheet(mut wb: Workbook, sheet: SheetId) -> WorksheetData fails { XlsxError } {
     let idx = sheet_id_u64(sheet)
     let .Some(sr) = wb.inner.sheets.get_view(idx) else {
         fail xlsx_error(LxwErrorCode.WorksheetIndexOutOfRange, "La hoja no existe en el libro")
     }
-    if sr is SheetRef.Worksheet(_) {
+    if !sr.is_chartsheet {
         fail xlsx_error(LxwErrorCode.ParameterValidation, "La hoja indicada no es una hoja de gráfico")
     }
-    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
+    let placeholder = worksheet_data_new(0, "", "")
     let old = wb.inner.sheets.replace(idx, move placeholder) catch {
         NotFound {} => fail xlsx_error(LxwErrorCode.WorksheetIndexOutOfRange, "La hoja no existe en el libro"),
     }
-    match move old {
-        SheetRef.Chartsheet(cs) => cs,
-        SheetRef.Worksheet(ws) => {
-            let _ = wb.inner.sheets.replace(idx, SheetRef.Worksheet(move ws)) catch {
-                NotFound {} => fail xlsx_error(
-                    LxwErrorCode.WorksheetIndexOutOfRange,
-                    "La hoja no existe en el libro",
-                ),
-            }
-            fail xlsx_error(LxwErrorCode.ParameterValidation, "La hoja indicada no es una hoja de gráfico")
-        },
-    }
+    old
 }
 
 /// Reinserta una `ChartsheetData` en el libro.
-priv fn put_chartsheet(mut wb: Workbook, sheet: SheetId, move cs: ChartsheetData) {
+priv fn put_chartsheet(mut wb: Workbook, sheet: SheetId, move cs: WorksheetData) {
     let idx = sheet_id_u64(sheet)
-    let _ = wb.inner.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch {
+    let _ = wb.inner.sheets.replace(idx, move cs) catch {
         NotFound {} => return,
     }
 }
@@ -249,9 +238,8 @@ pub fn Workbook.ignore_errors(
         IgnoredError.CalculatedColumn => IgnoreError.CalculatedColumn,
         IgnoredError.TwoDigitTextYear => IgnoreError.TwoDigitTextYear,
     }
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_ignore_errors(mut ws, internal, range)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_ignore_errors(mut wb.inner.sheets[ws_idx], internal, range)
     check_lxw_error(err, "Error al ignorar advertencia en '${range}'")?
 }
 
@@ -264,23 +252,20 @@ pub fn Workbook.protect_with_options(
 ) fails { XlsxError } {
     let pw: Option<str> = if password.is_empty() { .None } else { .Some(password.clone()) }
     let opts = protection_from_spec(spec)
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_protect(mut ws, pw, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_protect(mut wb.inner.sheets[ws_idx], pw, .Some(opts))
 }
 
 /// Establece el tipo de papel de impresión.
 pub fn Workbook.set_paper(mut wb: Workbook, sheet: SheetId, paper_size: u8) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_paper(mut ws, paper_size)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_paper(mut wb.inner.sheets[ws_idx], paper_size)
 }
 
 /// Imprime las páginas de izquierda a derecha y luego hacia abajo.
 pub fn Workbook.print_across(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_print_across(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_print_across(mut wb.inner.sheets[ws_idx])
 }
 
 /// Ajusta la impresión a `width` páginas de ancho por `height` de alto.
@@ -290,30 +275,26 @@ pub fn Workbook.fit_to_pages(
     width: u16,
     height: u16,
 ) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_fit_to_pages(mut ws, width, height)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_fit_to_pages(mut wb.inner.sheets[ws_idx], width, height)
 }
 
 /// Establece la escala de impresión (10..=400).
 pub fn Workbook.set_print_scale(mut wb: Workbook, sheet: SheetId, scale: u16) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_print_scale(mut ws, scale)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_print_scale(mut wb.inner.sheets[ws_idx], scale)
 }
 
 /// Establece el número de primera página impresa.
 pub fn Workbook.set_start_page(mut wb: Workbook, sheet: SheetId, start_page: u16) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_start_page(mut ws, start_page)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_start_page(mut wb.inner.sheets[ws_idx], start_page)
 }
 
 /// Activa la impresión en blanco y negro.
 pub fn Workbook.print_black_and_white(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_print_black_and_white(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_print_black_and_white(mut wb.inner.sheets[ws_idx])
 }
 
 /// Configura la visibilidad de cuadrículas.
@@ -328,51 +309,44 @@ pub fn Workbook.gridlines(
         GridlinesOption.ShowPrint => Gridlines.ShowPrintGridlines,
         GridlinesOption.ShowAll => Gridlines.ShowAllGridlines,
     }
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_gridlines(mut ws, internal)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_gridlines(mut wb.inner.sheets[ws_idx], internal)
 }
 
 /// Centra la página horizontalmente al imprimir.
 pub fn Workbook.center_horizontally(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_center_horizontally(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_center_horizontally(mut wb.inner.sheets[ws_idx])
 }
 
 /// Centra la página verticalmente al imprimir.
 pub fn Workbook.center_vertically(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_center_vertically(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_center_vertically(mut wb.inner.sheets[ws_idx])
 }
 
 /// Imprime encabezados de fila y columna.
 pub fn Workbook.print_row_col_headers(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_print_row_col_headers(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_print_row_col_headers(mut wb.inner.sheets[ws_idx])
 }
 
 /// Oculta los valores cero.
 pub fn Workbook.hide_zero(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_hide_zero(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_hide_zero(mut wb.inner.sheets[ws_idx])
 }
 
 /// Establece el sentido de derecha a izquierda.
 pub fn Workbook.right_to_left(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_right_to_left(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_right_to_left(mut wb.inner.sheets[ws_idx])
 }
 
 /// Activa la vista de diseño de página.
 pub fn Workbook.set_page_view(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_page_view(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_page_view(mut wb.inner.sheets[ws_idx])
 }
 
 /// Define saltos de página horizontales (filas base 0).
@@ -385,9 +359,8 @@ pub fn Workbook.set_h_pagebreaks(
     for i in 0..rows.len() {
         breaks.push(to_row(rows[i])?)
     }
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_h_pagebreaks(mut ws, breaks.view_of())
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_h_pagebreaks(mut wb.inner.sheets[ws_idx], breaks.view_of())
     check_lxw_error(err, "Error al definir saltos horizontales")?
 }
 
@@ -401,9 +374,8 @@ pub fn Workbook.set_v_pagebreaks(
     for i in 0..cols.len() {
         breaks.push(to_col(cols[i])?)
     }
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_v_pagebreaks(mut ws, breaks.view_of())
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_v_pagebreaks(mut wb.inner.sheets[ws_idx], breaks.view_of())
     check_lxw_error(err, "Error al definir saltos verticales")?
 }
 
@@ -421,9 +393,8 @@ pub fn Workbook.freeze_panes_opt(
     let fc = to_col(first_col)?
     let tr = to_row(top_row)?
     let lc = to_col(left_col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_freeze_panes_opt(mut ws, fr, fc, tr, lc, if split { 1 } else { 0 })
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_freeze_panes_opt(mut wb.inner.sheets[ws_idx], fr, fc, tr, lc, if split { 1 } else { 0 })
 }
 
 /// Configura paneles divididos con posición inicial opcional.
@@ -437,9 +408,8 @@ pub fn Workbook.split_panes_opt(
 ) fails { XlsxError } {
     let tr = to_row(top_row)?
     let lc = to_col(left_col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_split_panes_opt(mut ws, y_split, x_split, tr, lc)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_split_panes_opt(mut wb.inner.sheets[ws_idx], y_split, x_split, tr, lc)
 }
 
 /// Selecciona un rango de celdas `(first_row, first_col)-(last_row, last_col)`.
@@ -455,9 +425,8 @@ pub fn Workbook.set_selection(
     let c1 = to_col(first_col)?
     let r2 = to_row(last_row)?
     let c2 = to_col(last_col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_selection(mut ws, r1, c1, r2, c2)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_selection(mut wb.inner.sheets[ws_idx], r1, c1, r2, c2)
     check_lxw_error(err, "Error al seleccionar rango")?
 }
 
@@ -468,9 +437,8 @@ pub fn Workbook.set_selection_a1(
     range: str,
 ) fails { XlsxError } {
     let (r1, c1, r2, c2) = parse_range_a1(range)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_selection(mut ws, r1, c1, r2, c2)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_selection(mut wb.inner.sheets[ws_idx], r1, c1, r2, c2)
     check_lxw_error(err, "Error al seleccionar rango '${range}'")?
 }
 
@@ -483,9 +451,8 @@ pub fn Workbook.set_top_left_cell(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_top_left_cell(mut ws, r, c)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_top_left_cell(mut wb.inner.sheets[ws_idx], r, c)
 }
 
 /// Especificación de las opciones de esquema/outline de una hoja.
@@ -537,15 +504,14 @@ pub fn Workbook.outline_settings(
     sheet: SheetId,
     settings: OutlineSettings,
 ) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
+    let ws_idx = worksheet_index(wb, sheet)?
     worksheet_outline_settings(
-        mut ws,
+        mut wb.inner.sheets[ws_idx],
         settings.visible,
         settings.symbols_below,
         settings.symbols_right,
         settings.auto_style,
     )
-    put_worksheet(mut wb, sheet, move ws)
 }
 
 /// Especificación de opciones de fila o columna (oculta, nivel y colapso).
@@ -598,9 +564,8 @@ pub fn Workbook.set_row_opt(
         level: options.level,
         collapsed: options.collapsed,
     }
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_row_opt(mut ws, r, height, format, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_row_opt(mut wb.inner.sheets[ws_idx], r, height, format, .Some(opts))
     check_lxw_error(err, "Error al configurar fila ${row} con opciones")?
 }
 
@@ -621,9 +586,8 @@ pub fn Workbook.set_column_opt(
         level: options.level,
         collapsed: options.collapsed,
     }
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_column_opt(mut ws, c1, c2, width, format, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_column_opt(mut wb.inner.sheets[ws_idx], c1, c2, width, format, .Some(opts))
     check_lxw_error(err, "Error al configurar columna ${first_col} con opciones")?
 }
 
@@ -634,9 +598,8 @@ pub fn Workbook.set_default_row(
     height: f64,
     hide_unused_rows: bool,
 ) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_default_row(mut ws, height, hide_unused_rows)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_default_row(mut wb.inner.sheets[ws_idx], height, hide_unused_rows)
 }
 
 // ----------------------------------------------------------------------------
@@ -645,40 +608,36 @@ pub fn Workbook.set_default_row(
 
 /// Selecciona una hoja de gráfico.
 pub fn Workbook.select_chartsheet(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
-    chartsheet_select(mut cs)
-    put_chartsheet(mut wb, sheet, move cs)
+    let cs_idx = chartsheet_index(wb, sheet)?
+    chartsheet_select(mut wb.inner.sheets[cs_idx])
 }
 
 /// Activa una hoja de gráfico.
 pub fn Workbook.activate_chartsheet(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
-    let idx = cs.index
+    let cs_idx = chartsheet_index(wb, sheet)?
+    let idx = wb.inner.sheets[cs_idx].index
     let active_sheet: u16 = 0
-    chartsheet_activate(mut cs, mut active_sheet)
-    put_chartsheet(mut wb, sheet, move cs)
+    chartsheet_activate(mut wb.inner.sheets[cs_idx], mut active_sheet)
     wb.inner.active_sheet = idx
 }
 
 /// Oculta una hoja de gráfico.
 pub fn Workbook.hide_chartsheet(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
-    let idx = cs.index
+    let cs_idx = chartsheet_index(wb, sheet)?
+    let idx = wb.inner.sheets[cs_idx].index
     let active_sheet: u16 = if wb.inner.active_sheet == idx { idx } else { 0 }
     let first_sheet: u16 = if wb.inner.first_sheet == idx { idx } else { 0 }
-    chartsheet_hide(mut cs, mut active_sheet, mut first_sheet)
-    put_chartsheet(mut wb, sheet, move cs)
+    chartsheet_hide(mut wb.inner.sheets[cs_idx], mut active_sheet, mut first_sheet)
     if wb.inner.active_sheet == idx { wb.inner.active_sheet = 0 }
     if wb.inner.first_sheet == idx { wb.inner.first_sheet = 0 }
 }
 
 /// Fija una hoja de gráfico como primera pestaña visible.
 pub fn Workbook.set_first_sheet_chartsheet(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
-    let idx = cs.index
+    let cs_idx = chartsheet_index(wb, sheet)?
+    let idx = wb.inner.sheets[cs_idx].index
     let first_sheet: u16 = 0
-    chartsheet_set_first_sheet(mut cs, mut first_sheet)
-    put_chartsheet(mut wb, sheet, move cs)
+    chartsheet_set_first_sheet(mut wb.inner.sheets[cs_idx], mut first_sheet)
     wb.inner.first_sheet = idx
 }
 
@@ -688,9 +647,8 @@ pub fn Workbook.set_chartsheet_zoom(
     sheet: SheetId,
     scale: u16,
 ) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
-    chartsheet_set_zoom(mut cs, scale)
-    put_chartsheet(mut wb, sheet, move cs)
+    let cs_idx = chartsheet_index(wb, sheet)?
+    chartsheet_set_zoom(mut wb.inner.sheets[cs_idx], scale)
 }
 
 /// Establece el papel de una hoja de gráfico.
@@ -699,9 +657,8 @@ pub fn Workbook.set_chartsheet_paper(
     sheet: SheetId,
     paper_size: u8,
 ) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
-    chartsheet_set_paper(mut cs, paper_size)
-    put_chartsheet(mut wb, sheet, move cs)
+    let cs_idx = chartsheet_index(wb, sheet)?
+    chartsheet_set_paper(mut wb.inner.sheets[cs_idx], paper_size)
 }
 
 /// Establece márgenes de una hoja de gráfico.
@@ -713,9 +670,8 @@ pub fn Workbook.set_chartsheet_margins(
     top: f64,
     bottom: f64,
 ) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
-    chartsheet_set_margins(mut cs, left, right, top, bottom)
-    put_chartsheet(mut wb, sheet, move cs)
+    let cs_idx = chartsheet_index(wb, sheet)?
+    chartsheet_set_margins(mut wb.inner.sheets[cs_idx], left, right, top, bottom)
 }
 
 /// Configura orientación vertical u horizontal de una hoja de gráfico.
@@ -724,13 +680,12 @@ pub fn Workbook.set_chartsheet_orientation(
     sheet: SheetId,
     landscape: bool,
 ) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
+    let cs_idx = chartsheet_index(wb, sheet)?
     if landscape {
-        chartsheet_set_landscape(mut cs)
+        chartsheet_set_landscape(mut wb.inner.sheets[cs_idx])
     } else {
-        chartsheet_set_portrait(mut cs)
+        chartsheet_set_portrait(mut wb.inner.sheets[cs_idx])
     }
-    put_chartsheet(mut wb, sheet, move cs)
 }
 
 /// Establece el encabezado de una hoja de gráfico.
@@ -739,9 +694,8 @@ pub fn Workbook.set_chartsheet_header(
     sheet: SheetId,
     text: str,
 ) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
-    let err = chartsheet_set_header(mut cs, text)
-    put_chartsheet(mut wb, sheet, move cs)
+    let cs_idx = chartsheet_index(wb, sheet)?
+    let err = chartsheet_set_header(mut wb.inner.sheets[cs_idx], text)
     check_lxw_error(err, "Error al establecer encabezado de chartsheet")?
 }
 
@@ -751,9 +705,8 @@ pub fn Workbook.set_chartsheet_footer(
     sheet: SheetId,
     text: str,
 ) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
-    let err = chartsheet_set_footer(mut cs, text)
-    put_chartsheet(mut wb, sheet, move cs)
+    let cs_idx = chartsheet_index(wb, sheet)?
+    let err = chartsheet_set_footer(mut wb.inner.sheets[cs_idx], text)
     check_lxw_error(err, "Error al establecer pie de chartsheet")?
 }
 
@@ -765,9 +718,8 @@ pub fn Workbook.set_chartsheet_header_opt(
     spec: HeaderFooterSpec,
 ) needs { std.sys.Fs } fails { XlsxError } {
     let opts = header_footer_build_options(spec)?
-    let cs = take_chartsheet(mut wb, sheet)?
-    let err = chartsheet_set_header_opt(mut cs, text, .Some(opts))
-    put_chartsheet(mut wb, sheet, move cs)
+    let cs_idx = chartsheet_index(wb, sheet)?
+    let err = chartsheet_set_header_opt(mut wb.inner.sheets[cs_idx], text, .Some(opts))
     check_lxw_error(err, "Error al establecer encabezado de chartsheet con opciones")?
 }
 
@@ -779,9 +731,8 @@ pub fn Workbook.set_chartsheet_footer_opt(
     spec: HeaderFooterSpec,
 ) needs { std.sys.Fs } fails { XlsxError } {
     let opts = header_footer_build_options(spec)?
-    let cs = take_chartsheet(mut wb, sheet)?
-    let err = chartsheet_set_footer_opt(mut cs, text, .Some(opts))
-    put_chartsheet(mut wb, sheet, move cs)
+    let cs_idx = chartsheet_index(wb, sheet)?
+    let err = chartsheet_set_footer_opt(mut wb.inner.sheets[cs_idx], text, .Some(opts))
     check_lxw_error(err, "Error al establecer pie de chartsheet con opciones")?
 }
 
@@ -794,9 +745,8 @@ pub fn Workbook.protect_chartsheet(
 ) fails { XlsxError } {
     let pw: Option<str> = if password.is_empty() { .None } else { .Some(password.clone()) }
     let opts = protection_from_spec(spec)
-    let cs = take_chartsheet(mut wb, sheet)?
-    chartsheet_protect(mut cs, pw, .Some(opts))
-    put_chartsheet(mut wb, sheet, move cs)
+    let cs_idx = chartsheet_index(wb, sheet)?
+    chartsheet_protect(mut wb.inner.sheets[cs_idx], pw, .Some(opts))
 }
 
 /// Asigna el color de pestaña de una hoja de gráfico.
@@ -805,7 +755,6 @@ pub fn Workbook.set_chartsheet_tab_color(
     sheet: SheetId,
     color: Color,
 ) fails { XlsxError } {
-    let cs = take_chartsheet(mut wb, sheet)?
-    chartsheet_set_tab_color(mut cs, color.raw)
-    put_chartsheet(mut wb, sheet, move cs)
+    let cs_idx = chartsheet_index(wb, sheet)?
+    chartsheet_set_tab_color(mut wb.inner.sheets[cs_idx], color.raw)
 }

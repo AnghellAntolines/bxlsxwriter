@@ -1348,9 +1348,8 @@ pub fn Workbook.filter_column(
 ) fails { XlsxError } {
     let c = to_col(col)?
     let internal = filter_rule_from_spec(rule)
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_filter_column(mut ws, c, internal)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_filter_column(mut wb.inner.sheets[ws_idx], c, internal)
     check_lxw_error(err, "Error al configurar filtro en la columna ${col}")?
 }
 
@@ -1370,9 +1369,8 @@ pub fn Workbook.filter_column2(
         FilterLogic.And => FilterOperator.And,
         FilterLogic.Or => FilterOperator.Or,
     }
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_filter_column2(mut ws, c, r1, r2, op)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_filter_column2(mut wb.inner.sheets[ws_idx], c, r1, r2, op)
     check_lxw_error(err, "Error al configurar filtro doble en la columna ${col}")?
 }
 
@@ -1384,9 +1382,8 @@ pub fn Workbook.filter_list(
     list: [str],
 ) fails { XlsxError } {
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_filter_list(mut ws, c, list)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_filter_list(mut wb.inner.sheets[ws_idx], c, list)
     check_lxw_error(err, "Error al configurar lista de filtro en la columna ${col}")?
 }
 
@@ -1405,9 +1402,8 @@ pub fn Workbook.add_table(
     let r2 = to_row(last_row)?
     let c2 = to_col(last_col)?
     let opts = table_options_from_spec(spec)
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_add_table_sst(mut ws, mut wb.inner.sst, r1, c1, r2, c2, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_add_table_sst(mut wb.inner.sheets[ws_idx], mut wb.inner.sst, r1, c1, r2, c2, .Some(opts))
     check_lxw_error(err, "Error al añadir tabla en el rango indicado")?
 }
 
@@ -1420,9 +1416,8 @@ pub fn Workbook.add_table_a1(
 ) fails { XlsxError } {
     let (r1, c1, r2, c2) = parse_range_a1(range)?
     let opts = table_options_from_spec(spec)
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_add_table_sst(mut ws, mut wb.inner.sst, r1, c1, r2, c2, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_add_table_sst(mut wb.inner.sheets[ws_idx], mut wb.inner.sst, r1, c1, r2, c2, .Some(opts))
     check_lxw_error(err, "Error al añadir tabla en '${range}'")?
 }
 
@@ -1441,9 +1436,8 @@ pub fn Workbook.add_validation(
     let r2 = to_row(last_row)?
     let c2 = to_col(last_col)?
     let validation = validation_from_spec(spec)
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_data_validation_range(mut ws, r1, c1, r2, c2, validation)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_data_validation_range(mut wb.inner.sheets[ws_idx], r1, c1, r2, c2, validation)
     check_lxw_error(err, "Error al añadir validación de datos")?
 }
 
@@ -1456,9 +1450,8 @@ pub fn Workbook.add_validation_a1(
 ) fails { XlsxError } {
     let (r1, c1, r2, c2) = parse_range_a1(range)?
     let validation = validation_from_spec(spec)
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_data_validation_range(mut ws, r1, c1, r2, c2, validation)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_data_validation_range(mut wb.inner.sheets[ws_idx], r1, c1, r2, c2, validation)
     check_lxw_error(err, "Error al añadir validación de datos en '${range}'")?
 }
 
@@ -1476,9 +1469,8 @@ pub fn Workbook.add_conditional_format(
     let c1 = to_col(first_col)?
     let r2 = to_row(last_row)?
     let c2 = to_col(last_col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_conditional_format_range(mut ws, r1, c1, r2, c2, spec.options)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_conditional_format_range(mut wb.inner.sheets[ws_idx], r1, c1, r2, c2, spec.options)
     check_lxw_error(err, "Error al añadir formato condicional")?
 }
 
@@ -1490,9 +1482,8 @@ pub fn Workbook.add_conditional_format_a1(
     spec: CondFormatSpec,
 ) fails { XlsxError } {
     let (r1, c1, r2, c2) = parse_range_a1(range)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_conditional_format_range(mut ws, r1, c1, r2, c2, spec.options)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_conditional_format_range(mut wb.inner.sheets[ws_idx], r1, c1, r2, c2, spec.options)
     check_lxw_error(err, "Error al añadir formato condicional en '${range}'")?
 }
 
@@ -1509,18 +1500,16 @@ pub fn Workbook.autofilter(
     let c1 = to_col(first_col)?
     let r2 = to_row(last_row)?
     let c2 = to_col(last_col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_autofilter(mut ws, r1, c1, r2, c2)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_autofilter(mut wb.inner.sheets[ws_idx], r1, c1, r2, c2)
     check_lxw_error(err, "Error al configurar autofiltro")?
 }
 
 /// Define el rango de autofiltro con notación A1.
 pub fn Workbook.autofilter_a1(mut wb: Workbook, sheet: SheetId, range: str) fails { XlsxError } {
     let (r1, c1, r2, c2) = parse_range_a1(range)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_autofilter(mut ws, r1, c1, r2, c2)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_autofilter(mut wb.inner.sheets[ws_idx], r1, c1, r2, c2)
     check_lxw_error(err, "Error al configurar autofiltro en '${range}'")?
 }
 
@@ -1534,9 +1523,8 @@ pub fn Workbook.write_comment(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_comment(mut ws, r, c, text)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_comment(mut wb.inner.sheets[ws_idx], r, c, text)
     check_lxw_error(err, "Error al escribir comentario")?
 }
 
@@ -1548,9 +1536,8 @@ pub fn Workbook.write_comment_a1(
     text: str,
 ) fails { XlsxError } {
     let (r, c) = parse_a1(a1)?
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_comment(mut ws, r, c, text)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_write_comment(mut wb.inner.sheets[ws_idx], r, c, text)
     check_lxw_error(err, "Error al escribir comentario en '${a1}'")?
 }
 
@@ -1565,24 +1552,21 @@ pub fn Workbook.write_comment_author(
 ) fails { XlsxError } {
     let r = to_row(row)?
     let c = to_col(col)?
-    let ws = take_worksheet(mut wb, sheet)?
+    let ws_idx = worksheet_index(wb, sheet)?
     let opts = comment_options_default()
     opts.author = .Some(author.clone())
-    let err = worksheet_write_comment_opt(mut ws, r, c, text, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let err = worksheet_write_comment_opt(mut wb.inner.sheets[ws_idx], r, c, text, .Some(opts))
     check_lxw_error(err, "Error al escribir comentario con autor")?
 }
 
 /// Establece el autor por defecto de los comentarios de la hoja.
 pub fn Workbook.set_comments_author(mut wb: Workbook, sheet: SheetId, author: str) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_set_comments_author(mut ws, author)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_set_comments_author(mut wb.inner.sheets[ws_idx], author)
 }
 
 /// Muestra los comentarios de la hoja por defecto.
 pub fn Workbook.show_comments(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    worksheet_show_comments(mut ws)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    worksheet_show_comments(mut wb.inner.sheets[ws_idx])
 }

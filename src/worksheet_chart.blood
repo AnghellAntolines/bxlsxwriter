@@ -116,25 +116,10 @@ priv fn workbook_insert_chart_opt(
     if sidx >= wb.sheets.len() {
         return LxwErrorCode.WorksheetIndexOutOfRange
     }
-    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
-    let old = wb.sheets.replace(sidx, move placeholder) catch {
-        NotFound {} => return LxwErrorCode.WorksheetIndexOutOfRange,
+    if wb.sheets[sidx].is_chartsheet {
+        return LxwErrorCode.ParameterValidation
     }
-    let err = match move old {
-        SheetRef.Worksheet(ws) => {
-            let err = worksheet_insert_chart_opt(mut ws, chart_id, row, col, options)
-            let _ = wb.sheets.replace(sidx, SheetRef.Worksheet(move ws)) catch {
-                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
-            }
-            err
-        },
-        SheetRef.Chartsheet(cs) => {
-            let _ = wb.sheets.replace(sidx, SheetRef.Chartsheet(move cs)) catch {
-                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
-            }
-            LxwErrorCode.ParameterValidation
-        },
-    }
+    let err = worksheet_insert_chart_opt(mut wb.sheets[sidx], chart_id, row, col, options)
     if err == LxwErrorCode.NoError {
         wb.charts[cidx].in_use = true
     }
@@ -295,11 +280,11 @@ priv fn populate_chart_cache(mut chart: Chart, wb: WorkbookData) {
 priv fn workbook_prepare_charts(mut wb: WorkbookData) {
     let chartsheet_flags = Vec.new<(u64, bool)>()
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sr) {
-            if sr is SheetRef.Chartsheet(cs) {
-                for j in 0..cs.ws.chart_data.len() {
-                    let cidx = chart_id_u64(cs.ws.chart_data[j].chart_id)
-                    chartsheet_flags.push((cidx, cs.ws.protection.is_configured))
+        if wb.sheets.get_view(i) is .Some(cs) {
+            if cs.is_chartsheet {
+                for j in 0..cs.chart_data.len() {
+                    let cidx = chart_id_u64(cs.chart_data[j].chart_id)
+                    chartsheet_flags.push((cidx, cs.protection.is_configured))
                 }
             }
         }

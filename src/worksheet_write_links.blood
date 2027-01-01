@@ -149,7 +149,9 @@ priv fn worksheet_write_url_opt(
     }
 
     // Valida la longitud máxima de URL permitida por Excel.
-    if utf16_strlen(url_copy) > ws.max_url_length.to_u64() {
+    if url_copy.len() > ws.max_url_length.to_u64()
+        && utf16_strlen(url_copy) > ws.max_url_length.to_u64()
+    {
         return LxwErrorCode.WorksheetMaxUrlLengthExceeded
     }
 
@@ -167,21 +169,21 @@ priv fn worksheet_write_url_opt(
     }
 
     let cell_value = match link_type {
-        CellType.HyperlinkInternal => CellValue.HyperlinkInternal {
+        CellType.HyperlinkInternal => CellValue.HyperlinkInternal(Box.new(CellLinkData {
             url: url_copy.clone(),
             display: url_string,
             tooltip: tooltip_copy,
-        },
-        CellType.HyperlinkExternal => CellValue.HyperlinkExternal {
+        })),
+        CellType.HyperlinkExternal => CellValue.HyperlinkExternal(Box.new(CellLinkData {
             url: url_copy.clone(),
             display: url_string,
             tooltip: tooltip_copy,
-        },
-        _ => CellValue.HyperlinkUrl {
+        })),
+        _ => CellValue.HyperlinkUrl(Box.new(CellLinkData {
             url: url_copy.clone(),
             display: url_string,
             tooltip: tooltip_copy,
-        },
+        })),
     }
 
     let link_cell = cell_data_new(row, col, move cell_value, .None)
@@ -230,7 +232,7 @@ priv fn worksheet_write_comment_opt(
         return LxwErrorCode.ParameterIsEmpty
     }
 
-    if utf16_strlen(text) > LXW_STR_MAX {
+    if text.len() > LXW_STR_MAX && utf16_strlen(text) > LXW_STR_MAX {
         return LxwErrorCode.MaxStringLengthExceeded
     }
 
@@ -249,11 +251,11 @@ priv fn worksheet_write_comment_opt(
     let comment_cell = cell_data_new(
         row,
         col,
-        CellValue.Comment {
+        CellValue.Comment(Box.new(CellCommentData {
             text: text.clone(),
             author: resolved_author,
             options: opts,
-        },
+        })),
         .None,
     )
     insert_comment_cell(mut ws, move comment_cell)

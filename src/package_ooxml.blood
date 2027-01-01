@@ -15,22 +15,34 @@ priv fn zip_add_or_fail(
     }
 }
 
+/// Agrega `fid` a `ids` solo si aún no fue visto (evita duplicados en hojas grandes).
+@inline
+priv fn push_format_id_unique(mut ids: Vec<FormatId>, mut seen: Set<u64>, fid: FormatId) {
+    if seen.insert(format_id_u64(fid)) {
+        ids.push(fid)
+    }
+}
+
 /// Recolecta todos los `FormatId` referenciados en columnas, filas y celdas de una hoja.
-priv fn collect_worksheet_format_ids(ws: WorksheetData, mut ids: Vec<FormatId>) {
+priv fn collect_worksheet_format_ids(
+    ws: WorksheetData,
+    mut ids: Vec<FormatId>,
+    mut seen: Set<u64>,
+) {
     if ws.optimize {
         // En constant_memory las filas ya se volcaron y sus formatos se registraron en orden
         // de uso; las columnas se resuelven después al ensamblar `<cols>` (como en C).
         for i in 0..ws.optimize_used_formats.len() {
-            ids.push(ws.optimize_used_formats[i])
+            push_format_id_unique(mut ids, mut seen, ws.optimize_used_formats[i])
         }
         for i in 0..ws.col_options.len() {
             if ws.col_options[i].format is .Some(fid) {
-                ids.push(fid)
+                push_format_id_unique(mut ids, mut seen, fid)
             }
         }
         for i in 0..ws.col_formats.len() {
             if ws.col_formats[i] is .Some(fid) {
-                ids.push(fid)
+                push_format_id_unique(mut ids, mut seen, fid)
             }
         }
         return
@@ -38,23 +50,23 @@ priv fn collect_worksheet_format_ids(ws: WorksheetData, mut ids: Vec<FormatId>) 
 
     for i in 0..ws.col_options.len() {
         if ws.col_options[i].format is .Some(fid) {
-            ids.push(fid)
+            push_format_id_unique(mut ids, mut seen, fid)
         }
     }
 
     for i in 0..ws.col_formats.len() {
         if ws.col_formats[i] is .Some(fid) {
-            ids.push(fid)
+            push_format_id_unique(mut ids, mut seen, fid)
         }
     }
 
     for i in 0..ws.rows.len() {
         if ws.rows[i].format is .Some(fid) {
-            ids.push(fid)
+            push_format_id_unique(mut ids, mut seen, fid)
         }
         for j in 0..ws.rows[i].cells.len() {
             if ws.rows[i].cells[j].format is .Some(fid) {
-                ids.push(fid)
+                push_format_id_unique(mut ids, mut seen, fid)
             }
         }
     }
@@ -88,8 +100,8 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
             wb.vba_codename = .Some("ThisWorkbook")
         }
         for i in 0..wb.sheets.len() {
-            if wb.sheets.get_view(i) is .Some(sheet_ref) {
-                if sheet_ref is SheetRef.Worksheet(ws) && ws.vba_codename.is_none() {
+            if wb.sheets.get_view(i) is .Some(ws) {
+                if !ws.is_chartsheet && ws.vba_codename.is_none() {
                     let default_name = "Sheet${ws.index + 1}"
                     let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>
                         ws.vba_codename = .Some(default_name.clone())
@@ -100,14 +112,15 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
     }
 
     let used_ids = Vec.new<FormatId>()
+    let used_seen = Set.new<u64>()
     let dxf_ids = Vec.new<FormatId>()
     let has_dynamic = false
     let has_embedded = false
 
     // En constant_memory volcar la última fila activa antes de recolectar formatos usados.
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) && ws.optimize {
+        if wb.sheets.get_view(i) is .Some(ws) {
+            if !ws.is_chartsheet && ws.optimize {
                 let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>
                     worksheet_optimize_finalize(mut ws)
                 })
@@ -125,9 +138,9 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
                 ws.active = true
             }
         })
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
-                collect_worksheet_format_ids(ws, mut used_ids)
+        if wb.sheets.get_view(i) is .Some(ws) {
+            if !ws.is_chartsheet {
+                collect_worksheet_format_ids(ws, mut used_ids, mut used_seen)
                 for j in 0..ws.conditional_formats.len() {
                     if ws.conditional_formats[j].format is .Some(fid) {
                         dxf_ids.push(fid)
@@ -244,38 +257,26 @@ priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
     let chartsheet_index: u32 = 1
 
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            match sheet_ref {
-                SheetRef.Worksheet(_) => {
-                    content_types_add_worksheet_name(
-                        mut ct,
-                        "/xl/worksheets/sheet${worksheet_index}.xml",
-                    )
-                    worksheet_index += 1
-                },
-                SheetRef.Chartsheet(_) => {
-                    content_types_add_chartsheet_name(
-                        mut ct,
-                        "/xl/chartsheets/sheet${chartsheet_index}.xml",
-                    )
-                    chartsheet_index += 1
-                },
-            }
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
+            content_types_add_worksheet_name(
+                mut ct,
+                "/xl/worksheets/sheet${worksheet_index}.xml",
+            )
+            worksheet_index += 1
+        } else {
+            content_types_add_chartsheet_name(
+                mut ct,
+                "/xl/chartsheets/sheet${chartsheet_index}.xml",
+            )
+            chartsheet_index += 1
         }
     }
 
     let drawing_count: u32 = 0
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            match sheet_ref {
-                SheetRef.Worksheet(ws) => {
-                    if ws.drawing.is_some() { drawing_count += 1 }
-                },
-                SheetRef.Chartsheet(cs) => {
-                    if cs.ws.drawing.is_some() { drawing_count += 1 }
-                },
-            }
-        }
+        let ws = wb.sheets[i]
+        if ws.drawing.is_some() { drawing_count += 1 }
     }
 
     for drawing_idx in 1..=drawing_count {
@@ -287,12 +288,7 @@ priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
 
     let chart_count: u32 = 0
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            match sheet_ref {
-                SheetRef.Worksheet(ws) => { chart_count += ws.chart_data.len().to_u32() },
-                SheetRef.Chartsheet(cs) => { chart_count += cs.ws.chart_data.len().to_u32() },
-            }
-        }
+        chart_count += wb.sheets[i].chart_data.len().to_u32()
     }
     for chart_idx in 1..=chart_count {
         content_types_add_chart_name(
@@ -303,10 +299,9 @@ priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
 
     let table_count: u32 = 0
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
-                table_count += ws.table_count.to_u32()
-            }
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
+            table_count += ws.table_count.to_u32()
         }
     }
 
@@ -365,25 +360,21 @@ priv fn write_workbook_rels_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
     let chartsheet_index: u32 = 1
 
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            match sheet_ref {
-                SheetRef.Worksheet(_) => {
-                    relationships_add_document(
-                        mut rels,
-                        "/worksheet",
-                        "worksheets/sheet${worksheet_index}.xml",
-                    )
-                    worksheet_index += 1
-                },
-                SheetRef.Chartsheet(_) => {
-                    relationships_add_document(
-                        mut rels,
-                        "/chartsheet",
-                        "chartsheets/sheet${chartsheet_index}.xml",
-                    )
-                    chartsheet_index += 1
-                },
-            }
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
+            relationships_add_document(
+                mut rels,
+                "/worksheet",
+                "worksheets/sheet${worksheet_index}.xml",
+            )
+            worksheet_index += 1
+        } else {
+            relationships_add_document(
+                mut rels,
+                "/chartsheet",
+                "chartsheets/sheet${chartsheet_index}.xml",
+            )
+            chartsheet_index += 1
         }
     }
 
@@ -416,34 +407,16 @@ priv fn write_worksheet_files(mut z: ZipWriter, mut wb: WorkbookData) fails { Lx
     let ws_index: u32 = 1
 
     for i in 0..wb.sheets.len() {
-        let .Some(sr) = wb.sheets.get_view(i) else { continue }
-        if sr is SheetRef.Chartsheet(_) {
+        if wb.sheets[i].is_chartsheet {
             continue
         }
-
-        let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
-        let old = wb.sheets.replace(i, move placeholder) catch {
-            NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
-        }
-        match move old {
-            SheetRef.Worksheet(ws) => {
-                let bytes = worksheet_assemble_xml_file(mut ws, formats.view_of())
-                let _ = wb.sheets.replace(i, SheetRef.Worksheet(move ws)) catch {
-                    NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
-                }
-                zip_add_or_fail(
-                    mut z,
-                    "xl/worksheets/sheet${ws_index}.xml",
-                    bytes.view_of(),
-                )?
-                ws_index += 1
-            },
-            SheetRef.Chartsheet(cs) => {
-                let _ = wb.sheets.replace(i, SheetRef.Chartsheet(move cs)) catch {
-                    NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
-                }
-            },
-        }
+        let bytes = worksheet_assemble_xml_file(mut wb.sheets[i], formats.view_of())
+        zip_add_or_fail(
+            mut z,
+            "xl/worksheets/sheet${ws_index}.xml",
+            bytes.view_of(),
+        )?
+        ws_index += 1
     }
 }
 
@@ -515,17 +488,16 @@ priv fn write_table_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCo
     let table_index: u32 = 1
 
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
-                for j in 0..ws.tables.len() {
-                    let bytes = table_assemble_xml_file(ws.tables[j])
-                    zip_add_or_fail(
-                        mut z,
-                        "xl/tables/table${table_index}.xml",
-                        bytes.view_of(),
-                    )?
-                    table_index += 1
-                }
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
+            for j in 0..ws.tables.len() {
+                let bytes = table_assemble_xml_file(ws.tables[j])
+                zip_add_or_fail(
+                    mut z,
+                    "xl/tables/table${table_index}.xml",
+                    bytes.view_of(),
+                )?
+                table_index += 1
             }
         }
     }
@@ -537,8 +509,8 @@ priv fn write_vml_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode
     let vml_index: u32 = 1
 
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
                 if ws.has_vml {
                     let vml = vml_new()
                     for j in 0..ws.vml_comment_objs.len() {
@@ -599,7 +571,6 @@ priv fn write_vml_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode
                     )?
                     vml_index += 1
                 }
-            }
         }
     }
 }
@@ -609,8 +580,8 @@ priv fn write_comment_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwError
     let comment_index: u32 = 1
 
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
                 if !ws.has_comments {
                     continue
                 }
@@ -629,7 +600,6 @@ priv fn write_comment_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwError
                     bytes.view_of(),
                 )?
                 comment_index += 1
-            }
         }
     }
 }
@@ -640,9 +610,8 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
     let ws_index: u32 = 1
 
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            match sheet_ref {
-                SheetRef.Worksheet(ws) => {
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
                     let has_rels = !ws.external_hyperlinks.is_empty()
                         || !ws.external_drawing_links.is_empty()
                         || !ws.external_table_links.is_empty()
@@ -719,9 +688,6 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
                         )?
                     }
                     ws_index += 1
-                },
-                SheetRef.Chartsheet(_) => {},
-            }
         }
     }
 }
@@ -775,20 +741,19 @@ priv fn write_rich_value_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwEr
     let rels = relationships_new()
     let rel_idx: u32 = 1
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
-                for j in 0..ws.embedded_image_props.len() {
-                    let props = ws.embedded_image_props[j]
-                    if props.is_duplicate {
-                        continue
-                    }
-                    relationships_add_document(
-                        mut rels,
-                        "/image",
-                        "../media/image${rel_idx}.${props.extension}",
-                    )
-                    rel_idx += 1
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
+            for j in 0..ws.embedded_image_props.len() {
+                let props = ws.embedded_image_props[j]
+                if props.is_duplicate {
+                    continue
                 }
+                relationships_add_document(
+                    mut rels,
+                    "/image",
+                    "../media/image${rel_idx}.${props.extension}",
+                )
+                rel_idx += 1
             }
         }
     }
@@ -821,18 +786,16 @@ priv fn write_app_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode 
     }
 
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
-                app_add_part_name(mut app, ws.name)
-            }
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
+            app_add_part_name(mut app, ws.name)
         }
     }
 
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Chartsheet(cs) {
-                app_add_part_name(mut app, cs.name)
-            }
+        let ws = wb.sheets[i]
+        if ws.is_chartsheet {
+            app_add_part_name(mut app, ws.name)
         }
     }
 
@@ -864,19 +827,9 @@ priv fn write_chart_files(mut z: ZipWriter, mut wb: WorkbookData) fails { LxwErr
     let chart_index: u32 = 1
     let chart_ids = Vec.new<ChartId>()
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sr) {
-            match sr {
-                SheetRef.Worksheet(ws) => {
-                    for j in 0..ws.chart_data.len() {
-                        chart_ids.push(ws.chart_data[j].chart_id)
-                    }
-                },
-                SheetRef.Chartsheet(cs) => {
-                    for j in 0..cs.ws.chart_data.len() {
-                        chart_ids.push(cs.ws.chart_data[j].chart_id)
-                    }
-                },
-            }
+        let ws = wb.sheets[i]
+        for j in 0..ws.chart_data.len() {
+            chart_ids.push(ws.chart_data[j].chart_id)
         }
     }
     for j in 0..chart_ids.len() {
@@ -906,34 +859,16 @@ priv fn write_chart_files(mut z: ZipWriter, mut wb: WorkbookData) fails { LxwErr
 priv fn write_chartsheet_files(mut z: ZipWriter, mut wb: WorkbookData) fails { LxwErrorCode } {
     let sheet_index: u32 = 1
     for i in 0..wb.sheets.len() {
-        let .Some(sr) = wb.sheets.get_view(i) else { continue }
-        if sr is SheetRef.Worksheet(_) {
+        if !wb.sheets[i].is_chartsheet {
             continue
         }
-        let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
-        let old = wb.sheets.replace(i, move placeholder) catch {
-            NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
-        }
-        match move old {
-            SheetRef.Chartsheet(cs) => {
-                let cs = cs
-                let bytes = chartsheet_assemble_xml_file(mut cs)
-                let _ = wb.sheets.replace(i, SheetRef.Chartsheet(move cs)) catch {
-                    NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
-                }
-                zip_add_or_fail(
-                    mut z,
-                    "xl/chartsheets/sheet${sheet_index}.xml",
-                    bytes.view_of(),
-                )?
-                sheet_index += 1
-            },
-            SheetRef.Worksheet(ws) => {
-                let _ = wb.sheets.replace(i, SheetRef.Worksheet(move ws)) catch {
-                    NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
-                }
-            },
-        }
+        let bytes = chartsheet_assemble_xml_file(mut wb.sheets[i])
+        zip_add_or_fail(
+            mut z,
+            "xl/chartsheets/sheet${sheet_index}.xml",
+            bytes.view_of(),
+        )?
+        sheet_index += 1
     }
 }
 
@@ -941,23 +876,22 @@ priv fn write_chartsheet_files(mut z: ZipWriter, mut wb: WorkbookData) fails { L
 priv fn write_chartsheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
     let sheet_index: u32 = 1
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sr) {
-            if sr is SheetRef.Chartsheet(cs) {
-                if !cs.ws.external_drawing_links.is_empty() {
-                    let rels = relationships_new()
-                    for j in 0..cs.ws.external_drawing_links.len() {
-                        let rel = cs.ws.external_drawing_links[j]
-                        relationships_add_worksheet(mut rels, rel.rel_type, rel.target, rel.target_mode)
-                    }
-                    let bytes = relationships_assemble_xml_file(rels)
-                    zip_add_or_fail(
-                        mut z,
-                        "xl/chartsheets/_rels/sheet${sheet_index}.xml.rels",
-                        bytes.view_of(),
-                    )?
+        let ws = wb.sheets[i]
+        if ws.is_chartsheet {
+            if !ws.external_drawing_links.is_empty() {
+                let rels = relationships_new()
+                for j in 0..ws.external_drawing_links.len() {
+                    let rel = ws.external_drawing_links[j]
+                    relationships_add_worksheet(mut rels, rel.rel_type, rel.target, rel.target_mode)
                 }
-                sheet_index += 1
+                let bytes = relationships_assemble_xml_file(rels)
+                zip_add_or_fail(
+                    mut z,
+                    "xl/chartsheets/_rels/sheet${sheet_index}.xml.rels",
+                    bytes.view_of(),
+                )?
             }
+            sheet_index += 1
         }
     }
 }
@@ -966,23 +900,15 @@ priv fn write_chartsheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { 
 priv fn write_drawing_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
     let drawing_index: u32 = 1
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sr) {
-            let has_drawing = match sr {
-                SheetRef.Worksheet(ws) => ws.drawing.is_some(),
-                SheetRef.Chartsheet(cs) => cs.ws.drawing.is_some(),
-            }
-            if has_drawing {
-                let bytes = match sr {
-                    SheetRef.Worksheet(ws) => drawing_assemble_xml_file(ws.drawing ?? drawing_new()),
-                    SheetRef.Chartsheet(cs) => drawing_assemble_xml_file(cs.ws.drawing ?? drawing_new()),
-                }
-                zip_add_or_fail(
-                    mut z,
-                    "xl/drawings/drawing${drawing_index}.xml",
-                    bytes.view_of(),
-                )?
-                drawing_index += 1
-            }
+        let ws = wb.sheets[i]
+        if ws.drawing is .Some(_) {
+            let bytes = drawing_assemble_xml_file(ws.drawing ?? drawing_new())
+            zip_add_or_fail(
+                mut z,
+                "xl/drawings/drawing${drawing_index}.xml",
+                bytes.view_of(),
+            )?
+            drawing_index += 1
         }
     }
 }
@@ -992,34 +918,26 @@ priv fn write_drawing_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwError
 priv fn write_drawing_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
     let drawing_index: u32 = 1
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sr) {
-            let has_drawing = match sr {
-                SheetRef.Worksheet(ws) => ws.drawing.is_some(),
-                SheetRef.Chartsheet(cs) => cs.ws.drawing.is_some(),
-            }
-            if !has_drawing {
-                continue
-            }
-            let links = match sr {
-                SheetRef.Worksheet(ws) => ws.drawing_links,
-                SheetRef.Chartsheet(cs) => cs.ws.drawing_links,
-            }
-            if links.is_empty() {
-                continue
-            }
-            let rels = relationships_new()
-            for j in 0..links.len() {
-                let rel = links[j]
-                relationships_add_worksheet(mut rels, rel.rel_type, rel.target, rel.target_mode)
-            }
-            let bytes = relationships_assemble_xml_file(rels)
-            zip_add_or_fail(
-                mut z,
-                "xl/drawings/_rels/drawing${drawing_index}.xml.rels",
-                bytes.view_of(),
-            )?
-            drawing_index += 1
+        let ws = wb.sheets[i]
+        if ws.drawing.is_none() {
+            continue
         }
+        let links = ws.drawing_links
+        if links.is_empty() {
+            continue
+        }
+        let rels = relationships_new()
+        for j in 0..links.len() {
+            let rel = links[j]
+            relationships_add_worksheet(mut rels, rel.rel_type, rel.target, rel.target_mode)
+        }
+        let bytes = relationships_assemble_xml_file(rels)
+        zip_add_or_fail(
+            mut z,
+            "xl/drawings/_rels/drawing${drawing_index}.xml.rels",
+            bytes.view_of(),
+        )?
+        drawing_index += 1
     }
 }
 
@@ -1030,39 +948,37 @@ priv fn write_image_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCo
 
     // Primero las imágenes embebidas (ids 1..N) para coincidir con richValueRel.
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
-                for j in 0..ws.embedded_image_props.len() {
-                    let props = ws.embedded_image_props[j]
-                    if props.is_duplicate {
-                        continue
-                    }
-                    zip_add_or_fail(
-                        mut z,
-                        "xl/media/image${image_index}.${props.extension}",
-                        props.image_data.view_of(),
-                    )?
-                    image_index += 1
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
+            for j in 0..ws.embedded_image_props.len() {
+                let props = ws.embedded_image_props[j]
+                if props.is_duplicate {
+                    continue
                 }
+                zip_add_or_fail(
+                    mut z,
+                    "xl/media/image${image_index}.${props.extension}",
+                    props.image_data.view_of(),
+                )?
+                image_index += 1
             }
         }
     }
 
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            if sheet_ref is SheetRef.Worksheet(ws) {
-                for j in 0..ws.image_props.len() {
-                    let props = ws.image_props[j]
-                    if props.is_duplicate {
-                        continue
-                    }
-                    zip_add_or_fail(
-                        mut z,
-                        "xl/media/image${image_index}.${props.extension}",
-                        props.image_data.view_of(),
-                    )?
-                    image_index += 1
+        let ws = wb.sheets[i]
+        if !ws.is_chartsheet {
+            for j in 0..ws.image_props.len() {
+                let props = ws.image_props[j]
+                if props.is_duplicate {
+                    continue
                 }
+                zip_add_or_fail(
+                    mut z,
+                    "xl/media/image${image_index}.${props.extension}",
+                    props.image_data.view_of(),
+                )?
+                image_index += 1
             }
         }
     }

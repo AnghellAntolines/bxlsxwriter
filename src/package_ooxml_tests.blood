@@ -46,25 +46,10 @@ priv fn test_write_string(
     format: Option<FormatId>,
 ) -> LxwErrorCode {
     let idx = sheet_id_u64(id)
-    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
-    let old = wb.sheets.replace(idx, move placeholder) catch {
-        NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+    if idx >= wb.sheets.len() || wb.sheets[idx].is_chartsheet {
+        return LxwErrorCode.MemoryMallocFailed
     }
-    match move old {
-        SheetRef.Worksheet(ws) => {
-            let err = worksheet_write_string(mut ws, mut wb.sst, row, col, text, format)
-            let _ = wb.sheets.replace(idx, SheetRef.Worksheet(move ws)) catch {
-                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
-            }
-            err
-        },
-        SheetRef.Chartsheet(cs) => {
-            let _ = wb.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch {
-                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
-            }
-            LxwErrorCode.MemoryMallocFailed
-        },
-    }
+    worksheet_write_string(mut wb.sheets[idx], mut wb.sst, row, col, text, format)
 }
 
 /// Auxiliar de prueba para escribir un hipervínculo en una hoja usando `wb.sst`.
@@ -77,25 +62,10 @@ priv fn test_write_url(
     format: Option<FormatId>,
 ) -> LxwErrorCode {
     let idx = sheet_id_u64(id)
-    let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
-    let old = wb.sheets.replace(idx, move placeholder) catch {
-        NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+    if idx >= wb.sheets.len() || wb.sheets[idx].is_chartsheet {
+        return LxwErrorCode.MemoryMallocFailed
     }
-    match move old {
-        SheetRef.Worksheet(ws) => {
-            let err = worksheet_write_url(mut ws, mut wb.sst, row, col, url, format)
-            let _ = wb.sheets.replace(idx, SheetRef.Worksheet(move ws)) catch {
-                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
-            }
-            err
-        },
-        SheetRef.Chartsheet(cs) => {
-            let _ = wb.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch {
-                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
-            }
-            LxwErrorCode.MemoryMallocFailed
-        },
-    }
+    worksheet_write_url(mut wb.sheets[idx], mut wb.sst, row, col, url, format)
 }
 
 test "workbook_package libro simple con string y numero genera ZIP OOXML completo" {
@@ -150,15 +120,12 @@ test "workbook_package libro vacio agrega Sheet1 por defecto" {
 
     assert wb.num_sheets == 1
     assert wb.num_worksheets == 1
-    match wb.sheets[0] {
-        SheetRef.Worksheet(ws) => {
-            assert ws.name == "Sheet1"
-            assert ws.selected
-            assert ws.active
-            assert !ws.hidden
-        },
-        SheetRef.Chartsheet(_) => { assert false; return },
-    }
+    let ws = wb.sheets[0]
+    assert !ws.is_chartsheet
+    assert ws.name == "Sheet1"
+    assert ws.selected
+    assert ws.active
+    assert !ws.hidden
     assert has_pk_zip_signature(view)
     assert zip_bytes_contains(view, "xl/worksheets/sheet1.xml")
 }

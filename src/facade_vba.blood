@@ -100,8 +100,7 @@ pub fn Workbook.set_worksheet_vba_name(
     sheet: SheetId,
     name: str,
 ) fails { XlsxError } {
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_set_vba_name(mut ws, name)
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_set_vba_name(mut wb.inner.sheets[ws_idx], name)
     check_lxw_error(err, "Error al establecer nombre VBA de la hoja")?
 }

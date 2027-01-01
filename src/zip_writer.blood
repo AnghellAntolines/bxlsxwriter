@@ -81,18 +81,15 @@ priv const CRC32_TABLE: [u32; 256] = [
 ]
 
 /// Actualiza un cálculo CRC32 incremental sobre un slice de bytes.
+@inline
 priv fn crc32_update(crc: u32, data: [u8]) -> u32 {
-    let c: u32 = crc ^ 0xFFFFFFFF
-    for i in 0..data.len() {
-        let idx = ((c ^ data[i].to_u32()) & 0xFF).to_u64()
-        c = (c >> 8) ^ CRC32_TABLE[idx]
-    }
-    c ^ 0xFFFFFFFF
+    std.hash.crc32_from(crc, data)
 }
 
 /// Calcula el CRC32 IEEE 802.3 (polinomio `0xEDB88320`) de un slice de bytes.
+@inline
 priv fn crc32(data: [u8]) -> u32 {
-    crc32_update(0, data)
+    std.hash.crc32(data)
 }
 
 /// Metadatos de una entrada escrita en el archivo ZIP para emitir su directorio central.
@@ -193,6 +190,7 @@ priv fn zip_write_entry_raw(
     let compressed_size = payload.len()
     let local_offset = z.buf.len()
     let needs_zip64_lfh = z.use_zip64 || uncompressed_size >= ZIP32_MAX_SIZE || compressed_size >= ZIP32_MAX_SIZE
+    z.buf.reserve(30 + filename.len() + payload.len() + (if needs_zip64_lfh { 20 } else { 0 }))
 
     let version_needed = if needs_zip64_lfh { ZIP_VERSION_45 } else { ZIP_VERSION_20 }
     let lfh_extra_len: u16 = if needs_zip64_lfh { 20 } else { 0 }
@@ -246,7 +244,7 @@ priv fn zip_add_entry(mut z: ZipWriter, filename: str, data: [u8]) -> LxwErrorCo
 
     let crc = crc32(data)
     z.compress_buf.clear()
-    let written = std.compress.deflate.deflate_with_scratch_into(data, mut z.scratch, mut z.compress_buf)
+    let written = std.compress.deflate.deflate_level_with_scratch_into(data, 4, mut z.scratch, mut z.compress_buf)
     if written == 0 || written != z.compress_buf.len() {
         return LxwErrorCode.ZipInternalError
     }
@@ -268,7 +266,7 @@ priv fn zip_add_entry_auto(mut z: ZipWriter, filename: str, data: [u8]) -> LxwEr
 
     let crc = crc32(data)
     z.compress_buf.clear()
-    let written = std.compress.deflate.deflate_with_scratch_into(data, mut z.scratch, mut z.compress_buf)
+    let written = std.compress.deflate.deflate_level_with_scratch_into(data, 4, mut z.scratch, mut z.compress_buf)
     if written == 0 || written != z.compress_buf.len() {
         return LxwErrorCode.ZipInternalError
     }

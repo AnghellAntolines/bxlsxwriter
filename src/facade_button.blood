@@ -95,9 +95,8 @@ pub fn Workbook.insert_button(
     let r = to_row(row)?
     let c = to_col(col)?
     let opts = button_spec_to_options(spec)
-    let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_insert_button_opt(mut ws, r, c, .Some(opts))
-    put_worksheet(mut wb, sheet, move ws)
+    let ws_idx = worksheet_index(wb, sheet)?
+    let err = worksheet_insert_button_opt(mut wb.inner.sheets[ws_idx], r, c, .Some(opts))
     check_lxw_error(err, "Error al insertar botón en (${row}, ${col})")?
 }
 

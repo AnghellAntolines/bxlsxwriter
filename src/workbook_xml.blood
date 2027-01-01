@@ -113,15 +113,8 @@ priv fn write_sheets(mut w: XmlWriter, wb: WorkbookData) {
     xml_start_tag(mut w, "sheets", [])
 
     for i in 0..wb.sheets.len() {
-        if wb.sheets.get_view(i) is .Some(sheet_ref) {
-            match sheet_ref {
-                SheetRef.Worksheet(ws) => {
-                    write_sheet(mut w, ws.name, ws.index.to_u32() + 1, ws.hidden)
-                },
-                SheetRef.Chartsheet(cs) => {
-                    write_sheet(mut w, cs.name, cs.index.to_u32() + 1, cs.hidden)
-                },
-            }
+        if wb.sheets.get_view(i) is .Some(ws) {
+            write_sheet(mut w, ws.name, ws.index.to_u32() + 1, ws.hidden)
         }
     }
 

@@ -110,27 +110,45 @@ desde la fachada pública:
 | Ejecución de humo de los 70 ejemplos | 70/70 OK; 69 `.xlsx`/`.xlsm` válidos con `zipfile.testzip()` y `gh491` rechaza fecha inválida |
 | `python3 scripts/audit_port.py` | API C 289/289, utilidades 31/31, ejemplos 70/70, encapsulación OK, `deps: []` OK |
 
-## 5. Benchmarks (`bench/run_compare.py`, 5000 × 10, 3 corridas intercaladas)
+## 5. Benchmarks (`bench/run_compare.py`, 5000 × 10, 7 corridas intercaladas)
 
 Medido con `libxlsxwriter` 1.2.5 `gcc -O3` frente a `bxlsxwriter`
-`blood build --release --opt 3` en la máquina de auditoría:
+`blood build --release --opt 3` en la máquina de auditoría tras la fase de
+optimización:
 
 | Modo | `const_memory` | C (ms) | Blood (ms) | C/Blood |
 |---|---:|---:|---:|---:|
-| `strings` | 0 | 97.18 | 82.76 | 1.17x |
-| `strings` | 1 | 50.02 | 71.11 | 0.70x |
-| `numbers` | 0 | 59.88 | 50.77 | 1.18x |
-| `numbers` | 1 | 57.15 | 53.27 | 1.07x |
-| `formulas` | 0 | 62.87 | 52.53 | 1.20x |
-| `formulas` | 1 | 52.70 | 49.65 | 1.06x |
-| `styles` | 0 | 71.57 | 51.67 | 1.39x |
-| `styles` | 1 | 66.31 | 55.70 | 1.19x |
-| `mixed` | 0 | 77.98 | 63.25 | 1.23x |
-| `mixed` | 1 | 57.42 | 60.15 | 0.95x |
+| `strings` | 0 | 110.89 | 38.14 | 2.91x |
+| `strings` | 1 | 53.71 | 28.30 | 1.90x |
+| `numbers` | 0 | 63.77 | 17.28 | 3.69x |
+| `numbers` | 1 | 59.16 | 14.78 | 4.00x |
+| `formulas` | 0 | 62.83 | 15.79 | 3.98x |
+| `formulas` | 1 | 51.94 | 13.39 | 3.88x |
+| `styles` | 0 | 77.67 | 18.25 | 4.26x |
+| `styles` | 1 | 70.51 | 16.99 | 4.15x |
+| `mixed` | 0 | 82.69 | 23.22 | 3.56x |
+| `mixed` | 1 | 59.85 | 17.84 | 3.36x |
 
-Punto pendiente de Fase 5 (rendimiento): `strings` con `constant_memory=1`
-(71.11 ms frente a 50.02 ms en C) y `mixed` con `constant_memory=1` (0.95x).
-El resto de modos ya supera a C en esta muestra.
+Optimizaciones aplicadas en Fase 5 (sin cambiar la API ni la semántica OOXML):
+
+- Núcleo: `sheets: Vec<WorksheetData>` directo (se eliminó `SheetRef` y el
+  placeholder de extracción por celda), acceso mutable in-situ de hojas y de
+  `sst` sin mover/ reconstruir la hoja en cada escritura.
+- Celdas: `CellValue` compactado con `Box` para variantes voluminosas (fórmulas
+  matriciales, hipervínculos y comentarios), reduciendo `CellData` de 184 B a
+  ~72 B; rutas rápidas de inserción contigua al final de fila/celda.
+- Serialización XML: escritura directa de referencias `A1`, atributos y celdas
+  en `Bytes` sin asignaciones intermedias; `constant_memory` escribe row a row
+  directamente sobre `optimize_rows_xml` y resuelve marcadores solo cuando
+  existen; `sharedStrings.xml` sin `Vec<XmlAttr>` por celda.
+- Cadenas y validación: atajo de longitud (`len <= 32767` evita escanear UTF-16),
+  camino ASCII rápido en `utf16_strlen`.
+- Empaquetado ZIP: CRC32 con `std.hash.crc32` (hardware/slicing-by-8), reserva de
+  capacidad del buffer ZIP, deflate nivel 4 con `CompressScratch` reutilizado
+  (compromiso rendimiento/tamaño; los `.xlsx` siguen siendo más compactos que C
+  en `strings`/`mixed`).
+- Estilos: formatos usados deduplicados con `Set<u64>` en hojas normales y en
+  `constant_memory`; marcador de estilo escrito directamente al buffer.
 
 ## 6. Riesgos y límites conocidos
 
@@ -140,5 +158,6 @@ El resto de modos ya supera a C en esta muestra.
   un runner automático de funcionales C→Blood en la siguiente fase.
 - Los benchmarks son de una máquina concreta; usar `bench/run_compare.py` para
   reproducir y vigilar regresiones.
-- `constant_memory` por filas en cadenas aún asigna una cadena propia por celda
-  (`text.clone()`); es el principal objetivo de optimización pendiente.
+- `constant_memory` por filas en cadenas mantiene una copia propia por celda
+  (`text.clone()`), necesaria para conservar la fila activa antes de volcarla;
+  el coste ya está acotado y no compromete la ventaja frente a C.
