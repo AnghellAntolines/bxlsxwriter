@@ -1,0 +1,326 @@
+namespace bxlsxwriter
+
+// Implementación MD5 (RFC 1321) en Blood puro, sin FFI ni dependencias externas.
+// Portado directo desde `upstream/libxlsxwriter/third_party/md5/md5.c` y `md5.h`.
+
+/// Contexto incremental para el cálculo de digests MD5 (`md5.h: MD5_CTX`).
+///
+/// Usa arreglos fijos `[u8; 64]` y `[u32; 16]` para evitar asignaciones en el heap
+/// durante la compresión por bloques.
+priv struct Md5Ctx {
+    lo: u32,
+    hi: u32,
+    a: u32,
+    b: u32,
+    c: u32,
+    d: u32,
+    buffer: [u8; 64],
+    block: [u32; 16],
+}
+
+/// Función auxiliar F de la ronda 1 de MD5 (`md5.c: F`).
+@inline(always)
+priv fn md5_f(x: u32, y: u32, z: u32) -> u32 {
+    z ^ (x & (y ^ z))
+}
+
+/// Función auxiliar G de la ronda 2 de MD5 (`md5.c: G`).
+@inline(always)
+priv fn md5_g(x: u32, y: u32, z: u32) -> u32 {
+    y ^ (z & (x ^ y))
+}
+
+/// Función auxiliar H de la ronda 3 de MD5 (`md5.c: H`).
+@inline(always)
+priv fn md5_h(x: u32, y: u32, z: u32) -> u32 {
+    (x ^ y) ^ z
+}
+
+/// Función auxiliar I de la ronda 4 de MD5 (`md5.c: I`).
+@inline(always)
+priv fn md5_i(x: u32, y: u32, z: u32) -> u32 {
+    y ^ (x | (z ^ 0xFFFFFFFF))
+}
+
+/// Paso elemental de transformación MD5 con suma modular de 32 bits (`md5.c: STEP`).
+@inline(always)
+@overflow(wrap)
+priv fn md5_step(a: u32, b: u32, f_val: u32, x: u32, t: u32, s: u32) -> u32 {
+    let v = a + f_val + x + t
+    let rot = (v << s) | (v >> (32 - s))
+    rot + b
+}
+
+/// Carga 16 palabras de 32 bits en orden little-endian desde `src[offset..offset + 64]`
+/// hacia `ctx.block` (`md5.c: SET`).
+@inline(always)
+@overflow(trap)
+priv fn md5_load_block_from_slice(mut ctx: Md5Ctx, src: [u8], offset: u64) {
+    for i in 0..16 {
+        let base = offset + (i * 4)
+        let b0 = src[base].to_u32()
+        let b1 = src[base + 1].to_u32() << 8
+        let b2 = src[base + 2].to_u32() << 16
+        let b3 = src[base + 3].to_u32() << 24
+        ctx.block[i] = b0 | b1 | b2 | b3
+    }
+}
+
+/// Carga 16 palabras de 32 bits en orden little-endian desde `ctx.buffer` hacia `ctx.block`
+/// (`md5.c: SET`).
+@inline(always)
+@overflow(trap)
+priv fn md5_load_block_from_buffer(mut ctx: Md5Ctx) {
+    for i in 0..16 {
+        let base = i * 4
+        let b0 = ctx.buffer[base].to_u32()
+        let b1 = ctx.buffer[base + 1].to_u32() << 8
+        let b2 = ctx.buffer[base + 2].to_u32() << 16
+        let b3 = ctx.buffer[base + 3].to_u32() << 24
+        ctx.block[i] = b0 | b1 | b2 | b3
+    }
+}
+
+/// Ejecuta las 4 rondas (64 pasos) de compresión MD5 sobre `ctx.block` (`md5.c: body`).
+@overflow(wrap)
+priv fn md5_compress_block(mut ctx: Md5Ctx) {
+    let saved_a = ctx.a
+    let saved_b = ctx.b
+    let saved_c = ctx.c
+    let saved_d = ctx.d
+
+    let a = saved_a
+    let b = saved_b
+    let c = saved_c
+    let d = saved_d
+
+    // Ronda 1
+    a = md5_step(a, b, md5_f(b, c, d), ctx.block[0], 0xd76aa478, 7)
+    d = md5_step(d, a, md5_f(a, b, c), ctx.block[1], 0xe8c7b756, 12)
+    c = md5_step(c, d, md5_f(d, a, b), ctx.block[2], 0x242070db, 17)
+    b = md5_step(b, c, md5_f(c, d, a), ctx.block[3], 0xc1bdceee, 22)
+    a = md5_step(a, b, md5_f(b, c, d), ctx.block[4], 0xf57c0faf, 7)
+    d = md5_step(d, a, md5_f(a, b, c), ctx.block[5], 0x4787c62a, 12)
+    c = md5_step(c, d, md5_f(d, a, b), ctx.block[6], 0xa8304613, 17)
+    b = md5_step(b, c, md5_f(c, d, a), ctx.block[7], 0xfd469501, 22)
+    a = md5_step(a, b, md5_f(b, c, d), ctx.block[8], 0x698098d8, 7)
+    d = md5_step(d, a, md5_f(a, b, c), ctx.block[9], 0x8b44f7af, 12)
+    c = md5_step(c, d, md5_f(d, a, b), ctx.block[10], 0xffff5bb1, 17)
+    b = md5_step(b, c, md5_f(c, d, a), ctx.block[11], 0x895cd7be, 22)
+    a = md5_step(a, b, md5_f(b, c, d), ctx.block[12], 0x6b901122, 7)
+    d = md5_step(d, a, md5_f(a, b, c), ctx.block[13], 0xfd987193, 12)
+    c = md5_step(c, d, md5_f(d, a, b), ctx.block[14], 0xa679438e, 17)
+    b = md5_step(b, c, md5_f(c, d, a), ctx.block[15], 0x49b40821, 22)
+
+    // Ronda 2
+    a = md5_step(a, b, md5_g(b, c, d), ctx.block[1], 0xf61e2562, 5)
+    d = md5_step(d, a, md5_g(a, b, c), ctx.block[6], 0xc040b340, 9)
+    c = md5_step(c, d, md5_g(d, a, b), ctx.block[11], 0x265e5a51, 14)
+    b = md5_step(b, c, md5_g(c, d, a), ctx.block[0], 0xe9b6c7aa, 20)
+    a = md5_step(a, b, md5_g(b, c, d), ctx.block[5], 0xd62f105d, 5)
+    d = md5_step(d, a, md5_g(a, b, c), ctx.block[10], 0x02441453, 9)
+    c = md5_step(c, d, md5_g(d, a, b), ctx.block[15], 0xd8a1e681, 14)
+    b = md5_step(b, c, md5_g(c, d, a), ctx.block[4], 0xe7d3fbc8, 20)
+    a = md5_step(a, b, md5_g(b, c, d), ctx.block[9], 0x21e1cde6, 5)
+    d = md5_step(d, a, md5_g(a, b, c), ctx.block[14], 0xc33707d6, 9)
+    c = md5_step(c, d, md5_g(d, a, b), ctx.block[3], 0xf4d50d87, 14)
+    b = md5_step(b, c, md5_g(c, d, a), ctx.block[8], 0x455a14ed, 20)
+    a = md5_step(a, b, md5_g(b, c, d), ctx.block[13], 0xa9e3e905, 5)
+    d = md5_step(d, a, md5_g(a, b, c), ctx.block[2], 0xfcefa3f8, 9)
+    c = md5_step(c, d, md5_g(d, a, b), ctx.block[7], 0x676f02d9, 14)
+    b = md5_step(b, c, md5_g(c, d, a), ctx.block[12], 0x8d2a4c8a, 20)
+
+    // Ronda 3
+    a = md5_step(a, b, md5_h(b, c, d), ctx.block[5], 0xfffa3942, 4)
+    d = md5_step(d, a, md5_h(a, b, c), ctx.block[8], 0x8771f681, 11)
+    c = md5_step(c, d, md5_h(d, a, b), ctx.block[11], 0x6d9d6122, 16)
+    b = md5_step(b, c, md5_h(c, d, a), ctx.block[14], 0xfde5380c, 23)
+    a = md5_step(a, b, md5_h(b, c, d), ctx.block[1], 0xa4beea44, 4)
+    d = md5_step(d, a, md5_h(a, b, c), ctx.block[4], 0x4bdecfa9, 11)
+    c = md5_step(c, d, md5_h(d, a, b), ctx.block[7], 0xf6bb4b60, 16)
+    b = md5_step(b, c, md5_h(c, d, a), ctx.block[10], 0xbebfbc70, 23)
+    a = md5_step(a, b, md5_h(b, c, d), ctx.block[13], 0x289b7ec6, 4)
+    d = md5_step(d, a, md5_h(a, b, c), ctx.block[0], 0xeaa127fa, 11)
+    c = md5_step(c, d, md5_h(d, a, b), ctx.block[3], 0xd4ef3085, 16)
+    b = md5_step(b, c, md5_h(c, d, a), ctx.block[6], 0x04881d05, 23)
+    a = md5_step(a, b, md5_h(b, c, d), ctx.block[9], 0xd9d4d039, 4)
+    d = md5_step(d, a, md5_h(a, b, c), ctx.block[12], 0xe6db99e5, 11)
+    c = md5_step(c, d, md5_h(d, a, b), ctx.block[15], 0x1fa27cf8, 16)
+    b = md5_step(b, c, md5_h(c, d, a), ctx.block[2], 0xc4ac5665, 23)
+
+    // Ronda 4
+    a = md5_step(a, b, md5_i(b, c, d), ctx.block[0], 0xf4292244, 6)
+    d = md5_step(d, a, md5_i(a, b, c), ctx.block[7], 0x432aff97, 10)
+    c = md5_step(c, d, md5_i(d, a, b), ctx.block[14], 0xab9423a7, 15)
+    b = md5_step(b, c, md5_i(c, d, a), ctx.block[5], 0xfc93a039, 21)
+    a = md5_step(a, b, md5_i(b, c, d), ctx.block[12], 0x655b59c3, 6)
+    d = md5_step(d, a, md5_i(a, b, c), ctx.block[3], 0x8f0ccc92, 10)
+    c = md5_step(c, d, md5_i(d, a, b), ctx.block[10], 0xffeff47d, 15)
+    b = md5_step(b, c, md5_i(c, d, a), ctx.block[1], 0x85845dd1, 21)
+    a = md5_step(a, b, md5_i(b, c, d), ctx.block[8], 0x6fa87e4f, 6)
+    d = md5_step(d, a, md5_i(a, b, c), ctx.block[15], 0xfe2ce6e0, 10)
+    c = md5_step(c, d, md5_i(d, a, b), ctx.block[6], 0xa3014314, 15)
+    b = md5_step(b, c, md5_i(c, d, a), ctx.block[13], 0x4e0811a1, 21)
+    a = md5_step(a, b, md5_i(b, c, d), ctx.block[4], 0xf7537e82, 6)
+    d = md5_step(d, a, md5_i(a, b, c), ctx.block[11], 0xbd3af235, 10)
+    c = md5_step(c, d, md5_i(d, a, b), ctx.block[2], 0x2ad7d2bb, 15)
+    b = md5_step(b, c, md5_i(c, d, a), ctx.block[9], 0xeb86d391, 21)
+
+    ctx.a = saved_a + a
+    ctx.b = saved_b + b
+    ctx.c = saved_c + c
+    ctx.d = saved_d + d
+}
+
+/// Inicializa un contexto MD5 con las constantes RFC 1321 (`md5.c: MD5_Init`).
+priv fn md5_init() -> Md5Ctx {
+    Md5Ctx {
+        lo: 0,
+        hi: 0,
+        a: 0x67452301,
+        b: 0xefcdab89,
+        c: 0x98badcfe,
+        d: 0x10325476,
+        buffer: [0; 64],
+        block: [0; 16],
+    }
+}
+
+/// Procesa un fragmento de bytes en el contexto MD5 incremental (`md5.c: MD5_Update`).
+@overflow(wrap)
+priv fn md5_update(mut ctx: Md5Ctx, data: [u8]) {
+    let size = data.len()
+    if (size == 0) {
+        return
+    }
+
+    let saved_lo = ctx.lo
+    let sum_lo = saved_lo.to_u64() + (size & 0x1fffffff)
+    let new_lo = (sum_lo & 0x1fffffff).to_u32()
+    ctx.lo = new_lo
+    if (new_lo < saved_lo) {
+        ctx.hi += 1
+    }
+    ctx.hi += (size >> 29).to_u32()
+
+    let used = (saved_lo & 0x3f).to_u64()
+    let pos: u64 = 0
+    let rem = size
+
+    if (used > 0) {
+        let available = 64 - used
+        if (rem < available) {
+            for i in 0..rem {
+                ctx.buffer[used + i] = data[i]
+            }
+            return
+        }
+
+        for i in 0..available {
+            ctx.buffer[used + i] = data[i]
+        }
+        pos += available
+        rem -= available
+        md5_load_block_from_buffer(mut ctx)
+        md5_compress_block(mut ctx)
+    }
+
+    while (rem >= 64) {
+        md5_load_block_from_slice(mut ctx, data, pos)
+        md5_compress_block(mut ctx)
+        pos += 64
+        rem -= 64
+    }
+
+    for i in 0..rem {
+        ctx.buffer[i] = data[pos + i]
+    }
+}
+
+/// Finaliza el cálculo MD5, aplica padding RFC 1321, limpia el contexto y devuelve
+/// el digest de 16 bytes en `std.bytes.Bytes` (`md5.c: MD5_Final`).
+@overflow(wrap)
+priv fn md5_final(mut ctx: Md5Ctx) -> std.bytes.Bytes {
+    let used = (ctx.lo & 0x3f).to_u64()
+    ctx.buffer[used] = 0x80
+    used += 1
+
+    let available = 64 - used
+    if (available < 8) {
+        for i in used..64 {
+            ctx.buffer[i] = 0
+        }
+        md5_load_block_from_buffer(mut ctx)
+        md5_compress_block(mut ctx)
+        used = 0
+        available = 64
+    }
+
+    let pad_end = used + (available - 8)
+    for i in used..pad_end {
+        ctx.buffer[i] = 0
+    }
+
+    let bit_lo = ctx.lo << 3
+    let bit_hi = ctx.hi
+
+    ctx.buffer[56] = (bit_lo & 0xff).to_u8()
+    ctx.buffer[57] = ((bit_lo >> 8) & 0xff).to_u8()
+    ctx.buffer[58] = ((bit_lo >> 16) & 0xff).to_u8()
+    ctx.buffer[59] = ((bit_lo >> 24) & 0xff).to_u8()
+
+    ctx.buffer[60] = (bit_hi & 0xff).to_u8()
+    ctx.buffer[61] = ((bit_hi >> 8) & 0xff).to_u8()
+    ctx.buffer[62] = ((bit_hi >> 16) & 0xff).to_u8()
+    ctx.buffer[63] = ((bit_hi >> 24) & 0xff).to_u8()
+
+    md5_load_block_from_buffer(mut ctx)
+    md5_compress_block(mut ctx)
+
+    let out = std.bytes.Bytes.with_capacity(LXW_MD5_SIZE)
+    out.push_u32_le(ctx.a)
+    out.push_u32_le(ctx.b)
+    out.push_u32_le(ctx.c)
+    out.push_u32_le(ctx.d)
+
+    // Limpiar el contexto como en MD5_Final.
+    ctx.lo = 0
+    ctx.hi = 0
+    ctx.a = 0
+    ctx.b = 0
+    ctx.c = 0
+    ctx.d = 0
+    for i in 0..64 {
+        ctx.buffer[i] = 0
+    }
+    for i in 0..16 {
+        ctx.block[i] = 0
+    }
+
+    out
+}
+
+/// Calcula el digest MD5 de 16 bytes para una secuencia de bytes `[u8]`.
+priv fn md5_bytes(data: [u8]) -> std.bytes.Bytes {
+    let ctx = md5_init()
+    md5_update(mut ctx, data)
+    md5_final(mut ctx)
+}
+
+/// Calcula el digest MD5 en hexadecimal en minúsculas (32 caracteres) para `[u8]`.
+priv fn md5_hex(data: [u8]) -> str {
+    let digest = md5_bytes(data)
+    std.enc.hex_str(digest.view_of())
+}
+
+/// Función de conveniencia: calcula el digest MD5 de 16 bytes para un `str`.
+priv fn md5_str(text: str) -> std.bytes.Bytes {
+    let bytes: [u8] = text
+    md5_bytes(bytes)
+}
+
+/// Función de conveniencia: calcula el digest MD5 en hexadecimal minúsculas para un `str`.
+priv fn md5_str_hex(text: str) -> str {
+    let bytes: [u8] = text
+    md5_hex(bytes)
+}

@@ -1,0 +1,346 @@
+namespace bxlsxwriter
+
+// Escritor XML en streaming sobre `std.bytes.Bytes` (sin `FILE` ni asignaciones por atributo).
+// Portado directo desde `upstream/libxlsxwriter/src/xmlwriter.c`.
+
+/// Atributo XML clave-valor (`xmlwriter.h: struct xml_attribute`).
+priv struct XmlAttr {
+    priv key: str,
+    priv value: str,
+}
+
+/// Escritor XML en streaming sobre un buffer contiguo `std.bytes.Bytes`.
+priv struct XmlWriter {
+    priv buf: std.bytes.Bytes,
+}
+
+/// Crea un `XmlWriter` vacío.
+priv fn xml_writer_new() -> XmlWriter {
+    XmlWriter { buf: std.bytes.Bytes.new() }
+}
+
+/// Crea un `XmlWriter` con capacidad inicial preasignada en bytes.
+priv fn xml_writer_with_capacity(n: u64) -> XmlWriter {
+    XmlWriter { buf: std.bytes.Bytes.with_capacity(n) }
+}
+
+/// Consume el escritor y devuelve el buffer `std.bytes.Bytes` subyacente.
+priv fn xml_writer_into_bytes(move w: XmlWriter) -> std.bytes.Bytes {
+    w.buf
+}
+
+/// Devuelve el contenido XML acumulado como `str`.
+priv fn xml_writer_str(w: XmlWriter) -> str {
+    w.buf.to_str() catch {
+        std.Malformed { .. } => std.text.from_utf8_lossy(w.buf.view_of()),
+    }
+}
+
+/// Escribe la declaración XML estándar de OOXML (`xmlwriter.c: lxw_xml_declaration`).
+priv fn xml_declaration(mut w: XmlWriter) {
+    w.buf.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+}
+
+/// Escribe una etiqueta de apertura `<tag ...>` con atributos escapados (`xmlwriter.c: lxw_xml_start_tag`).
+priv fn xml_start_tag(mut w: XmlWriter, tag: str, attrs: Vec<XmlAttr>) {
+    w.buf.push_byte(60)
+    w.buf.push_str(tag)
+    push_escaped_attributes(mut w.buf, attrs)
+    w.buf.push_byte(62)
+}
+
+/// Escribe una etiqueta de apertura `<tag ...>` sin escapar atributos (`xmlwriter.c: lxw_xml_start_tag_unencoded`).
+priv fn xml_start_tag_unencoded(mut w: XmlWriter, tag: str, attrs: Vec<XmlAttr>) {
+    w.buf.push_byte(60)
+    w.buf.push_str(tag)
+    push_unencoded_attributes(mut w.buf, attrs)
+    w.buf.push_byte(62)
+}
+
+/// Escribe una etiqueta de cierre `</tag>` (`xmlwriter.c: lxw_xml_end_tag`).
+priv fn xml_end_tag(mut w: XmlWriter, tag: str) {
+    w.buf.push_str("</")
+    w.buf.push_str(tag)
+    w.buf.push_byte(62)
+}
+
+/// Escribe una etiqueta vacía `<tag .../>` con atributos escapados (`xmlwriter.c: lxw_xml_empty_tag`).
+priv fn xml_empty_tag(mut w: XmlWriter, tag: str, attrs: Vec<XmlAttr>) {
+    w.buf.push_byte(60)
+    w.buf.push_str(tag)
+    push_escaped_attributes(mut w.buf, attrs)
+    w.buf.push_str("/>")
+}
+
+/// Escribe una etiqueta vacía `<tag .../>` sin escapar atributos (`xmlwriter.c: lxw_xml_empty_tag_unencoded`).
+priv fn xml_empty_tag_unencoded(mut w: XmlWriter, tag: str, attrs: Vec<XmlAttr>) {
+    w.buf.push_byte(60)
+    w.buf.push_str(tag)
+    push_unencoded_attributes(mut w.buf, attrs)
+    w.buf.push_str("/>")
+}
+
+/// Escribe un elemento completo `<tag ...>data</tag>` escapando atributos y datos (`xmlwriter.c: lxw_xml_data_element`).
+priv fn xml_data_element(mut w: XmlWriter, tag: str, data: str, attrs: Vec<XmlAttr>) {
+    w.buf.push_byte(60)
+    w.buf.push_str(tag)
+    push_escaped_attributes(mut w.buf, attrs)
+    w.buf.push_byte(62)
+    push_escaped_data(mut w.buf, data)
+    w.buf.push_str("</")
+    w.buf.push_str(tag)
+    w.buf.push_byte(62)
+}
+
+/// Escribe un elemento `<si>...</si>` para cadenas enriquecidas sin escapar (`xmlwriter.c: lxw_xml_rich_si_element`).
+priv fn xml_rich_si_element(mut w: XmlWriter, s: str) {
+    w.buf.push_str("<si>")
+    w.buf.push_str(s)
+    w.buf.push_str("</si>")
+}
+
+/// Crea un atributo XML con valor de texto (`xmlwriter.c: lxw_new_attribute_str`).
+priv fn xml_attr_str(key: str, value: str) -> XmlAttr {
+    XmlAttr { key: key.clone(), value: value.clone() }
+}
+
+/// Crea un atributo XML con valor entero decimal (`xmlwriter.c: lxw_new_attribute_int`).
+priv fn xml_attr_int(key: str, value: i32) -> XmlAttr {
+    let val_str = ""
+    std.text.push_i64(mut val_str, value.to_i64())
+    XmlAttr { key: key.clone(), value: val_str }
+}
+
+/// Crea un atributo XML con valor flotante formateado equivalente a `%.16G` de C sin locale (`xmlwriter.c: lxw_new_attribute_dbl`).
+priv fn xml_attr_dbl(key: str, value: f64) -> XmlAttr {
+    XmlAttr { key: key.clone(), value: format_dbl(value) }
+}
+
+/// Escapa caracteres especiales XML en contenido de texto (`&`, `<`, `>`) (`xmlwriter.c: lxw_escape_data`).
+priv fn escape_data(s: str) -> str {
+    let len = s.len()
+    let has_special = false
+    let i: u64 = 0
+    while i < len {
+        let b = s.byte(i)
+        if b == 38 || b == 60 || b == 62 {
+            has_special = true
+            break
+        }
+        i += 1
+    }
+    if !has_special {
+        return s.clone()
+    }
+    let buf = std.bytes.Bytes.with_capacity(len + 16)
+    push_escaped_data(mut buf, s)
+    buf.into_str() catch {
+        std.Malformed { .. } => s.clone(),
+    }
+}
+
+/// Indica si la cadena contiene caracteres de control (`< 0x20`, excluyendo `\t` y `\n`) (`xmlwriter.c: lxw_has_control_characters`).
+priv fn has_control_characters(s: str) -> bool {
+    let len = s.len()
+    let i: u64 = 0
+    while i < len {
+        let b = s.byte(i)
+        if b < 32 && b != 10 && b != 9 {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+/// Escapa caracteres de control (`0x01..0x1F` excepto `\t` y `\n`) como `_xHHHH_` en mayúsculas (`xmlwriter.c: lxw_escape_control_characters`).
+priv fn escape_control_characters(s: str) -> str {
+    if !has_control_characters(s) {
+        return s.clone()
+    }
+    let len = s.len()
+    let buf = std.bytes.Bytes.with_capacity(len + 16)
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < len {
+        let b = s.byte(i)
+        if b >= 1 && b <= 31 && b != 9 && b != 10 {
+            if i > start {
+                buf.push_str_range(s, start, i - start)
+            }
+            buf.push_str("_x")
+            buf.push_hex(b.to_u64(), 4, std.enc.Case.Upper)
+            buf.push_byte(95)
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < len {
+        buf.push_str_range(s, start, len - start)
+    }
+    buf.into_str() catch {
+        std.Malformed { .. } => s.clone(),
+    }
+}
+
+/// Escapa caracteres especiales en URLs con `%xx` en minúsculas (`xmlwriter.c: lxw_escape_url_characters`).
+priv fn escape_url_characters(s: str, escape_hash: bool) -> str {
+    let len = s.len()
+    let buf = std.bytes.Bytes.with_capacity(len + 16)
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < len {
+        let b = s.byte(i)
+        let should_escape = match b {
+            32 | 34 | 60 | 62 | 91 | 93 | 94 | 96 | 123 | 125 => true,
+            35 => escape_hash,
+            37 => !(i + 2 < len && is_hex_digit(s.byte(i + 1)) && is_hex_digit(s.byte(i + 2))),
+            _ => false,
+        }
+        if should_escape {
+            if i > start {
+                buf.push_str_range(s, start, i - start)
+            }
+            buf.push_byte(37)
+            buf.push_hex(b.to_u64(), 2, std.enc.Case.Lower)
+            start = i + 1
+        }
+        i += 1
+    }
+    if start == 0 {
+        return s.clone()
+    }
+    if start < len {
+        buf.push_str_range(s, start, len - start)
+    }
+    buf.into_str() catch {
+        std.Malformed { .. } => s.clone(),
+    }
+}
+
+/// Escribe atributos sin escapar directamente al buffer (`xmlwriter.c: lxw_xml_start_tag_unencoded`).
+priv fn push_unencoded_attributes(mut buf: std.bytes.Bytes, attrs: Vec<XmlAttr>) {
+    for attr in attrs {
+        buf.push_byte(32)
+        buf.push_str(attr.key)
+        buf.push_str("=\"")
+        buf.push_str(attr.value)
+        buf.push_byte(34)
+    }
+}
+
+/// Escribe atributos escapando `&`, `<`, `>`, `"` y `\n` directamente al buffer (`xmlwriter.c: _fprint_escaped_attributes`).
+priv fn push_escaped_attributes(mut buf: std.bytes.Bytes, attrs: Vec<XmlAttr>) {
+    for attr in attrs {
+        buf.push_byte(32)
+        buf.push_str(attr.key)
+        buf.push_str("=\"")
+        push_escaped_attr_value(mut buf, attr.value)
+        buf.push_byte(34)
+    }
+}
+
+/// Escapa el valor de un atributo directamente en `buf` sin asignaciones intermedias (`xmlwriter.c: _escape_attributes`).
+priv fn push_escaped_attr_value(mut buf: std.bytes.Bytes, value: str) {
+    let len = value.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < len {
+        let b = value.byte(i)
+        if b == 38 || b == 60 || b == 62 || b == 34 || b == 10 {
+            if i > start {
+                buf.push_str_range(value, start, i - start)
+            }
+            if b == 38 {
+                buf.push_str("&amp;")
+            } else if b == 60 {
+                buf.push_str("&lt;")
+            } else if b == 62 {
+                buf.push_str("&gt;")
+            } else if b == 34 {
+                buf.push_str("&quot;")
+            } else {
+                buf.push_str("&#xA;")
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < len {
+        buf.push_str_range(value, start, len - start)
+    }
+}
+
+/// Escapa texto XML (`&`, `<`, `>`) directamente en `buf` sin asignaciones intermedias (`xmlwriter.c: _fprint_escaped_data`).
+priv fn push_escaped_data(mut buf: std.bytes.Bytes, data: str) {
+    let len = data.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < len {
+        let b = data.byte(i)
+        if b == 38 || b == 60 || b == 62 {
+            if i > start {
+                buf.push_str_range(data, start, i - start)
+            }
+            if b == 38 {
+                buf.push_str("&amp;")
+            } else if b == 60 {
+                buf.push_str("&lt;")
+            } else {
+                buf.push_str("&gt;")
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < len {
+        buf.push_str_range(data, start, len - start)
+    }
+}
+
+/// Formatea un `f64` equivalente a `%.16G` de C sin depender del locale (`utility.c: lxw_sprintf_dbl`).
+priv fn format_dbl(value: f64) -> str {
+    let raw = ""
+    std.text.push_f64_shortest_compact(mut raw, value)
+
+    let len = raw.len()
+    let e_pos: Option<u64> = .None
+    let i: u64 = 0
+    while i < len {
+        if raw.byte(i) == 101 {
+            e_pos = .Some(i)
+            break
+        }
+        i += 1
+    }
+
+    let .Some(idx) = e_pos else {
+        return raw
+    }
+
+    let out = std.text.with_capacity(len + 2)
+    out.push(raw[0..idx])
+    out.push("E")
+
+    let exp_start = idx + 1
+    if exp_start < len && raw.byte(exp_start) == 45 {
+        out.push("-")
+        exp_start += 1
+    } else {
+        out.push("+")
+        if exp_start < len && raw.byte(exp_start) == 43 {
+            exp_start += 1
+        }
+    }
+
+    if len - exp_start == 1 {
+        out.push("0")
+    }
+    out.push(raw[exp_start..len])
+    out
+}
+
+/// Devuelve `true` si el byte es un dígito hexadecimal ASCII (`0-9`, `a-f`, `A-F`).
+priv fn is_hex_digit(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102)
+}

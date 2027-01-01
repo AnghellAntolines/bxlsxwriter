@@ -1,0 +1,63 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas del módulo MD5 (`priv`).
+// Incluye todos los vectores oficiales de RFC 1321, pruebas incrementales y casos de borde de padding.
+
+test "md5 rfc 1321 vectors" {
+    assert md5_str_hex("") == "d41d8cd98f00b204e9800998ecf8427e"
+    assert md5_str_hex("a") == "0cc175b9c0f1b6a831c399e269772661"
+    assert md5_str_hex("abc") == "900150983cd24fb0d6963f7d28e17f72"
+    assert md5_str_hex("message digest") == "f96b697d7cb7938d525a2f31aaf161d0"
+    assert md5_str_hex("abcdefghijklmnopqrstuvwxyz") == "c3fcd3d76192e4007dfb496cca67e13b"
+    assert md5_str_hex("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") == "d174ab98d277d9f5a5611c2c9f419d9f"
+    assert md5_str_hex("12345678901234567890123456789012345678901234567890123456789012345678901234567890") == "57edf4a22be3c955ac49da2e2107b67a"
+}
+
+test "md5 digest length is 16 bytes" {
+    let d1 = md5_str("")
+    assert d1.len() == LXW_MD5_SIZE
+    let d2 = md5_bytes(std.bytes.of_str("abc").view_of())
+    assert d2.len() == 16
+    assert d2.byte(0) == 0x90
+    assert d2.byte(15) == 0x72
+}
+
+test "md5 incremental update by chunks matches single pass" {
+    let full = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    let bytes: [u8] = full
+
+    let ctx = md5_init()
+    md5_update(mut ctx, bytes[0..5])
+    md5_update(mut ctx, bytes[5..5])
+    md5_update(mut ctx, bytes[5..17])
+    md5_update(mut ctx, bytes[17..62])
+    let digest = md5_final(mut ctx)
+
+    assert std.enc.hex_str(digest.view_of()) == "d174ab98d277d9f5a5611c2c9f419d9f"
+
+    // También byte a byte para ejercitar el buffer parcial en todos los límites.
+    let ctx_byte = md5_init()
+    for i in 0..bytes.len() {
+        md5_update(mut ctx_byte, bytes[i..i + 1])
+    }
+    let digest_byte = md5_final(mut ctx_byte)
+    assert std.enc.hex_str(digest_byte.view_of()) == "d174ab98d277d9f5a5611c2c9f419d9f"
+}
+
+test "md5 padding boundaries 55 56 and 64 bytes" {
+    let fill: u8 = 0x61
+    // 55 bytes: 0x80 cabe en el bloque actual junto con los 8 bytes de longitud (55 + 1 + 8 = 64).
+    let b55 = Vec.filled(55, fill)
+    let expected55 = "ef1772b6dff9a122358552954ad0df65"
+    assert md5_hex(b55.view_of()) == expected55
+
+    // 56 bytes: 0x80 va al byte 56, no caben 8 bytes de longitud -> fuerza bloque adicional de padding.
+    let b56 = Vec.filled(56, fill)
+    let expected56 = "3b0c8ac703f828b04c6c197006d17218"
+    assert md5_hex(b56.view_of()) == expected56
+
+    // 64 bytes: bloque completo seguido de un bloque entero de padding.
+    let b64 = Vec.filled(64, fill)
+    let expected64 = "014842d480b571495a4a0363793f7367"
+    assert md5_hex(b64.view_of()) == expected64
+}

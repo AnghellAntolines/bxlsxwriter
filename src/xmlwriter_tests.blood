@@ -1,0 +1,132 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/xmlwriter.blood` (`xmlwriter.c`).
+// Portado directo desde `upstream/libxlsxwriter/test/unit/xmlwriter/test_xmlwriter.c`.
+
+test "xml_declaration escribe cabecera XML estandar" {
+    let w = xml_writer_new()
+    xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "xml_start_tag sin atributos y con atributos" {
+    let w1 = xml_writer_new()
+    xml_start_tag(mut w1, "foo", [])
+    assert xml_writer_str(w1) == "<foo>"
+
+    let w2 = xml_writer_new()
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("span", "8"),
+        xml_attr_str("baz", "7"),
+    ]
+    xml_start_tag(mut w2, "foo", attrs)
+    assert xml_writer_str(w2) == "<foo span=\"8\" baz=\"7\">"
+}
+
+test "xml_start_tag escapa atributos especiales incluyendo salto de linea" {
+    let w = xml_writer_new()
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("span", "&<>\"\n"),
+    ]
+    xml_start_tag(mut w, "foo", attrs)
+    assert xml_writer_str(w) == "<foo span=\"&amp;&lt;&gt;&quot;&#xA;\">"
+}
+
+test "xml_start_tag_unencoded no escapa atributos" {
+    let w = xml_writer_new()
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("span", "&<>\""),
+    ]
+    xml_start_tag_unencoded(mut w, "foo", attrs)
+    assert xml_writer_str(w) == "<foo span=\"&<>\"\">"
+}
+
+test "xml_end_tag cierra etiqueta" {
+    let w = xml_writer_new()
+    xml_end_tag(mut w, "foo")
+    assert xml_writer_str(w) == "</foo>"
+}
+
+test "xml_empty_tag sin atributos, con atributos y con escape" {
+    let w1 = xml_writer_new()
+    xml_empty_tag(mut w1, "foo", [])
+    assert xml_writer_str(w1) == "<foo/>"
+
+    let w2 = xml_writer_new()
+    xml_empty_tag(mut w2, "foo", [
+        xml_attr_str("span", "8"),
+        xml_attr_str("baz", "7"),
+    ])
+    assert xml_writer_str(w2) == "<foo span=\"8\" baz=\"7\"/>"
+
+    let w3 = xml_writer_new()
+    xml_empty_tag(mut w3, "foo", [
+        xml_attr_str("span", "&<>\""),
+    ])
+    assert xml_writer_str(w3) == "<foo span=\"&amp;&lt;&gt;&quot;\"/>"
+
+    let w4 = xml_writer_new()
+    xml_empty_tag_unencoded(mut w4, "foo", [
+        xml_attr_str("span", "&<>\""),
+    ])
+    assert xml_writer_str(w4) == "<foo span=\"&<>\"\"/>"
+}
+
+test "xml_data_element sin atributos, con atributos y con escape de datos" {
+    let w1 = xml_writer_new()
+    xml_data_element(mut w1, "foo", "bar", [])
+    assert xml_writer_str(w1) == "<foo>bar</foo>"
+
+    let w2 = xml_writer_new()
+    xml_data_element(mut w2, "foo", "bar", [xml_attr_str("span", "8")])
+    assert xml_writer_str(w2) == "<foo span=\"8\">bar</foo>"
+
+    let w3 = xml_writer_new()
+    xml_data_element(mut w3, "foo", "&<>\"", [xml_attr_str("span", "8")])
+    assert xml_writer_str(w3) == "<foo span=\"8\">&amp;&lt;&gt;\"</foo>"
+}
+
+test "xml_rich_si_element escribe contenido sin escapar" {
+    let w = xml_writer_new()
+    xml_rich_si_element(mut w, "<r><t>Hola</t></r>")
+    assert xml_writer_str(w) == "<si><r><t>Hola</t></r></si>"
+}
+
+test "escape_data escapa solo ampersand, menor y mayor" {
+    assert escape_data("texto plano") == "texto plano"
+    assert escape_data("a & b < c > d \"e\"\n") == "a &amp; b &lt; c &gt; d \"e\"\n"
+}
+
+test "has_control_characters y escape_control_characters" {
+    assert !has_control_characters("Hola\tMundo\n!")
+    assert has_control_characters("a\x01b")
+    assert has_control_characters("a\x1Fb")
+
+    assert escape_control_characters("Hola\tMundo\n") == "Hola\tMundo\n"
+    assert escape_control_characters("a\x01b\x0Bc\x1Fd") == "a_x0001_b_x000B_c_x001F_d"
+}
+
+test "escape_url_characters con escape_hash y regla de porcentaje ya escapado" {
+    assert escape_url_characters("https://example.com/a b#frag", false) == "https://example.com/a%20b#frag"
+    assert escape_url_characters("https://example.com/a b#frag", true) == "https://example.com/a%20b%23frag"
+    assert escape_url_characters("a%20b%zz%1", false) == "a%20b%25zz%251"
+    assert escape_url_characters("\"<>[\\]`^{}", false) == "%22%3c%3e%5b\\%5d%60%5e%7b%7d"
+}
+
+test "atributos int y dbl y conversion a bytes" {
+    let w = xml_writer_with_capacity(128)
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_int("neg", -42),
+        xml_attr_dbl("d1", 1.5),
+        xml_attr_dbl("d2", 0.0),
+        xml_attr_dbl("d3", -12.345),
+        xml_attr_dbl("d4", 1.5e-7),
+        xml_attr_dbl("d5", 1.0e16),
+    ]
+    xml_empty_tag(mut w, "nums", attrs)
+    let expected = "<nums neg=\"-42\" d1=\"1.5\" d2=\"0\" d3=\"-12.345\" d4=\"1.5E-07\" d5=\"1E+16\"/>"
+    assert xml_writer_str(w) == expected
+
+    let bytes = xml_writer_into_bytes(move w)
+    assert bytes.len() == expected.len()
+}
