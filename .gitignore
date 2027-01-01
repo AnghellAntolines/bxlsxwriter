@@ -8,3 +8,6 @@ upstream/
 *.o
 *.obj
 *.xlsx
+
+__pycache__/
+*.pyc

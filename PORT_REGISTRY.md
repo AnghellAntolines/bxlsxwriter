@@ -20,8 +20,8 @@ Este documento es el registro oficial 1:1 del portado de `upstream/libxlsxwriter
 | **Fase 0** | Estructura, `upstream`, medidores (`bench/`), fachada mínima y smoke tests | `package.blood`, `lib.blood`, `bench/*`, `facade.blood` | `[x] Completada` |
 | **Fase 1** | Base OOXML: tipos, utilidades, hash, XML writer, ZIP/Deflate packager, shared strings | `common`, `utility`, `hash_table`, `xmlwriter`, `packager`, `shared_strings` | `[ ] Pendiente` |
 | **Fase 2** | Núcleo de libro y hojas: formatos, estilos, tema, relaciones, content types, core/app/custom, workbook, worksheet | `format`, `styles`, `theme`, `relationships`, `content_types`, `core`, `app`, `custom`, `workbook`, `worksheet` | `[ ] Pendiente` |
-| **Fase 3** | Elementos enriquecidos: tablas, dibujos, comentarios, VML, gráficos y hojas de gráfico, metadata, rich values | `table`, `drawing`, `comment`, `vml`, `chart`, `chartsheet`, `metadata`, `rich_value*` | `[ ] Pendiente` |
-| **Fase 4** | Fachada amigable completa (`src/facade*.blood`), ejemplos y benchmarks superando a C | `facade*.blood`, `examples/*`, `bench/*` | `[ ] Pendiente` |
+| **Fase 3** | Elementos enriquecidos: tablas, dibujos, comentarios, VML, gráficos y hojas de gráfico, metadata, rich values | `table`, `drawing`, `comment`, `vml`, `chart`, `chartsheet`, `metadata`, `rich_value*` | `[~] En progreso` |
+| **Fase 4** | Fachada amigable completa (`src/facade*.blood`), ejemplos y benchmarks superando a C | `facade*.blood`, `examples/*`, `bench/*` | `[~] En progreso` |
 
 ---
 
@@ -61,12 +61,12 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 |---|---:|---|---|---|---|
 | `src/table.c` | 305 | `src/table.blood`, `src/worksheet_table.blood` | Tablas de Excel (`xl/tables/table*.xml`) | `[x] Portado` | F3-01/F3-02/F3-03: modelo, XML, integración en hoja (`worksheet_add_table`, celdas de encabezado/totales/fórmulas, `tableParts`), preparación de libro y empaquetado; validado dorado `table01` con `scripts/compare_xlsx.py` |
 | `src/drawing.c` | 967 | `src/drawing.blood` | Dibujos e imágenes (`xl/drawings/drawing*.xml`) | `[ ] Pendiente` | Cero copias en buffers de imagen |
-| `src/comment.c` | 444 | `src/comment.blood` | Comentarios de celda (`xl/comments*.xml`) | `[x] Portado` | F3-07: modelo y XML exacto de comentarios; pruebas en `comment_tests.blood`. Integración hoja/VML/paquete pendiente |
-| `src/vml.c` | 1,063 | `src/vml.blood` | VML heredado para comentarios y botones (`xl/drawings/vmlDrawing*.vml`) | `[x] Portado` | F3-08/F3-09: modelo VML completo y XML de botones/comentarios/imágenes; pruebas en `vml_tests.blood`. Integración hoja/paquete pendiente |
+| `src/comment.c` | 444 | `src/comment.blood`, `src/worksheet_comment.blood` | Comentarios de celda (`xl/comments*.xml`) | `[x] Portado` | F3-07/F3-10: modelo, XML, integración hoja/VML/paquete y relaciones; pruebas en `comment_tests.blood` y `worksheet_comment_tests.blood`; validado dorado `comment01` |
+| `src/vml.c` | 1,063 | `src/vml.blood`, `src/worksheet_comment.blood` | VML heredado para comentarios y botones (`xl/drawings/vmlDrawing*.vml`) | `[x] Portado` | F3-08/F3-09/F3-10: modelo VML completo, XML de botones/comentarios/imágenes, posicionamiento/anchors, empaquetado y relaciones; pruebas en `vml_tests.blood` y `worksheet_comment_tests.blood`; validado dorado `comment01` |
 | `src/chart.c` | 7,051 | `src/chart.blood` | Gráficos (barras, líneas, área, pastel, dispersión, radar, ejes, series, leyendas) | `[ ] Pendiente` | Estructuras planas sin árbol dinámico de punteros |
 | `src/chartsheet.c` | 519 | `src/chartsheet.blood` | Hojas dedicadas de gráfico (`xl/chartsheets/sheet*.xml`) | `[ ] Pendiente` | Reutiliza configuración de página de `worksheet` |
-| `src/metadata.c` | 439 | `src/metadata.blood` | `xl/metadata.xml` (arreglos dinámicos y rich values) | `[x] Portado` | F3-20a: XML exacto de metadata dinámica/rich values; pruebas en `metadata_tests.blood` |
-| `src/rich_value.c` | 191 | `src/rich_value.blood` | `xl/richData/rdrichvalue.xml` | `[x] Portado` | F3-20a: `RichValue` y XML exacto; pruebas en `rich_value_tests.blood`. Integración paquete pendiente |
+| `src/metadata.c` | 439 | `src/metadata.blood` | `xl/metadata.xml` (arreglos dinámicos y rich values) | `[~] En progreso` | F3-20a: XML exacto y pruebas en `metadata_tests.blood`; falta integrar metadata/rich values en `package_ooxml` (F3-21) |
+| `src/rich_value.c` | 191 | `src/rich_value.blood` | `xl/richData/rdrichvalue.xml` | `[~] En progreso` | F3-20a: `RichValue` y XML exacto; pruebas en `rich_value_tests.blood`; falta integrar en `package_ooxml` (F3-21) |
 | `src/rich_value_rel.c` | 142 | `src/rich_value_parts.blood` | `xl/richData/richValueRel.xml` | `[x] Portado` | F3-20b: XML exacto y pruebas en `rich_value_parts_tests.blood` |
 | `src/rich_value_structure.c` | 162 | `src/rich_value_parts.blood` | `xl/richData/rdrichvaluestructure.xml` | `[x] Portado` | F3-20b: XML exacto y pruebas en `rich_value_parts_tests.blood` |
 | `src/rich_value_types.c` | 199 | `src/rich_value_parts.blood` | `xl/richData/rdpropertybag*.xml` | `[x] Portado` | F3-20b: XML exacto y pruebas en `rich_value_parts_tests.blood` |
@@ -98,6 +98,7 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 - **2027-01-01**: Creación inicial de `bxlsxwriter`, clonado de `upstream/libxlsxwriter` `v1.2.5` (34,552 líneas C), estructura de carpetas, documentación (`AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `PORT_REGISTRY.md`) y medidores comparativos (`bench/`).
 - **2027-01-01**: Se añade `PLAN_MIGRACION.md` con la cola de lotes cortos (F0–F5), reglas de tamaño para IAs pequeñas, contratos congelados, arquitectura destino de archivos y diseño de la fachada amigable. Sin cambios de código todavía.
+- **2027-01-01 — F3-10 y cierre de sesión**: Integración end-to-end de comentarios/VML, validada contra dorado `comment01`; ejemplo compilable `examples/ventas.blood`; limpieza de `__pycache__`; 276 pruebas Blood en verde. Pendiente principal de Fase 3: dibujos/imágenes, validación de datos, formato condicional completo, filtros de autofiltro y gráficos/chartsheet; pendiente Fase 4: fachada de tablas/comentarios/gráficos, ejemplos y benchmarks.
 - **2027-01-01 — F3-03**: Integración end-to-end de tablas en hoja y paquete OOXML; prueba dorada REAL `table01` coincide con upstream. 272 pruebas en verde.
 - **2027-01-01 — F3-09/F3-20b**: Completado VML (ensamblado y writers restantes) y portados `rich_value_rel`, `rich_value_structure`, `rich_value_types`; 267 pruebas en verde.
 - **2027-01-01 — Fase 3 (parcial)**: Portados `table.c`, `comment.c`, `metadata.c`, `rich_value.c` y primera mitad de `vml.c`; auditados los archivos dejados por los agentes interrumpidos (correcciones de sintaxis/ownership en `comment.blood`/`table.blood`, lint limpio). 254 pruebas en verde.

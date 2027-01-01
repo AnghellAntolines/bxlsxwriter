@@ -1,0 +1,41 @@
+namespace bxlsxwriter
+
+// Ejemplo de uso de la fachada pública amigable de `bxlsxwriter`.
+
+/// Crea un libro de ventas con formato, tabla de datos, total combinado y lo guarda.
+pub fn crear_reporte_ventas(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+
+    let hoja = wb.add_worksheet("Ventas")?
+
+    let titulo = wb.add_format(
+        FormatSpec.new()
+            .bold()
+            .font_size(14.0)
+            .font_color(Color.white())
+            .bg_color(Color.hex("#1F4E78"))
+            .align(Align.Center)
+            .border(BorderStyle.Thin),
+    )
+    let moneda = wb.add_format(
+        FormatSpec.new()
+            .num_format("#,##0.00")
+            .font_color(Color.hex("#0B5394")),
+    )
+
+    wb.write_str_a1(hoja, "A1", "Producto", .Some(titulo))?
+    wb.write_str_a1(hoja, "B1", "Importe", .Some(titulo))?
+    wb.write_str_a1(hoja, "A2", "Café", .None)?
+    wb.write_number_a1(hoja, "B2", 1250.50, .Some(moneda))?
+    wb.write_str_a1(hoja, "A3", "Té", .None)?
+    wb.write_number_a1(hoja, "B3", 980.25, .Some(moneda))?
+    wb.write_formula_a1(hoja, "B4", "=SUM(B2:B3)", .Some(moneda))?
+
+    wb.merge_range_a1(hoja, "A5:B5", "Total calculado", .Some(titulo))?
+    wb.set_column_width(hoja, 0, 24.0)?
+    wb.set_column_width(hoja, 1, 16.0)?
+    wb.freeze_panes(hoja, 1, 0)?
+    wb.set_landscape(hoja)?
+    wb.set_margins(hoja, 0.5, 0.5, 0.75, 0.75)?
+    wb.save(ruta)?
+}
