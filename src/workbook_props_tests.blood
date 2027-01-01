@@ -1,0 +1,191 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias para `src/workbook_props.blood` (Lote F2-03b).
+
+/// Construye una cadena ASCII repetida de longitud `n` para probar límites de 255 caracteres.
+priv fn repeat_char_a(n: u64) -> str {
+    let out = ""
+    for _i in 0..n {
+        out.push("a")
+    }
+    out
+}
+
+test "workbook_set_properties copia todas las propiedades y fechas" {
+    let wb = workbook_new("props.xlsx")
+    let created = datetime_new(2025, 3, 14, 9, 30, 0.0)
+    let modified = datetime_new(2025, 3, 15, 18, 45, 12.0)
+
+    let props = DocProperties {
+        title: .Some("Informe Anual"),
+        subject: .Some("Finanzas"),
+        author: .Some("Equipo Datos"),
+        manager: .Some("Dirección"),
+        company: .Some("Acme"),
+        category: .Some("Reportes"),
+        keywords: .Some("ventas,2025"),
+        comments: .Some("Documento oficial"),
+        status: .Some("Final"),
+        hyperlink_base: .Some("https://ejemplo.local/"),
+        created: .Some(created),
+        modified: .Some(modified),
+    }
+
+    let err = workbook_set_properties(mut wb, props)
+    assert err == LxwErrorCode.NoError
+
+    assert wb.properties.title == .Some("Informe Anual")
+    assert wb.properties.subject == .Some("Finanzas")
+    assert wb.properties.author == .Some("Equipo Datos")
+    assert wb.properties.manager == .Some("Dirección")
+    assert wb.properties.company == .Some("Acme")
+    assert wb.properties.category == .Some("Reportes")
+    assert wb.properties.keywords == .Some("ventas,2025")
+    assert wb.properties.comments == .Some("Documento oficial")
+    assert wb.properties.status == .Some("Final")
+    assert wb.properties.hyperlink_base == .Some("https://ejemplo.local/")
+
+    let .Some(c) = wb.properties.created else { assert false }
+    assert c.year == 2025
+    assert c.month == 3
+    assert c.day == 14
+    assert c.hour == 9
+    assert c.min == 30
+
+    let .Some(m) = wb.properties.modified else { assert false }
+    assert m.year == 2025
+    assert m.month == 3
+    assert m.day == 15
+    assert m.hour == 18
+    assert m.min == 45
+}
+
+test "workbook_set_custom_property_* agrega todos los tipos" {
+    let wb = workbook_new("custom.xlsx")
+    let dt = datetime_new(2024, 11, 5, 10, 20, 30.0)
+
+    assert workbook_set_custom_property_string(mut wb, "Checked by", "Eve") == LxwErrorCode.NoError
+    assert workbook_set_custom_property_string(mut wb, "Empty val", "") == LxwErrorCode.NoError
+    assert workbook_set_custom_property_number(mut wb, "Version", 1.25) == LxwErrorCode.NoError
+    assert workbook_set_custom_property_integer(mut wb, "Count", -42) == LxwErrorCode.NoError
+    assert workbook_set_custom_property_boolean(mut wb, "Approved", true) == LxwErrorCode.NoError
+    assert workbook_set_custom_property_datetime(mut wb, "Recorded", dt) == LxwErrorCode.NoError
+
+    assert wb.custom.properties.len() == 6
+
+    assert wb.custom.properties[0].prop_type == CustomPropertyType.String
+    assert wb.custom.properties[0].name == "Checked by"
+    if wb.custom.properties[0].value is CustomPropertyValue.String(s) {
+        assert s == "Eve"
+    } else {
+        assert false
+    }
+
+    assert wb.custom.properties[1].prop_type == CustomPropertyType.String
+    if wb.custom.properties[1].value is CustomPropertyValue.String(s) {
+        assert s == ""
+    } else {
+        assert false
+    }
+
+    assert wb.custom.properties[2].prop_type == CustomPropertyType.Double
+    if wb.custom.properties[2].value is CustomPropertyValue.Double(n) {
+        assert n == 1.25
+    } else {
+        assert false
+    }
+
+    assert wb.custom.properties[3].prop_type == CustomPropertyType.Integer
+    if wb.custom.properties[3].value is CustomPropertyValue.Integer(i) {
+        assert i == -42
+    } else {
+        assert false
+    }
+
+    assert wb.custom.properties[4].prop_type == CustomPropertyType.Boolean
+    if wb.custom.properties[4].value is CustomPropertyValue.Boolean(b) {
+        assert b
+    } else {
+        assert false
+    }
+
+    assert wb.custom.properties[5].prop_type == CustomPropertyType.Datetime
+    if wb.custom.properties[5].value is CustomPropertyValue.Datetime(d) {
+        assert d.year == 2024
+        assert d.month == 11
+        assert d.day == 5
+    } else {
+        assert false
+    }
+}
+
+test "workbook_set_custom_property_* validaciones y errores" {
+    let wb = workbook_new("custom_err.xlsx")
+    let ok_255 = repeat_char_a(255)
+    let too_long = repeat_char_a(256)
+    let valid_dt = datetime_new(2025, 1, 1, 0, 0, 0.0)
+    let invalid_dt = datetime_new(2025, 13, 1, 0, 0, 0.0)
+
+    // Nombre vacío
+    assert workbook_set_custom_property_string(mut wb, "", "x") == LxwErrorCode.ParameterIsEmpty
+    assert workbook_set_custom_property_number(mut wb, "", 1.0) == LxwErrorCode.ParameterIsEmpty
+    assert workbook_set_custom_property_integer(mut wb, "", 1) == LxwErrorCode.ParameterIsEmpty
+    assert workbook_set_custom_property_boolean(mut wb, "", false) == LxwErrorCode.ParameterIsEmpty
+    assert workbook_set_custom_property_datetime(mut wb, "", valid_dt) == LxwErrorCode.ParameterIsEmpty
+
+    // Límite exacto de 255 permitido
+    assert workbook_set_custom_property_string(mut wb, ok_255, ok_255) == LxwErrorCode.NoError
+
+    // Exceso de 255 en name o value
+    assert workbook_set_custom_property_string(mut wb, too_long, "x") == LxwErrorCode.String255LengthExceeded
+    assert workbook_set_custom_property_string(mut wb, "ok", too_long) == LxwErrorCode.String255LengthExceeded
+    assert workbook_set_custom_property_number(mut wb, too_long, 1.0) == LxwErrorCode.String255LengthExceeded
+    assert workbook_set_custom_property_integer(mut wb, too_long, 1) == LxwErrorCode.String255LengthExceeded
+    assert workbook_set_custom_property_boolean(mut wb, too_long, true) == LxwErrorCode.String255LengthExceeded
+    assert workbook_set_custom_property_datetime(mut wb, too_long, valid_dt) == LxwErrorCode.NullParameterIgnored
+
+    // Fecha inválida
+    assert workbook_set_custom_property_datetime(mut wb, "Fecha", invalid_dt) == LxwErrorCode.DatetimeValidation
+
+    // Solo la inserción válida de 255 debe haber quedado registrada
+    assert wb.custom.properties.len() == 1
+}
+
+test "workbook_set_vba_name valida vacio y guarda codename" {
+    let wb = workbook_new("vba.xlsx")
+    assert wb.vba_codename is .None
+
+    assert workbook_set_vba_name(mut wb, "") == LxwErrorCode.ParameterIsEmpty
+    assert wb.vba_codename is .None
+
+    assert workbook_set_vba_name(mut wb, "ThisWorkbook") == LxwErrorCode.NoError
+    assert wb.vba_codename == .Some("ThisWorkbook")
+}
+
+test "workbook_read_only_recommended, use_1904_epoch y set_size" {
+    let wb = workbook_new("opts.xlsx")
+    assert wb.read_only == 0
+    assert !wb.use_1904_epoch
+    assert wb.window_width == 16095
+    assert wb.window_height == 9660
+
+    workbook_read_only_recommended(mut wb)
+    assert wb.read_only == 2
+
+    workbook_use_1904_epoch(mut wb)
+    assert wb.use_1904_epoch
+
+    // width/height 0 no sobreescriben el valor actual
+    workbook_set_size(mut wb, 0, 0)
+    assert wb.window_width == 16095
+    assert wb.window_height == 9660
+
+    workbook_set_size(mut wb, 1024, 768)
+    assert wb.window_width == 15360
+    assert wb.window_height == 11520
+
+    // Actualización parcial solo de ancho
+    workbook_set_size(mut wb, 800, 0)
+    assert wb.window_width == 12000
+    assert wb.window_height == 11520
+}

@@ -1,0 +1,192 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/worksheet_xml_sheet.blood` (lote F2-07b1).
+
+test "worksheet_xml_sheet: worksheet vacio declaracion, raiz, dimension, views, formatPr y sheetData" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let w = xml_writer_new()
+
+    worksheet_xml_declaration(mut w)
+    write_worksheet(mut w, ws)
+    write_sheet_pr(mut w, ws)
+    write_dimension(mut w, ws)
+    write_sheet_views(mut w, mut ws)
+    write_sheet_format_pr(mut w, ws)
+    xml_empty_tag(mut w, "sheetData", Vec.new<XmlAttr>())
+    write_page_margins(mut w, ws)
+    xml_end_tag(mut w, "worksheet")
+
+    let expected = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    expected.push("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">")
+    expected.push("<dimension ref=\"A1\"/>")
+    expected.push("<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>")
+    expected.push("<sheetFormatPr defaultRowHeight=\"15\"/>")
+    expected.push("<sheetData/>")
+    expected.push("<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/>")
+    expected.push("</worksheet>")
+
+    assert xml_writer_str(w) == expected
+}
+
+test "worksheet_xml_sheet: raiz excel 2010 y dimensiones personalizadas" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws.excel_version = 2010
+
+    let w1 = xml_writer_new()
+    write_worksheet(mut w1, ws)
+    write_sheet_format_pr(mut w1, ws)
+    assert xml_writer_str(w1) == "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:x14ac=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac\" mc:Ignorable=\"x14ac\"><sheetFormatPr defaultRowHeight=\"15\" x14ac:dyDescent=\"0.25\"/>"
+
+    // Solo columnas establecidas (set_column sin filas)
+    let ws_cols = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws_cols.dim_colmin = 1
+    ws_cols.dim_colmax = 3
+    let w2 = xml_writer_new()
+    write_dimension(mut w2, ws_cols)
+    assert xml_writer_str(w2) == "<dimension ref=\"B1:D1\"/>"
+
+    // Rango de filas y columnas
+    let ws_rng = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws_rng.dim_rowmin = 0
+    ws_rng.dim_rowmax = 4
+    ws_rng.dim_colmin = 0
+    ws_rng.dim_colmax = 2
+    let w3 = xml_writer_new()
+    write_dimension(mut w3, ws_rng)
+    assert xml_writer_str(w3) == "<dimension ref=\"A1:C5\"/>"
+}
+
+test "worksheet_xml_sheet: sheetPr con tabColor, outlinePr, pageSetUpPr, filterMode y codeName" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let red_color: ColorRgb = 0xFF0000
+    ws.tab_color = red_color
+    ws.fit_page = true
+    ws.filter_on = true
+    ws.vba_codename = .Some("Hoja1")
+    ws.outline_changed = true
+    ws.outline_style = true
+    ws.outline_below = false
+    ws.outline_right = true
+    ws.outline_on = false
+
+    let w = xml_writer_new()
+    write_sheet_pr(mut w, ws)
+    assert xml_writer_str(w) == "<sheetPr codeName=\"Hoja1\" filterMode=\"1\"><tabColor rgb=\"FFFF0000\"/><outlinePr applyStyles=\"1\" summaryBelow=\"0\" showOutlineSymbols=\"0\"/><pageSetUpPr fitToPage=\"1\"/></sheetPr>"
+
+    // Solo filterMode -> etiqueta vacía
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws2.filter_on = true
+    let w2 = xml_writer_new()
+    write_sheet_pr(mut w2, ws2)
+    assert xml_writer_str(w2) == "<sheetPr filterMode=\"1\"/>"
+}
+
+test "worksheet_xml_sheet: sheetViews con opciones de vista, seleccion y paneles congelados" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws.selected = true
+    ws.screen_gridlines = false
+    ws.show_zeros = false
+    ws.right_to_left = true
+    ws.outline_on = false
+    ws.top_left_cell = "B2"
+    ws.zoom = 150
+    let _err = worksheet_set_selection(mut ws, 3, 2, 5, 4)
+    worksheet_freeze_panes(mut ws, 1, 2)
+
+    let w = xml_writer_new()
+    write_sheet_views(mut w, mut ws)
+    let expected = "<sheetViews><sheetView showGridLines=\"0\" showZeros=\"0\" rightToLeft=\"1\" tabSelected=\"1\" showOutlineSymbols=\"0\" topLeftCell=\"B2\" zoomScale=\"150\" zoomScaleNormal=\"150\" workbookViewId=\"0\">"
+    expected.push("<pane xSplit=\"2\" ySplit=\"1\" topLeftCell=\"C2\" activePane=\"bottomRight\" state=\"frozen\"/>")
+    expected.push("<selection pane=\"topRight\" activeCell=\"C1\" sqref=\"C1\"/>")
+    expected.push("<selection pane=\"bottomLeft\" activeCell=\"A2\" sqref=\"A2\"/>")
+    expected.push("<selection pane=\"bottomRight\" activeCell=\"C4\" sqref=\"C4:E6\"/>")
+    expected.push("</sheetView></sheetViews>")
+    assert xml_writer_str(w) == expected
+}
+
+test "worksheet_xml_sheet: paneles divididos (split) y calculo x_split" {
+    assert calculate_x_split_width(0.5) == 470
+    assert calculate_x_split_width(8.43) == 1350
+
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws.selected = true
+    worksheet_split_panes(mut ws, 15.0, 8.43)
+
+    let w = xml_writer_new()
+    write_sheet_views(mut w, mut ws)
+    assert xml_writer_str(w) == "<sheetViews><sheetView tabSelected=\"1\" workbookViewId=\"0\"><pane xSplit=\"1350\" ySplit=\"600\" topLeftCell=\"B2\"/><selection pane=\"topRight\" activeCell=\"B1\" sqref=\"B1\"/><selection pane=\"bottomLeft\" activeCell=\"A2\" sqref=\"A2\"/><selection pane=\"bottomRight\" activeCell=\"B2\" sqref=\"B2\"/></sheetView></sheetViews>"
+}
+
+test "worksheet_xml_sheet: sheetFormatPr con altura personalizada, zeroHeight y niveles outline" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws.default_row_height = 22.5
+    ws.default_row_zeroed = true
+    ws.outline_row_level = 2
+    ws.outline_col_level = 3
+
+    let w = xml_writer_new()
+    write_sheet_format_pr(mut w, ws)
+    assert xml_writer_str(w) == "<sheetFormatPr defaultRowHeight=\"22.5\" customHeight=\"1\" zeroHeight=\"1\" outlineLevelRow=\"2\" outlineLevelCol=\"3\"/>"
+}
+
+test "worksheet_xml_sheet: pageMargins, pageSetup y printOptions" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws.margin_left = 0.5
+    ws.margin_right = 0.5
+    ws.margin_top = 1.0
+    ws.margin_bottom = 1.0
+    ws.margin_header = 0.25
+    ws.margin_footer = 0.25
+
+    ws.page_setup_changed = true
+    ws.paper_size = 9
+    ws.print_scale = 85
+    ws.fit_page = true
+    ws.fit_width = 2
+    ws.fit_height = 3
+    ws.page_order = true
+    ws.page_start = 4
+    ws.orientation = false
+    ws.black_white = true
+    ws.horizontal_dpi = 300
+    ws.vertical_dpi = 600
+
+    ws.print_options_changed = true
+    ws.hcenter = true
+    ws.vcenter = true
+    ws.print_headers = true
+    ws.print_gridlines = true
+
+    let w = xml_writer_new()
+    write_page_margins(mut w, ws)
+    write_page_setup(mut w, ws)
+    write_print_options(mut w, ws)
+
+    let expected = "<pageMargins left=\"0.5\" right=\"0.5\" top=\"1\" bottom=\"1\" header=\"0.25\" footer=\"0.25\"/>"
+    expected.push("<pageSetup paperSize=\"9\" scale=\"85\" fitToWidth=\"2\" fitToHeight=\"3\" pageOrder=\"overThenDown\" firstPageNumber=\"4\" orientation=\"landscape\" blackAndWhite=\"1\" useFirstPageNumber=\"1\" horizontalDpi=\"300\" verticalDpi=\"600\"/>")
+    expected.push("<printOptions horizontalCentered=\"1\" verticalCentered=\"1\" headings=\"1\" gridLines=\"1\"/>")
+    assert xml_writer_str(w) == expected
+}
+
+test "worksheet_xml_sheet: headerFooter con escape y rowBreaks/colBreaks" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws.header_footer_changed = true
+    ws.header = .Some("&CInforme <A & B>")
+    ws.footer = .Some("&RPág. &P")
+    let r5: Row = 5
+    let r12: Row = 12
+    let c3: Col = 3
+    ws.hbreaks.push(r5)
+    ws.hbreaks.push(r12)
+    ws.vbreaks.push(c3)
+
+    let w = xml_writer_new()
+    write_header_footer(mut w, ws)
+    write_row_breaks(mut w, ws)
+    write_col_breaks(mut w, ws)
+
+    let expected = "<headerFooter><oddHeader>&amp;CInforme &lt;A &amp; B&gt;</oddHeader><oddFooter>&amp;RPág. &amp;P</oddFooter></headerFooter>"
+    expected.push("<rowBreaks count=\"2\" manualBreakCount=\"2\"><brk id=\"5\" max=\"16383\" man=\"1\"/><brk id=\"12\" max=\"16383\" man=\"1\"/></rowBreaks>")
+    expected.push("<colBreaks count=\"1\" manualBreakCount=\"1\"><brk id=\"3\" max=\"1048575\" man=\"1\"/></colBreaks>")
+    assert xml_writer_str(w) == expected
+}

@@ -1,0 +1,238 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/worksheet_xml_cells.blood` (lote F2-07a).
+
+/// Crea una tabla de formatos con `xf_index` preasignados para pruebas de serialización XML.
+priv fn make_test_formats() -> Vec<Format> {
+    let f0 = format_new()
+    let f1 = format_new()
+    format_set_xf_index(mut f1, 1)
+    let f2 = format_new()
+    format_set_xf_index(mut f2, 2)
+    let f3 = format_new()
+    format_set_xf_index(mut f3, 3)
+
+    let formats = Vec.with_capacity(4)
+    formats.push(move f0)
+    formats.push(move f1)
+    formats.push(move f2)
+    formats.push(move f3)
+    formats
+}
+
+test "worksheet_xml_cells: celdas numero, string SST, inline string e inline rich string" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let formats = make_test_formats()
+    let fmt1: Option<FormatId> = .Some(format_id_new(1))
+
+    let w = xml_writer_new()
+    let c_num = cell_data_new(0, 0, CellValue.Number(123.5), .None)
+    write_cell(mut w, ws, formats.view_of(), c_num, .None)
+    assert xml_writer_str(w) == "<c r=\"A1\"><v>123.5</v></c>"
+
+    let w2 = xml_writer_new()
+    let c_num_fmt = cell_data_new(1, 2, CellValue.Number(2000.0), fmt1)
+    write_cell(mut w2, ws, formats.view_of(), c_num_fmt, .None)
+    assert xml_writer_str(w2) == "<c r=\"C2\" s=\"1\"><v>2000</v></c>"
+
+    let w3 = xml_writer_new()
+    let c_str = cell_data_new(0, 1, CellValue.StringIndex(7), fmt1)
+    write_cell(mut w3, ws, formats.view_of(), c_str, .None)
+    assert xml_writer_str(w3) == "<c r=\"B1\" s=\"1\" t=\"s\"><v>7</v></c>"
+
+    let w4 = xml_writer_new()
+    let c_inline = cell_data_new(0, 0, CellValue.InlineString("A & B"), .None)
+    write_cell(mut w4, ws, formats.view_of(), c_inline, .None)
+    assert xml_writer_str(w4) == "<c r=\"A1\" t=\"inlineStr\"><is><t>A &amp; B</t></is></c>"
+
+    let w5 = xml_writer_new()
+    let c_inline_sp = cell_data_new(0, 0, CellValue.InlineString("  hola "), fmt1)
+    write_cell(mut w5, ws, formats.view_of(), c_inline_sp, .None)
+    assert xml_writer_str(w5) == "<c r=\"A1\" s=\"1\" t=\"inlineStr\"><is><t xml:space=\"preserve\">  hola </t></is></c>"
+
+    let w6 = xml_writer_new()
+    let c_rich = cell_data_new(0, 0, CellValue.InlineRichString("<r><t>Negrita</t></r>"), fmt1)
+    write_cell(mut w6, ws, formats.view_of(), c_rich, .None)
+    assert xml_writer_str(w6) == "<c r=\"A1\" s=\"1\" t=\"inlineStr\"><is><r><t>Negrita</t></r></is></c>"
+}
+
+test "worksheet_xml_cells: formulas num/str/array/dynamic, boolean, error y blank" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let formats = make_test_formats()
+    let fmt1: Option<FormatId> = .Some(format_id_new(1))
+
+    // Fórmula numérica
+    let w1 = xml_writer_new()
+    let c_fnum = cell_data_new(0, 0, CellValue.Formula { formula: "SUM(A2:A5)", result: 42.0 }, .None)
+    write_cell(mut w1, ws, formats.view_of(), c_fnum, .None)
+    assert xml_writer_str(w1) == "<c r=\"A1\"><f>SUM(A2:A5)</f><v>42</v></c>"
+
+    // Fórmula con resultado string (añade t="str")
+    let w2 = xml_writer_new()
+    let c_fstr = cell_data_new(0, 0, CellValue.FormulaStr { formula: "CONCAT(A2,B2)", result: "OK & 1" }, fmt1)
+    write_cell(mut w2, ws, formats.view_of(), c_fstr, .None)
+    assert xml_writer_str(w2) == "<c r=\"A1\" s=\"1\" t=\"str\"><f>CONCAT(A2,B2)</f><v>OK &amp; 1</v></c>"
+
+    // Fórmula matricial celda única (range == None -> ref="A1") y rango
+    let w3 = xml_writer_new()
+    let c_arr1 = cell_data_new(0, 0, CellValue.ArrayFormula {
+        formula: "SUM(B1:C1*B2:C2)",
+        range: .None,
+        result: 9500.0,
+        is_dynamic: false,
+    }, .None)
+    write_cell(mut w3, ws, formats.view_of(), c_arr1, .None)
+    assert xml_writer_str(w3) == "<c r=\"A1\"><f t=\"array\" ref=\"A1\">SUM(B1:C1*B2:C2)</f><v>9500</v></c>"
+
+    // Fórmula dinámica (añade cm="1")
+    let w4 = xml_writer_new()
+    let c_dyn = cell_data_new(4, 0, CellValue.ArrayFormula {
+        formula: "UNIQUE(B5:B7)",
+        range: .Some("A5:A7"),
+        result: 10.0,
+        is_dynamic: true,
+    }, .None)
+    write_cell(mut w4, ws, formats.view_of(), c_dyn, .None)
+    assert xml_writer_str(w4) == "<c r=\"A5\" cm=\"1\"><f t=\"array\" ref=\"A5:A7\">UNIQUE(B5:B7)</f><v>10</v></c>"
+
+    // Booleano true/false
+    let w5 = xml_writer_new()
+    write_cell(mut w5, ws, formats.view_of(), cell_data_new(0, 0, CellValue.Boolean(true), .None), .None)
+    write_cell(mut w5, ws, formats.view_of(), cell_data_new(0, 1, CellValue.Boolean(false), .None), .None)
+    assert xml_writer_str(w5) == "<c r=\"A1\" t=\"b\"><v>1</v></c><c r=\"B1\" t=\"b\"><v>0</v></c>"
+
+    // Error con vm
+    let w6 = xml_writer_new()
+    write_cell(mut w6, ws, formats.view_of(), cell_data_new(0, 0, CellValue.Error(15), .None), .None)
+    assert xml_writer_str(w6) == "<c r=\"A1\" t=\"e\" vm=\"15\"><v>#VALUE!</v></c>"
+
+    // Blank: solo escribe <c .../> si tiene formato propio
+    let w7 = xml_writer_new()
+    write_cell(mut w7, ws, formats.view_of(), cell_data_new(0, 0, CellValue.Blank, .None), fmt1)
+    assert xml_writer_str(w7) == ""
+
+    let w8 = xml_writer_new()
+    write_cell(mut w8, ws, formats.view_of(), cell_data_new(0, 0, CellValue.Blank, fmt1), .None)
+    assert xml_writer_str(w8) == "<c r=\"A1\" s=\"1\"/>"
+}
+
+test "worksheet_xml_cells: prioridad de estilo celda > fila > columna" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let formats = make_test_formats()
+    let fmt1 = format_id_new(1)
+    let fmt2 = format_id_new(2)
+    let fmt3 = format_id_new(3)
+
+    assert worksheet_set_column(mut ws, 0, 0, 12.0, .Some(fmt3)) == LxwErrorCode.NoError
+
+    // 1) Sin formato de celda ni fila -> usa formato de columna (xf=3)
+    let w1 = xml_writer_new()
+    write_cell(mut w1, ws, formats.view_of(), cell_data_new(0, 0, CellValue.Number(1.0), .None), .None)
+    assert xml_writer_str(w1) == "<c r=\"A1\" s=\"3\"><v>1</v></c>"
+
+    // 2) Formato de fila tiene prioridad sobre columna (xf=2)
+    let w2 = xml_writer_new()
+    write_cell(mut w2, ws, formats.view_of(), cell_data_new(0, 0, CellValue.Number(1.0), .None), .Some(fmt2))
+    assert xml_writer_str(w2) == "<c r=\"A1\" s=\"2\"><v>1</v></c>"
+
+    // 3) Formato de celda tiene prioridad sobre fila y columna (xf=1)
+    let w3 = xml_writer_new()
+    write_cell(mut w3, ws, formats.view_of(), cell_data_new(0, 0, CellValue.Number(1.0), .Some(fmt1)), .Some(fmt2))
+    assert xml_writer_str(w3) == "<c r=\"A1\" s=\"1\"><v>1</v></c>"
+}
+
+test "worksheet_xml_cells: write_row, spans y bloque de 16 filas" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let formats = make_test_formats()
+    let fmt1: Option<FormatId> = .Some(format_id_new(1))
+
+    // Fila vacía sin cambios (equivalente a test_worksheet_write_row.c)
+    let w_empty = xml_writer_new()
+    let empty_row = row_data_new(0)
+    write_row(mut w_empty, ws, formats.view_of(), empty_row, .None)
+    assert xml_writer_str(w_empty) == "<row r=\"1\"/>"
+
+    // Dos bloques de 16 filas: filas 0 y 15 en bloque 0 (spans 2:5); fila 16 en bloque 1 (spans 1:1)
+    assert worksheet_write_number(mut ws, 0, 3, 10.0, .None) == LxwErrorCode.NoError
+    assert worksheet_write_number(mut ws, 15, 1, 20.0, .None) == LxwErrorCode.NoError
+    assert worksheet_write_number(mut ws, 15, 4, 30.0, .None) == LxwErrorCode.NoError
+    assert worksheet_write_number(mut ws, 16, 0, 40.0, .None) == LxwErrorCode.NoError
+
+    // Fila vacía con formato y altura personalizada
+    assert worksheet_set_row_opt(
+        mut ws,
+        20,
+        25.0,
+        fmt1,
+        .Some(RowColOptions { hidden: true, level: 2, collapsed: true }),
+    ) == LxwErrorCode.NoError
+
+    let w = xml_writer_new()
+    worksheet_write_rows(mut w, ws, formats.view_of())
+    let expected = "<row r=\"1\" spans=\"2:5\"><c r=\"D1\"><v>10</v></c></row><row r=\"16\" spans=\"2:5\"><c r=\"B16\"><v>20</v></c><c r=\"E16\"><v>30</v></c></row><row r=\"17\" spans=\"1:1\"><c r=\"A17\"><v>40</v></c></row><row r=\"21\" s=\"1\" customFormat=\"1\" ht=\"25\" hidden=\"1\" customHeight=\"1\" outlineLevel=\"2\" collapsed=\"1\"/>"
+    assert xml_writer_str(w) == expected
+}
+
+test "worksheet_xml_cells: worksheet_write_rows con default_row_set en fila sin celdas" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let formats = make_test_formats()
+    ws.default_row_set = true
+    assert worksheet_set_row(mut ws, 0, 20.0, .None) == LxwErrorCode.NoError
+
+    let w = xml_writer_new()
+    worksheet_write_rows(mut w, ws, formats.view_of())
+    assert xml_writer_str(w) == "<row r=\"1\" spans=\"1:1\" ht=\"20\" customHeight=\"1\"/>"
+}
+
+test "worksheet_xml_cells: worksheet_write_col_info y worksheet_write_cols (casos upstream)" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let formats = make_test_formats()
+    let fmt1: Option<FormatId> = .Some(format_id_new(1))
+
+    // Caso 01: min=2, max=4, width=5 -> 5.7109375, customWidth=1
+    let w1 = xml_writer_new()
+    worksheet_write_col_info(mut w1, formats.view_of(), ColOption {
+        firstcol: 1, lastcol: 3, width: 5.0, format: .None, hidden: false, level: 0, collapsed: false,
+    })
+    assert xml_writer_str(w1) == "<col min=\"2\" max=\"4\" width=\"5.7109375\" customWidth=\"1\"/>"
+
+    // Caso 02: oculta con width=8 -> 8.7109375, hidden=1, customWidth=1
+    let w2 = xml_writer_new()
+    worksheet_write_col_info(mut w2, formats.view_of(), ColOption {
+        firstcol: 5, lastcol: 5, width: 8.0, format: .None, hidden: true, level: 0, collapsed: false,
+    })
+    assert xml_writer_str(w2) == "<col min=\"6\" max=\"6\" width=\"8.7109375\" hidden=\"1\" customWidth=\"1\"/>"
+
+    // Caso 03: ancho por defecto con formato -> width=9.140625, style=1, sin customWidth
+    let w3 = xml_writer_new()
+    worksheet_write_col_info(mut w3, formats.view_of(), ColOption {
+        firstcol: 7, lastcol: 7, width: LXW_DEF_COL_WIDTH, format: fmt1, hidden: false, level: 0, collapsed: false,
+    })
+    assert xml_writer_str(w3) == "<col min=\"8\" max=\"8\" width=\"9.140625\" style=\"1\"/>"
+
+    // Caso 06: ancho por defecto oculto -> width=0, hidden=1, customWidth=1
+    let w6 = xml_writer_new()
+    worksheet_write_col_info(mut w6, formats.view_of(), ColOption {
+        firstcol: 11, lastcol: 11, width: LXW_DEF_COL_WIDTH, format: .None, hidden: true, level: 0, collapsed: false,
+    })
+    assert xml_writer_str(w6) == "<col min=\"12\" max=\"12\" width=\"0\" hidden=\"1\" customWidth=\"1\"/>"
+
+    // Outline y collapsed
+    let w_out = xml_writer_new()
+    worksheet_write_col_info(mut w_out, formats.view_of(), ColOption {
+        firstcol: 0, lastcol: 0, width: 0.5, format: .None, hidden: false, level: 3, collapsed: true,
+    })
+    assert xml_writer_str(w_out) == "<col min=\"1\" max=\"1\" width=\"0.85546875\" customWidth=\"1\" outlineLevel=\"3\" collapsed=\"1\"/>"
+
+    // worksheet_write_cols sin cambios no escribe nada
+    let w_none = xml_writer_new()
+    worksheet_write_cols(mut w_none, ws, formats.view_of())
+    assert xml_writer_str(w_none) == ""
+
+    // worksheet_write_cols con opciones escribe <cols> en orden
+    assert worksheet_set_column(mut ws, 1, 3, 5.0, .None) == LxwErrorCode.NoError
+    assert worksheet_set_column(mut ws, 7, 7, LXW_DEF_COL_WIDTH, fmt1) == LxwErrorCode.NoError
+    let w_cols = xml_writer_new()
+    worksheet_write_cols(mut w_cols, ws, formats.view_of())
+    assert xml_writer_str(w_cols) == "<cols><col min=\"2\" max=\"4\" width=\"5.7109375\" customWidth=\"1\"/><col min=\"8\" max=\"8\" width=\"9.140625\" style=\"1\"/></cols>"
+}

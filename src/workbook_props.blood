@@ -1,0 +1,150 @@
+namespace bxlsxwriter
+
+// Propiedades y opciones de libro (`workbook.h` y `workbook.c` líneas 2394-2690, 2860-2915).
+// Lote F2-03b: propiedades de documento, propiedades personalizadas, nombre VBA,
+// modo solo lectura recomendado, época 1904 y tamaño de ventana.
+
+/// Longitud máxima en unidades UTF-16 (o bytes en integer) para propiedades personalizadas.
+priv const WORKBOOK_CUSTOM_PROP_MAX_LEN: u64 = 255
+
+/// Copia todas las propiedades estándar del documento al libro (`workbook.c: workbook_set_properties`).
+priv fn workbook_set_properties(mut wb: WorkbookData, props: DocProperties) -> LxwErrorCode {
+    wb.properties = DocProperties {
+        title: clone_opt_str(props.title),
+        subject: clone_opt_str(props.subject),
+        author: clone_opt_str(props.author),
+        manager: clone_opt_str(props.manager),
+        company: clone_opt_str(props.company),
+        category: clone_opt_str(props.category),
+        keywords: clone_opt_str(props.keywords),
+        comments: clone_opt_str(props.comments),
+        status: clone_opt_str(props.status),
+        hyperlink_base: clone_opt_str(props.hyperlink_base),
+        created: props.created,
+        modified: props.modified,
+    }
+    LxwErrorCode.NoError
+}
+
+/// Añade una propiedad personalizada de tipo cadena (`workbook.c: workbook_set_custom_property_string`).
+priv fn workbook_set_custom_property_string(
+    mut wb: WorkbookData,
+    name: str,
+    value: str,
+) -> LxwErrorCode {
+    if name.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+    if utf16_strlen(name) > WORKBOOK_CUSTOM_PROP_MAX_LEN {
+        return LxwErrorCode.String255LengthExceeded
+    }
+    if utf16_strlen(value) > WORKBOOK_CUSTOM_PROP_MAX_LEN {
+        return LxwErrorCode.String255LengthExceeded
+    }
+
+    custom_add_string(mut wb.custom, name, value)
+    LxwErrorCode.NoError
+}
+
+/// Añade una propiedad personalizada numérica (`f64`) (`workbook.c: workbook_set_custom_property_number`).
+priv fn workbook_set_custom_property_number(
+    mut wb: WorkbookData,
+    name: str,
+    value: f64,
+) -> LxwErrorCode {
+    if name.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+    if utf16_strlen(name) > WORKBOOK_CUSTOM_PROP_MAX_LEN {
+        return LxwErrorCode.String255LengthExceeded
+    }
+
+    custom_add_double(mut wb.custom, name, value)
+    LxwErrorCode.NoError
+}
+
+/// Añade una propiedad personalizada entera (`i32`) (`workbook.c: workbook_set_custom_property_integer`).
+priv fn workbook_set_custom_property_integer(
+    mut wb: WorkbookData,
+    name: str,
+    value: i32,
+) -> LxwErrorCode {
+    if name.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+    // En upstream `workbook.c` esta variante valida `strlen(name) > 255`.
+    if name.len() > WORKBOOK_CUSTOM_PROP_MAX_LEN {
+        return LxwErrorCode.String255LengthExceeded
+    }
+
+    custom_add_integer(mut wb.custom, name, value)
+    LxwErrorCode.NoError
+}
+
+/// Añade una propiedad personalizada booleana (`workbook.c: workbook_set_custom_property_boolean`).
+priv fn workbook_set_custom_property_boolean(
+    mut wb: WorkbookData,
+    name: str,
+    value: bool,
+) -> LxwErrorCode {
+    if name.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+    if utf16_strlen(name) > WORKBOOK_CUSTOM_PROP_MAX_LEN {
+        return LxwErrorCode.String255LengthExceeded
+    }
+
+    custom_add_boolean(mut wb.custom, name, value)
+    LxwErrorCode.NoError
+}
+
+/// Añade una propiedad personalizada de fecha y hora (`workbook.c: workbook_set_custom_property_datetime`).
+priv fn workbook_set_custom_property_datetime(
+    mut wb: WorkbookData,
+    name: str,
+    value: DateTime,
+) -> LxwErrorCode {
+    if name.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+    // En upstream `workbook.c` esta validación devuelve `LXW_ERROR_NULL_PARAMETER_IGNORED`.
+    if utf16_strlen(name) > WORKBOOK_CUSTOM_PROP_MAX_LEN {
+        return LxwErrorCode.NullParameterIgnored
+    }
+    if datetime_validate(value) != LxwErrorCode.NoError {
+        return LxwErrorCode.DatetimeValidation
+    }
+
+    custom_add_datetime(mut wb.custom, name, value)
+    LxwErrorCode.NoError
+}
+
+/// Establece el nombre clave VBA del libro (`workbook.c: workbook_set_vba_name`).
+priv fn workbook_set_vba_name(mut wb: WorkbookData, name: str) -> LxwErrorCode {
+    if name.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+
+    wb.vba_codename = .Some(name.clone())
+    LxwErrorCode.NoError
+}
+
+/// Activa la recomendación de abrir el libro en modo solo lectura (`workbook.c: workbook_read_only_recommended`).
+priv fn workbook_read_only_recommended(mut wb: WorkbookData) {
+    wb.read_only = 2
+}
+
+/// Configura el libro para usar la época de fechas de 1904 (`workbook.c: workbook_use_1904_epoch`).
+priv fn workbook_use_1904_epoch(mut wb: WorkbookData) {
+    wb.use_1904_epoch = true
+}
+
+/// Establece el tamaño de ventana del libro en píxeles a 96 DPI convertidos a twips (`workbook.c: workbook_set_size`).
+priv fn workbook_set_size(mut wb: WorkbookData, width: u16, height: u16) {
+    if width != 0 {
+        wb.window_width = ((width.to_u32() * 1440 / 96) & 0xFFFF).to_u16()
+    }
+    if height != 0 {
+        wb.window_height = ((height.to_u32() * 1440 / 96) & 0xFFFF).to_u16()
+    }
+}

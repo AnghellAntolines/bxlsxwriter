@@ -1,0 +1,423 @@
+namespace bxlsxwriter
+
+// Configuración de columnas, filas y celdas combinadas de una hoja de cálculo.
+// Portado directo desde `upstream/libxlsxwriter/src/worksheet.c`
+// (líneas 1569-1596 `_pixels_to_*` y 8848-9175 `set_column*`, `set_row*`, `merge_range`).
+
+/// Convierte un ancho de columna en píxeles a unidades de carácter de Excel (`worksheet.c: _pixels_to_width`).
+priv fn pixels_to_width(pixels: u32) -> f64 {
+    if pixels == LXW_DEF_COL_WIDTH_PIXELS {
+        return LXW_DEF_COL_WIDTH
+    }
+    let max_digit_width = 7.0
+    let padding = 5.0
+    let p = pixels.to_f64()
+    if p <= 12.0 {
+        p / (max_digit_width + padding)
+    } else {
+        (p - padding) / max_digit_width
+    }
+}
+
+/// Convierte un alto de fila en píxeles a puntos tipográficos de Excel (`worksheet.c: _pixels_to_height`).
+priv fn pixels_to_height(pixels: u32) -> f64 {
+    if pixels == LXW_DEF_ROW_HEIGHT_PIXELS {
+        LXW_DEF_ROW_HEIGHT
+    } else {
+        pixels.to_f64() * 0.75
+    }
+}
+
+/// Almacena o reemplaza el `ColOption` correspondiente a `opt.firstcol` y actualiza
+/// `col_sizes` y `col_formats` en el rango `[opt.firstcol, opt.lastcol]`.
+priv fn store_col_option(mut ws: WorksheetData, opt: ColOption) {
+    let replaced = false
+    for i in 0..ws.col_options.len() {
+        if ws.col_options[i].firstcol == opt.firstcol {
+            let _old = ws.col_options.replace(i, opt) catch { NotFound {} => break }
+            replaced = true
+            break
+        }
+    }
+    if !replaced {
+        ws.col_options.push(opt)
+    }
+
+    let first = opt.firstcol.to_u64()
+    let last = opt.lastcol.to_u64()
+    let need = last + 1
+    if ws.col_formats.len() < need {
+        ws.col_formats.reserve(need - ws.col_formats.len())
+        while ws.col_formats.len() < need {
+            ws.col_formats.push(.None)
+        }
+    }
+
+    let c = first
+    while c <= last {
+        let .Some(col_u16) = Col.check(c.to_u16()) else { break }
+        worksheet_set_col_size(mut ws, col_u16, opt.width)
+        let _old_fmt = ws.col_formats.replace(c, opt.format) catch { NotFound {} => break }
+        c += 1
+    }
+
+    ws.col_size_changed = true
+}
+
+/// Configura las propiedades de una columna o rango de columnas con opciones de esquema y visibilidad
+/// (`worksheet.c: worksheet_set_column_opt`).
+priv fn worksheet_set_column_opt(
+    mut ws: WorksheetData,
+    first_col: Col,
+    last_col: Col,
+    width: f64,
+    format: Option<FormatId>,
+    options: Option<RowColOptions>,
+) -> LxwErrorCode {
+    let hidden = false
+    let level: u8 = 0
+    let collapsed = false
+
+    if options is .Some(opt) {
+        hidden = opt.hidden
+        level = opt.level
+        collapsed = opt.collapsed
+    }
+
+    // Asegurar que la segunda columna sea mayor o igual que la primera.
+    let c1 = if first_col > last_col { last_col } else { first_col }
+    let c2 = if first_col > last_col { first_col } else { last_col }
+
+    // Sólo actualizar las dimensiones de columna cuando hay formato o ancho distinto al defecto oculto.
+    let ignore_row = true
+    let ignore_col = !(format.is_some() || (width != LXW_DEF_COL_WIDTH && hidden))
+
+    let err1 = worksheet_check_dimensions(mut ws, 0, c1, ignore_row, ignore_col)
+    if err1 != LxwErrorCode.NoError {
+        return err1
+    }
+    let err2 = worksheet_check_dimensions(mut ws, 0, c2, ignore_row, ignore_col)
+    if err2 != LxwErrorCode.NoError {
+        return err2
+    }
+
+    // Limitar el nivel de esquema a <= 7.
+    if level > 7 {
+        level = 7
+    }
+    if level > ws.outline_col_level {
+        ws.outline_col_level = level
+    }
+
+    let col_opt = ColOption {
+        firstcol: c1,
+        lastcol: c2,
+        width: width,
+        format: format,
+        hidden: hidden,
+        level: level,
+        collapsed: collapsed,
+    }
+    store_col_option(mut ws, col_opt)
+
+    LxwErrorCode.NoError
+}
+
+/// Configura las propiedades de una columna o rango de columnas (`worksheet.c: worksheet_set_column`).
+priv fn worksheet_set_column(
+    mut ws: WorksheetData,
+    first_col: Col,
+    last_col: Col,
+    width: f64,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    worksheet_set_column_opt(mut ws, first_col, last_col, width, format, .None)
+}
+
+/// Configura las propiedades de una columna o rango de columnas especificando el ancho en píxeles
+/// (`worksheet.c: worksheet_set_column_pixels`).
+priv fn worksheet_set_column_pixels(
+    mut ws: WorksheetData,
+    first_col: Col,
+    last_col: Col,
+    pixels: u32,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let width = pixels_to_width(pixels)
+    worksheet_set_column_opt(mut ws, first_col, last_col, width, format, .None)
+}
+
+/// Configura las propiedades de una columna o rango de columnas con opciones y ancho en píxeles
+/// (`worksheet.c: worksheet_set_column_pixels_opt`).
+priv fn worksheet_set_column_pixels_opt(
+    mut ws: WorksheetData,
+    first_col: Col,
+    last_col: Col,
+    pixels: u32,
+    format: Option<FormatId>,
+    options: Option<RowColOptions>,
+) -> LxwErrorCode {
+    let width = pixels_to_width(pixels)
+    worksheet_set_column_opt(mut ws, first_col, last_col, width, format, options)
+}
+
+/// Configura las propiedades de una fila con opciones de esquema y visibilidad
+/// (`worksheet.c: worksheet_set_row_opt`).
+priv fn worksheet_set_row_opt(
+    mut ws: WorksheetData,
+    row: Row,
+    height: f64,
+    format: Option<FormatId>,
+    options: Option<RowColOptions>,
+) -> LxwErrorCode {
+    let hidden = false
+    let level: u8 = 0
+    let collapsed = false
+
+    if options is .Some(opt) {
+        hidden = opt.hidden
+        level = opt.level
+        collapsed = opt.collapsed
+    }
+
+    // Usar la columna mínima actual en `worksheet_check_dimensions`.
+    let min_col_u16: u16 = if ws.dim_colmin != LXW_COL_MAX { ws.dim_colmin } else { 0 }
+    let .Some(min_col) = Col.check(min_col_u16) else {
+        return LxwErrorCode.WorksheetIndexOutOfRange
+    }
+
+    let err = worksheet_check_dimensions(mut ws, row, min_col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    // Si el alto es 0, la fila se oculta y conserva el alto por defecto.
+    let final_height = if height == 0.0 {
+        hidden = true
+        ws.default_row_height
+    } else {
+        height
+    }
+
+    // Limitar el nivel de esquema a <= 7.
+    if level > 7 {
+        level = 7
+    }
+    if level > ws.outline_row_level {
+        ws.outline_row_level = level
+    }
+
+    let row_idx = row_get_or_create(mut ws, row)
+    ws.rows[row_idx].height = final_height
+    ws.rows[row_idx].format = format
+    ws.rows[row_idx].hidden = hidden
+    ws.rows[row_idx].level = level
+    ws.rows[row_idx].collapsed = collapsed
+    ws.rows[row_idx].row_changed = true
+
+    if final_height != ws.default_row_height {
+        ws.rows[row_idx].height_changed = true
+    }
+
+    LxwErrorCode.NoError
+}
+
+/// Configura las propiedades de una fila (`worksheet.c: worksheet_set_row`).
+priv fn worksheet_set_row(
+    mut ws: WorksheetData,
+    row: Row,
+    height: f64,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    worksheet_set_row_opt(mut ws, row, height, format, .None)
+}
+
+/// Configura las propiedades de una fila especificando el alto en píxeles
+/// (`worksheet.c: worksheet_set_row_pixels`).
+priv fn worksheet_set_row_pixels(
+    mut ws: WorksheetData,
+    row: Row,
+    pixels: u32,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let height = pixels_to_height(pixels)
+    worksheet_set_row_opt(mut ws, row, height, format, .None)
+}
+
+/// Configura las propiedades de una fila con opciones y alto en píxeles
+/// (`worksheet.c: worksheet_set_row_pixels_opt`).
+priv fn worksheet_set_row_pixels_opt(
+    mut ws: WorksheetData,
+    row: Row,
+    pixels: u32,
+    format: Option<FormatId>,
+    options: Option<RowColOptions>,
+) -> LxwErrorCode {
+    let height = pixels_to_height(pixels)
+    worksheet_set_row_opt(mut ws, row, height, format, options)
+}
+
+/// Valida, normaliza y registra un rango combinado en `ws.merged_ranges` (`worksheet.c: worksheet_merge_range`).
+priv fn merge_range_prepare(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+) -> (LxwErrorCode, Row, Col, Row, Col) {
+    // Excel no permite combinar una sola celda.
+    if first_row == last_row && first_col == last_col {
+        return (LxwErrorCode.ParameterValidation, first_row, first_col, last_row, last_col)
+    }
+
+    let r1 = if first_row > last_row { last_row } else { first_row }
+    let r2 = if first_row > last_row { first_row } else { last_row }
+    let c1 = if first_col > last_col { last_col } else { first_col }
+    let c2 = if first_col > last_col { first_col } else { last_col }
+
+    let err = worksheet_check_dimensions(mut ws, r2, c2, false, false)
+    if err != LxwErrorCode.NoError {
+        return (err, r1, c1, r2, c2)
+    }
+
+    ws.merged_ranges.push(MergedRange {
+        first_row: r1,
+        last_row: r2,
+        first_col: c1,
+        last_col: c2,
+    })
+
+    (LxwErrorCode.NoError, r1, c1, r2, c2)
+}
+
+/// Rellena con celdas en blanco formateadas el resto del área combinada excluyendo `(r1, c1)`.
+priv fn merge_range_pad_blanks(
+    mut ws: WorksheetData,
+    r1: Row,
+    c1: Col,
+    r2: Row,
+    c2: Col,
+    format: Option<FormatId>,
+) {
+    let r: u32 = r1
+    while r <= r2 {
+        let c: u16 = c1
+        while c <= c2 {
+            if !(r == r1 && c == c1) {
+                let .Some(rv) = Row.check(r) else { break }
+                let .Some(cv) = Col.check(c) else { break }
+                let _err = worksheet_write_blank(mut ws, rv, cv, format)
+            }
+            c += 1
+        }
+        r += 1
+    }
+}
+
+/// Combina un rango de celdas escribiendo texto en la celda superior izquierda y blancos en el resto
+/// (`worksheet.c: worksheet_merge_range`).
+priv fn worksheet_merge_range(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    text: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let (err, r1, c1, r2, c2) = merge_range_prepare(mut ws, first_row, first_col, last_row, last_col)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    if text.is_empty() {
+        let _werr = worksheet_write_blank(mut ws, r1, c1, format)
+    } else {
+        if utf16_strlen(text) > LXW_STR_MAX {
+            return LxwErrorCode.MaxStringLengthExceeded
+        }
+        let dim_err = worksheet_check_dimensions(mut ws, r1, c1, false, false)
+        if dim_err != LxwErrorCode.NoError {
+            return dim_err
+        }
+        let text_copy = if has_control_characters(text) {
+            escape_control_characters(text)
+        } else {
+            text.clone()
+        }
+        let cell = cell_data_new(r1, c1, CellValue.InlineString(text_copy), format)
+        worksheet_insert_cell(mut ws, move cell)
+    }
+
+    merge_range_pad_blanks(mut ws, r1, c1, r2, c2, format)
+    LxwErrorCode.NoError
+}
+
+/// Combina un rango de celdas registrando el texto en la tabla `Sst` compartida
+/// (`worksheet.c: worksheet_merge_range`).
+priv fn worksheet_merge_range_sst(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    text: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let (err, r1, c1, r2, c2) = merge_range_prepare(mut ws, first_row, first_col, last_row, last_col)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let werr = worksheet_write_string(mut ws, mut sst, r1, c1, text, format)
+    if werr != LxwErrorCode.NoError {
+        return werr
+    }
+
+    merge_range_pad_blanks(mut ws, r1, c1, r2, c2, format)
+    LxwErrorCode.NoError
+}
+
+/// Combina un rango de celdas escribiendo un valor numérico en la celda superior izquierda.
+priv fn worksheet_merge_range_number(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    value: f64,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let (err, r1, c1, r2, c2) = merge_range_prepare(mut ws, first_row, first_col, last_row, last_col)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let werr = worksheet_write_number(mut ws, r1, c1, value, format)
+    if werr != LxwErrorCode.NoError {
+        return werr
+    }
+
+    merge_range_pad_blanks(mut ws, r1, c1, r2, c2, format)
+    LxwErrorCode.NoError
+}
+
+/// Combina un rango de celdas escribiendo celdas en blanco formateadas en todo el rango.
+priv fn worksheet_merge_range_blank(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let (err, r1, c1, r2, c2) = merge_range_prepare(mut ws, first_row, first_col, last_row, last_col)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let _werr = worksheet_write_blank(mut ws, r1, c1, format)
+    merge_range_pad_blanks(mut ws, r1, c1, r2, c2, format)
+    LxwErrorCode.NoError
+}

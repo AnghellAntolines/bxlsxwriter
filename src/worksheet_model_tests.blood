@@ -1,0 +1,179 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/worksheet_model.blood` (lote F2-00).
+
+test "worksheet_data_new inicializa valores por defecto equivalentes a lxw_worksheet_new" {
+    let ws = worksheet_data_new(0, "Sheet1", "'Sheet1'")
+
+    assert ws.index == 0
+    assert ws.name == "Sheet1"
+    assert ws.quoted_name == "'Sheet1'"
+    assert !ws.active
+    assert !ws.selected
+    assert !ws.hidden
+    assert !ws.is_chartsheet
+
+    assert ws.dim_rowmin == LXW_ROW_MAX
+    assert ws.dim_rowmax == 0
+    assert ws.dim_colmin == LXW_COL_MAX
+    assert ws.dim_colmax == 0
+
+    assert ws.rows.is_empty()
+    assert ws.hyperlinks.is_empty()
+    assert ws.comments.is_empty()
+    assert ws.col_options.is_empty()
+    assert ws.col_sizes.is_empty()
+    assert ws.col_formats.is_empty()
+
+    assert ws.zoom == 100
+    assert ws.print_scale == 100
+    assert ws.zoom_scale_normal
+    assert ws.show_zeros
+    assert ws.screen_gridlines
+    assert !ws.print_gridlines
+    assert ws.orientation
+    assert ws.outline_on
+    assert ws.outline_style
+    assert ws.outline_below
+    assert !ws.outline_right
+    assert ws.tab_color == LXW_COLOR_UNSET
+    assert ws.margin_left == 0.7
+    assert ws.margin_right == 0.7
+    assert ws.margin_top == 0.75
+    assert ws.margin_bottom == 0.75
+    assert ws.margin_header == 0.3
+    assert ws.margin_footer == 0.3
+    assert ws.default_row_height == LXW_DEF_ROW_HEIGHT
+    assert ws.default_row_pixels == LXW_DEF_ROW_HEIGHT_PIXELS
+    assert ws.default_col_pixels == LXW_DEF_COL_WIDTH_PIXELS
+    assert ws.max_url_length == 2079
+    assert ws.comment_display_default == CommentDisplayType.Hidden
+}
+
+test "row_get_or_create mantiene filas ordenadas y no duplica filas existentes" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+
+    let i10 = row_get_or_create(mut ws, 10)
+    assert i10 == 0
+    assert ws.rows.len() == 1
+
+    let i2 = row_get_or_create(mut ws, 2)
+    assert i2 == 0
+    assert ws.rows.len() == 2
+
+    let i5 = row_get_or_create(mut ws, 5)
+    assert i5 == 1
+    assert ws.rows.len() == 3
+
+    // Fila duplicada devuelve índice existente sin crear nueva fila
+    let i5_dup = row_get_or_create(mut ws, 5)
+    assert i5_dup == 1
+    assert ws.rows.len() == 3
+
+    assert ws.rows[0].row_num == 2
+    assert ws.rows[1].row_num == 5
+    assert ws.rows[2].row_num == 10
+    assert ws.rows[1].height == LXW_DEF_ROW_HEIGHT
+    assert ws.rows[1].cells.is_empty()
+}
+
+test "row_insert_cell mantiene celdas ordenadas por columna y reemplaza duplicados" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let fmt = format_id_new(3)
+
+    worksheet_insert_cell(mut ws, cell_data_new(4, 8, CellValue.Number(42.5), .None))
+    worksheet_insert_cell(mut ws, cell_data_new(4, 1, CellValue.Boolean(true), .Some(fmt)))
+    worksheet_insert_cell(mut ws, cell_data_new(4, 3, CellValue.StringIndex(7), .None))
+
+    // Reemplazar columna 3 con otro valor
+    worksheet_insert_cell(
+        mut ws,
+        cell_data_new(4, 3, CellValue.Formula { formula: "SUM(A1:A2)", result: 10.0 }, .Some(fmt)),
+    )
+
+    let .Some(r_idx) = row_find(ws, 4) else { assert false; return }
+    assert ws.rows[r_idx].data_changed
+    assert ws.rows[r_idx].cells.len() == 3
+    assert ws.rows[r_idx].cells[0].col_num == 1
+    assert ws.rows[r_idx].cells[1].col_num == 3
+    assert ws.rows[r_idx].cells[2].col_num == 8
+    assert cell_type_of(ws.rows[r_idx].cells[0]) == CellType.BooleanCell
+    assert cell_type_of(ws.rows[r_idx].cells[1]) == CellType.FormulaCell
+    assert cell_type_of(ws.rows[r_idx].cells[2]) == CellType.NumberCell
+}
+
+test "row_find, cell_find y worksheet_find_cell encuentran o devuelven None" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    assert row_find(ws, 0).is_none()
+    assert worksheet_find_cell(ws, 0, 0).is_none()
+
+    worksheet_insert_cell(mut ws, cell_data_new(7, 12, CellValue.InlineString("hola"), .None))
+
+    let .Some(r_idx) = row_find(ws, 7) else { assert false; return }
+    assert cell_find(ws.rows[r_idx], 12).is_some()
+    assert cell_find(ws.rows[r_idx], 99).is_none()
+
+    let .Some(found) = worksheet_find_cell(ws, 7, 12) else { assert false; return }
+    assert found.row_num == 7
+    assert found.col_num == 12
+    assert worksheet_find_cell(ws, 7, 0).is_none()
+    assert worksheet_find_cell(ws, 8, 12).is_none()
+}
+
+test "update_dimensions actualiza min y max respetando ignore_row e ignore_col" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+
+    assert update_dimensions(mut ws, 5, 3, false, false) == LxwErrorCode.NoError
+    assert ws.dim_rowmin == 5
+    assert ws.dim_rowmax == 5
+    assert ws.dim_colmin == 3
+    assert ws.dim_colmax == 3
+
+    assert update_dimensions(mut ws, 1, 9, false, false) == LxwErrorCode.NoError
+    assert ws.dim_rowmin == 1
+    assert ws.dim_rowmax == 5
+    assert ws.dim_colmin == 3
+    assert ws.dim_colmax == 9
+
+    // ignore_row=true no altera filas; ignore_col=true no altera columnas
+    assert update_dimensions(mut ws, 100, 0, true, false) == LxwErrorCode.NoError
+    assert ws.dim_rowmax == 5
+    assert ws.dim_colmin == 0
+
+    assert update_dimensions(mut ws, 100, 200, false, true) == LxwErrorCode.NoError
+    assert ws.dim_rowmax == 100
+    assert ws.dim_colmax == 9
+}
+
+test "col_sizes, col_formats y col_options gestionan rangos de columnas" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let fmt = format_id_new(2)
+
+    assert worksheet_get_col_size(ws, 0).is_none()
+    assert worksheet_get_col_format(ws, 0).is_none()
+
+    worksheet_set_col_size(mut ws, 4, 18.5)
+    assert ws.col_size_changed
+    assert ws.col_sizes.len() == 5
+    assert worksheet_get_col_size(ws, 2).is_none()
+    assert worksheet_get_col_size(ws, 4) == .Some(18.5)
+
+    worksheet_add_col_option(
+        mut ws,
+        ColOption {
+            firstcol: 1,
+            lastcol: 3,
+            width: 12.0,
+            format: .Some(fmt),
+            hidden: false,
+            level: 1,
+            collapsed: false,
+        },
+    )
+
+    assert worksheet_get_col_size(ws, 1) == .Some(12.0)
+    assert worksheet_get_col_size(ws, 3) == .Some(12.0)
+    assert worksheet_get_col_format(ws, 2) == .Some(fmt)
+    assert worksheet_find_col_option(ws, 2).is_some()
+    assert worksheet_find_col_option(ws, 0).is_none()
+}

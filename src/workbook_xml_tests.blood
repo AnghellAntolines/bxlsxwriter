@@ -1,0 +1,235 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/workbook_xml.blood` (lote F2-03a).
+// Portadas desde `upstream/libxlsxwriter/test/unit/workbook/`.
+
+test "workbook_xml_declaration escribe la declaración XML estándar" {
+    let w = xml_writer_new()
+    workbook_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "write_workbook escribe la etiqueta raíz con espacios de nombres" {
+    let w = xml_writer_new()
+    write_workbook(mut w)
+    assert xml_writer_str(w) == "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"
+}
+
+test "write_file_version sin y con vba_project" {
+    let wb = workbook_new("")
+    let w1 = xml_writer_new()
+    write_file_version(mut w1, wb)
+    assert xml_writer_str(w1) == "<fileVersion appName=\"xl\" lastEdited=\"4\" lowestEdited=\"4\" rupBuild=\"4505\"/>"
+
+    wb.vba_project = .Some("vbaProject.bin")
+    let w2 = xml_writer_new()
+    write_file_version(mut w2, wb)
+    assert xml_writer_str(w2) == "<fileVersion appName=\"xl\" lastEdited=\"4\" lowestEdited=\"4\" rupBuild=\"4505\" codeName=\"{37E998C4-C9E5-D4B9-71C8-EB1FF731991C}\"/>"
+}
+
+test "workbook_write_file_sharing omite si read_only == 0 y escribe si != 0" {
+    let wb = workbook_new("")
+    let w1 = xml_writer_new()
+    workbook_write_file_sharing(mut w1, wb)
+    assert xml_writer_str(w1) == ""
+
+    wb.read_only = 1
+    let w2 = xml_writer_new()
+    workbook_write_file_sharing(mut w2, wb)
+    assert xml_writer_str(w2) == "<fileSharing readOnlyRecommended=\"1\"/>"
+}
+
+test "write_workbook_pr por defecto, con use_1904_epoch y con vba_codename" {
+    let wb = workbook_new("")
+    let w1 = xml_writer_new()
+    write_workbook_pr(mut w1, wb)
+    assert xml_writer_str(w1) == "<workbookPr defaultThemeVersion=\"124226\"/>"
+
+    wb.use_1904_epoch = true
+    wb.vba_codename = .Some("ThisWorkbook")
+    let w2 = xml_writer_new()
+    write_workbook_pr(mut w2, wb)
+    assert xml_writer_str(w2) == "<workbookPr codeName=\"ThisWorkbook\" date1904=\"1\" defaultThemeVersion=\"124226\"/>"
+}
+
+test "write_workbook_view con valores por defecto, activeTab, firstSheet y dimensiones" {
+    let wb1 = workbook_new("")
+    let w1 = xml_writer_new()
+    write_workbook_view(mut w1, wb1)
+    assert xml_writer_str(w1) == "<workbookView xWindow=\"240\" yWindow=\"15\" windowWidth=\"16095\" windowHeight=\"9660\"/>"
+
+    let wb2 = workbook_new("")
+    wb2.active_sheet = 1
+    let w2 = xml_writer_new()
+    write_workbook_view(mut w2, wb2)
+    assert xml_writer_str(w2) == "<workbookView xWindow=\"240\" yWindow=\"15\" windowWidth=\"16095\" windowHeight=\"9660\" activeTab=\"1\"/>"
+
+    let wb3 = workbook_new("")
+    wb3.active_sheet = 1
+    wb3.first_sheet = 2
+    let w3 = xml_writer_new()
+    write_workbook_view(mut w3, wb3)
+    assert xml_writer_str(w3) == "<workbookView xWindow=\"240\" yWindow=\"15\" windowWidth=\"16095\" windowHeight=\"9660\" firstSheet=\"2\" activeTab=\"1\"/>"
+
+    let wb4 = workbook_new("")
+    wb4.window_width = 1845
+    wb4.window_height = 1050
+    let w4 = xml_writer_new()
+    write_workbook_view(mut w4, wb4)
+    assert xml_writer_str(w4) == "<workbookView xWindow=\"240\" yWindow=\"15\" windowWidth=\"1845\" windowHeight=\"1050\"/>"
+
+    let wb5 = workbook_new("")
+    wb5.window_width = 10785
+    wb5.window_height = 7350
+    let w5 = xml_writer_new()
+    write_workbook_view(mut w5, wb5)
+    assert xml_writer_str(w5) == "<workbookView xWindow=\"240\" yWindow=\"15\" windowWidth=\"10785\" windowHeight=\"7350\"/>"
+}
+
+test "write_book_views escribe el contenedor bookViews" {
+    let wb = workbook_new("")
+    let w = xml_writer_new()
+    write_book_views(mut w, wb)
+    assert xml_writer_str(w) == "<bookViews><workbookView xWindow=\"240\" yWindow=\"15\" windowWidth=\"16095\" windowHeight=\"9660\"/></bookViews>"
+}
+
+test "write_sheet normal, hidden y con escape XML" {
+    let w1 = xml_writer_new()
+    write_sheet(mut w1, "Sheet1", 1, false)
+    assert xml_writer_str(w1) == "<sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/>"
+
+    let w2 = xml_writer_new()
+    write_sheet(mut w2, "Sheet1", 1, true)
+    assert xml_writer_str(w2) == "<sheet name=\"Sheet1\" sheetId=\"1\" state=\"hidden\" r:id=\"rId1\"/>"
+
+    let w3 = xml_writer_new()
+    write_sheet(mut w3, "Bits & Bobs", 1, false)
+    assert xml_writer_str(w3) == "<sheet name=\"Bits &amp; Bobs\" sheetId=\"1\" r:id=\"rId1\"/>"
+}
+
+test "write_sheets con una hoja y múltiples hojas incluyendo hidden y chartsheet" {
+    let wb1 = workbook_new("")
+    let _id1 = workbook_add_worksheet(mut wb1, .None) catch { _ => { assert false; return } }
+    let w1 = xml_writer_new()
+    write_sheets(mut w1, wb1)
+    assert xml_writer_str(w1) == "<sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets>"
+
+    let wb2 = workbook_new("")
+    let id_a = workbook_add_worksheet(mut wb2, .None) catch { _ => { assert false; return } }
+    let _id_b = workbook_add_chartsheet(mut wb2, .None) catch { _ => { assert false; return } }
+    let id_c = workbook_add_worksheet(mut wb2, .Some("Oculta")) catch { _ => { assert false; return } }
+    let _ = id_a
+    let _ = workbook_with_worksheet_mut(mut wb2, id_c, { ws =>
+        ws.hidden = true
+        ()
+    })
+    let w2 = xml_writer_new()
+    write_sheets(mut w2, wb2)
+    assert xml_writer_str(w2) == "<sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"Chart1\" sheetId=\"2\" r:id=\"rId2\"/><sheet name=\"Oculta\" sheetId=\"3\" state=\"hidden\" r:id=\"rId3\"/></sheets>"
+}
+
+test "write_defined_name individual y con hidden" {
+    let dn1 = DefinedName {
+        scope_sheet_index: .Some(0),
+        hidden: false,
+        name: "_xlnm.Print_Titles",
+        app_name: "",
+        formula: r"Sheet1!$1:$1",
+        normalised_name: "",
+        normalised_sheetname: "",
+    }
+    let w1 = xml_writer_new()
+    write_defined_name(mut w1, dn1)
+    assert xml_writer_str(w1) == "<definedName name=\"_xlnm.Print_Titles\" localSheetId=\"0\">Sheet1!$1:$1</definedName>"
+
+    let dn2 = DefinedName {
+        scope_sheet_index: .Some(1),
+        hidden: true,
+        name: "_xlnm._FilterDatabase",
+        app_name: "",
+        formula: r"Sheet2!$A$1:$C$5",
+        normalised_name: "",
+        normalised_sheetname: "",
+    }
+    let w2 = xml_writer_new()
+    write_defined_name(mut w2, dn2)
+    assert xml_writer_str(w2) == "<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"1\" hidden=\"1\">Sheet2!$$A$1:$$C$5</definedName>"
+}
+
+test "write_defined_names ordenado, vacío e inválidos" {
+    let wb1 = workbook_new("")
+    let _id1 = workbook_add_worksheet(mut wb1, .None) catch { _ => { assert false; return } }
+    let _ = workbook_store_defined_name(mut wb1, "_xlnm.Print_Titles", .Some(""), r"Sheet1!$1:$1", 0, false)
+    let w1 = xml_writer_new()
+    write_defined_names(mut w1, wb1)
+    assert xml_writer_str(w1) == "<definedNames><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"0\">Sheet1!$1:$1</definedName></definedNames>"
+
+    let wb2 = workbook_new("")
+    let _a = workbook_add_worksheet(mut wb2, .None) catch { _ => { assert false; return } }
+    let _b = workbook_add_worksheet(mut wb2, .None) catch { _ => { assert false; return } }
+    let _c = workbook_add_worksheet(mut wb2, .Some("Sheet 3")) catch { _ => { assert false; return } }
+
+    let _ = workbook_define_name(mut wb2, "'Sheet 3'!Bar", r"='Sheet 3'!$A$1")
+    let _ = workbook_define_name(mut wb2, "Abc", r"=Sheet1!$A$1")
+    let _ = workbook_define_name(mut wb2, "Baz", "=0.98")
+    let _ = workbook_define_name(mut wb2, "Sheet1!Bar", r"=Sheet1!$A$1")
+    let _ = workbook_define_name(mut wb2, "Sheet2!Bar", r"=Sheet2!$A$1")
+    let _ = workbook_define_name(mut wb2, "Sheet2!aaa", r"=Sheet2!$A$1")
+    let _ = workbook_define_name(mut wb2, "'Sheet 3'!car", "=\"Saab 900\"")
+    let _ = workbook_define_name(mut wb2, "_Egg", r"=Sheet1!$A$1")
+    let _ = workbook_define_name(mut wb2, "_Fog", r"=Sheet1!$A$1")
+
+    let w2 = xml_writer_new()
+    write_defined_names(mut w2, wb2)
+    assert xml_writer_str(w2) == "<definedNames><definedName name=\"_Egg\">Sheet1!$$A$1</definedName><definedName name=\"_Fog\">Sheet1!$$A$1</definedName><definedName name=\"aaa\" localSheetId=\"1\">Sheet2!$$A$1</definedName><definedName name=\"Abc\">Sheet1!$$A$1</definedName><definedName name=\"Bar\" localSheetId=\"2\">'Sheet 3'!$$A$1</definedName><definedName name=\"Bar\" localSheetId=\"0\">Sheet1!$$A$1</definedName><definedName name=\"Bar\" localSheetId=\"1\">Sheet2!$$A$1</definedName><definedName name=\"Baz\">0.98</definedName><definedName name=\"car\" localSheetId=\"2\">\"Saab 900\"</definedName></definedNames>"
+
+    let wb3 = workbook_new("")
+    let _d = workbook_add_worksheet(mut wb3, .None) catch { _ => { assert false; return } }
+    let _ = workbook_define_name(mut wb3, "", "=123")
+    let _ = workbook_define_name(mut wb3, "Foo", "")
+    let _ = workbook_define_name(mut wb3, "Sheet1!", "=123")
+    let _ = workbook_define_name(mut wb3, "!", "=123")
+
+    let w3 = xml_writer_new()
+    write_defined_names(mut w3, wb3)
+    assert xml_writer_str(w3) == ""
+}
+
+test "write_calc_pr escribe el elemento calcPr" {
+    let w = xml_writer_new()
+    write_calc_pr(mut w)
+    assert xml_writer_str(w) == "<calcPr calcId=\"124519\" fullCalcOnLoad=\"1\"/>"
+}
+
+test "workbook_assemble_xml_file workbook01" {
+    let wb = workbook_new("")
+    let _id = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+
+    workbook_prepare_format_properties(mut wb)
+    let xml = workbook_assemble_xml_file(mut wb).to_str() catch { _ => { assert false; return } }
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><fileVersion appName=\"xl\" lastEdited=\"4\" lowestEdited=\"4\" rupBuild=\"4505\"/><workbookPr defaultThemeVersion=\"124226\"/><bookViews><workbookView xWindow=\"240\" yWindow=\"15\" windowWidth=\"16095\" windowHeight=\"9660\"/></bookViews><sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets><calcPr calcId=\"124519\" fullCalcOnLoad=\"1\"/></workbook>"
+    assert xml == exp
+    assert wb.font_count == 1
+    assert wb.fill_count == 2
+    assert wb.border_count == 1
+}
+
+test "workbook_assemble_xml_file workbook02" {
+    let wb = workbook_new("")
+    let _id1 = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    let _id2 = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+
+    let xml = workbook_assemble_xml_file(mut wb).to_str() catch { _ => { assert false; return } }
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><fileVersion appName=\"xl\" lastEdited=\"4\" lowestEdited=\"4\" rupBuild=\"4505\"/><workbookPr defaultThemeVersion=\"124226\"/><bookViews><workbookView xWindow=\"240\" yWindow=\"15\" windowWidth=\"16095\" windowHeight=\"9660\"/></bookViews><sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"Sheet2\" sheetId=\"2\" r:id=\"rId2\"/></sheets><calcPr calcId=\"124519\" fullCalcOnLoad=\"1\"/></workbook>"
+    assert xml == exp
+}
+
+test "workbook_assemble_xml_file workbook03" {
+    let wb = workbook_new("")
+    let _id1 = workbook_add_worksheet(mut wb, .Some("Non Default Name")) catch { _ => { assert false; return } }
+    let _id2 = workbook_add_worksheet(mut wb, .Some("Another Name")) catch { _ => { assert false; return } }
+
+    let xml = workbook_assemble_xml_file(mut wb).to_str() catch { _ => { assert false; return } }
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><fileVersion appName=\"xl\" lastEdited=\"4\" lowestEdited=\"4\" rupBuild=\"4505\"/><workbookPr defaultThemeVersion=\"124226\"/><bookViews><workbookView xWindow=\"240\" yWindow=\"15\" windowWidth=\"16095\" windowHeight=\"9660\"/></bookViews><sheets><sheet name=\"Non Default Name\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"Another Name\" sheetId=\"2\" r:id=\"rId2\"/></sheets><calcPr calcId=\"124519\" fullCalcOnLoad=\"1\"/></workbook>"
+    assert xml == exp
+}

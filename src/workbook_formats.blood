@@ -1,0 +1,415 @@
+namespace bxlsxwriter
+
+// Preparación y deduplicación de formatos del libro (`workbook.c` líneas 296-656 y `format.c` líneas 240-350).
+// Lote F2-02a: registro de formatos XF/DXF usados, `workbook_set_default_xf_indices` y preparación
+// de fuentes, formatos numéricos, bordes y rellenos.
+//
+// Nota de diseño sobre estructuras de deduplicación:
+// - `Format`, `FormatFont`, `FormatBorderKey` y `FormatFill` no implementan `Hash` en `src/format.blood`
+//   (y `Format`/`FormatFont` contienen `font_size: f64`), por lo que su deduplicación usa `Vec<T>` con
+//   comparación por igualdad (`Eq` o `format_properties_equal`).
+// - Las cadenas de formato numérico (`num_format: str`) sí son hashables, por lo que
+//   `workbook_prepare_num_formats` usa `Map<str, u16>` para deduplicar en O(1) promedio.
+
+/// Compara dos formatos por todas sus propiedades de usuario, ignorando índices internos
+/// (`xf_index`, `dxf_index`) y campos/contadores derivados que asignan las rutinas de preparación.
+priv fn format_properties_equal(a: Format, b: Format) -> bool {
+    a.xf_id == b.xf_id
+        && a.num_format == b.num_format
+        && a.font_name == b.font_name
+        && a.font_scheme == b.font_scheme
+        && a.num_format_index == b.num_format_index
+        && a.font_size == b.font_size
+        && a.bold == b.bold
+        && a.italic == b.italic
+        && a.font_color == b.font_color
+        && a.underline == b.underline
+        && a.font_strikeout == b.font_strikeout
+        && a.font_outline == b.font_outline
+        && a.font_shadow == b.font_shadow
+        && a.font_script == b.font_script
+        && a.font_family == b.font_family
+        && a.font_charset == b.font_charset
+        && a.font_condense == b.font_condense
+        && a.font_extend == b.font_extend
+        && a.theme == b.theme
+        && a.hyperlink == b.hyperlink
+        && a.hidden == b.hidden
+        && a.locked == b.locked
+        && a.text_h_align == b.text_h_align
+        && a.text_wrap == b.text_wrap
+        && a.text_v_align == b.text_v_align
+        && a.text_justlast == b.text_justlast
+        && a.rotation == b.rotation
+        && a.fg_color == b.fg_color
+        && a.bg_color == b.bg_color
+        && a.pattern == b.pattern
+        && a.bottom == b.bottom
+        && a.diag_border == b.diag_border
+        && a.diag_type == b.diag_type
+        && a.left == b.left
+        && a.right == b.right
+        && a.top == b.top
+        && a.bottom_color == b.bottom_color
+        && a.diag_color == b.diag_color
+        && a.left_color == b.left_color
+        && a.right_color == b.right_color
+        && a.top_color == b.top_color
+        && a.indent == b.indent
+        && a.shrink == b.shrink
+        && a.merge_range == b.merge_range
+        && a.reading_order == b.reading_order
+        && a.just_distrib == b.just_distrib
+        && a.color_indexed == b.color_indexed
+        && a.font_only == b.font_only
+        && a.quote_prefix == b.quote_prefix
+}
+
+/// Registra un formato como XF usado en el libro con deduplicación (`format.c: lxw_format_get_xf_index`).
+/// Si el formato ya tiene `xf_index`, lo devuelve; si existe uno equivalente en `used_xf_formats`,
+/// devuelve su índice; en caso contrario asigna `len(used_xf_formats)`, lo guarda y lo añade a `used_xf_formats`.
+priv fn workbook_mark_format_used_xf(mut wb: WorkbookData, id: FormatId) -> i32 {
+    let fmt_idx = format_id_u64(id)
+    if fmt_idx >= wb.formats.len() {
+        return 0
+    }
+
+    if wb.formats[fmt_idx].xf_index != LXW_PROPERTY_UNSET {
+        return wb.formats[fmt_idx].xf_index
+    }
+
+    // `Format` no implementa `Hash` y contiene `f64`; se busca por igualdad en `used_xf_formats`.
+    for i in 0..wb.used_xf_formats.len() {
+        let existing_idx = format_id_u64(wb.used_xf_formats[i])
+        if existing_idx < wb.formats.len()
+            && format_properties_equal(wb.formats[fmt_idx], wb.formats[existing_idx])
+        {
+            return wb.formats[existing_idx].xf_index
+        }
+    }
+
+    let new_index = wb.used_xf_formats.len().to_i32()
+    wb.formats[fmt_idx].xf_index = new_index
+    wb.used_xf_formats.push(id)
+    wb.num_xf_formats = wb.used_xf_formats.len().to_u16()
+    new_index
+}
+
+/// Registra un formato como DXF usado en el libro con deduplicación (`format.c: lxw_format_get_dxf_index`).
+/// Si el formato ya tiene `dxf_index`, lo devuelve; si existe uno equivalente en `used_dxf_formats`,
+/// devuelve su índice; en caso contrario asigna `len(used_dxf_formats)`, lo guarda y lo añade a `used_dxf_formats`.
+priv fn workbook_mark_format_used_dxf(mut wb: WorkbookData, id: FormatId) -> i32 {
+    let fmt_idx = format_id_u64(id)
+    if fmt_idx >= wb.formats.len() {
+        return 0
+    }
+
+    if wb.formats[fmt_idx].dxf_index != LXW_PROPERTY_UNSET {
+        return wb.formats[fmt_idx].dxf_index
+    }
+
+    // `Format` no implementa `Hash` y contiene `f64`; se busca por igualdad en `used_dxf_formats`.
+    for i in 0..wb.used_dxf_formats.len() {
+        let existing_idx = format_id_u64(wb.used_dxf_formats[i])
+        if existing_idx < wb.formats.len()
+            && format_properties_equal(wb.formats[fmt_idx], wb.formats[existing_idx])
+        {
+            return wb.formats[existing_idx].dxf_index
+        }
+    }
+
+    let new_index = wb.used_dxf_formats.len().to_i32()
+    wb.formats[fmt_idx].dxf_index = new_index
+    wb.used_dxf_formats.push(id)
+    wb.num_dxf_formats = wb.used_dxf_formats.len().to_u16()
+    new_index
+}
+
+/// Recorre todos los formatos del libro y asigna su `xf_index` por defecto,
+/// saltando el índice 1 correspondiente al formato estándar de hipervínculo
+/// (`workbook.c: lxw_workbook_set_default_xf_indices`).
+priv fn workbook_set_default_xf_indices(mut wb: WorkbookData) {
+    let count = wb.formats.len()
+    for i in 0..count {
+        if i != 1 {
+            let _ = workbook_mark_format_used_xf(mut wb, format_id_new(i))
+        }
+    }
+}
+
+/// Prepara y deduplica las fuentes de los formatos XF y marca `has_dxf_font` en los formatos DXF
+/// (`workbook.c: _prepare_fonts`).
+priv fn workbook_prepare_fonts(mut wb: WorkbookData) {
+    // `FormatFont` no implementa `Hash` y contiene `font_size: f64`; se usa `Vec<FormatFont>`
+    // donde la posición del elemento es su `font_index`.
+    let fonts: Vec<FormatFont> = Vec.new<FormatFont>()
+
+    for i in 0..wb.used_xf_formats.len() {
+        let fmt_idx = format_id_u64(wb.used_xf_formats[i])
+        if fmt_idx >= wb.formats.len() {
+            continue
+        }
+
+        let key = format_get_font_key(wb.formats[fmt_idx])
+        let found: Option<u16> = .None
+        for j in 0..fonts.len() {
+            if fonts[j] == key {
+                found = .Some(j.to_u16())
+                break
+            }
+        }
+
+        match found {
+            .Some(existing_idx) => {
+                wb.formats[fmt_idx].font_index = existing_idx
+                wb.formats[fmt_idx].has_font = false
+            },
+            .None => {
+                let new_idx = fonts.len().to_u16()
+                wb.formats[fmt_idx].font_index = new_idx
+                wb.formats[fmt_idx].has_font = true
+                fonts.push(move key)
+            },
+        }
+    }
+
+    for i in 0..wb.used_dxf_formats.len() {
+        let fmt_idx = format_id_u64(wb.used_dxf_formats[i])
+        if fmt_idx >= wb.formats.len() {
+            continue
+        }
+
+        // En formatos DXF solo pueden cambiar color, negrita, cursiva, subrayado y tachado.
+        if wb.formats[fmt_idx].font_color != LXW_COLOR_UNSET
+            || wb.formats[fmt_idx].bold
+            || wb.formats[fmt_idx].italic
+            || wb.formats[fmt_idx].underline != LXW_UNDERLINE_NONE
+            || wb.formats[fmt_idx].font_strikeout
+        {
+            wb.formats[fmt_idx].has_dxf_font = true
+        }
+    }
+
+    wb.font_count = fonts.len().to_u16()
+}
+
+/// Prepara y deduplica los bordes de los formatos XF y marca `has_dxf_border` en los formatos DXF
+/// (`workbook.c: _prepare_borders`).
+priv fn workbook_prepare_borders(mut wb: WorkbookData) {
+    // `FormatBorderKey` no implementa `Hash` en `src/format.blood`; se usa `Vec<FormatBorderKey>`
+    // donde la posición del elemento es su `border_index`.
+    let borders: Vec<FormatBorderKey> = Vec.new<FormatBorderKey>()
+
+    for i in 0..wb.used_xf_formats.len() {
+        let fmt_idx = format_id_u64(wb.used_xf_formats[i])
+        if fmt_idx >= wb.formats.len() {
+            continue
+        }
+
+        let key = format_get_border_key(wb.formats[fmt_idx])
+        let found: Option<i32> = .None
+        for j in 0..borders.len() {
+            if borders[j] == key {
+                found = .Some(j.to_i32())
+                break
+            }
+        }
+
+        match found {
+            .Some(existing_idx) => {
+                wb.formats[fmt_idx].border_index = existing_idx
+                wb.formats[fmt_idx].has_border = false
+            },
+            .None => {
+                let new_idx = borders.len().to_i32()
+                wb.formats[fmt_idx].border_index = new_idx
+                wb.formats[fmt_idx].has_border = true
+                borders.push(key)
+            },
+        }
+    }
+
+    for i in 0..wb.used_dxf_formats.len() {
+        let fmt_idx = format_id_u64(wb.used_dxf_formats[i])
+        if fmt_idx >= wb.formats.len() {
+            continue
+        }
+
+        if wb.formats[fmt_idx].left != LXW_BORDER_NONE
+            || wb.formats[fmt_idx].right != LXW_BORDER_NONE
+            || wb.formats[fmt_idx].top != LXW_BORDER_NONE
+            || wb.formats[fmt_idx].bottom != LXW_BORDER_NONE
+        {
+            wb.formats[fmt_idx].has_dxf_border = true
+        }
+    }
+
+    wb.border_count = borders.len().to_u16()
+}
+
+/// Prepara y deduplica los rellenos de los formatos XF (con defaults `none` y `gray125` en índices 0 y 1
+/// y las reglas de intercambio/ajuste para relleno sólido) y copia propiedades DXF
+/// (`workbook.c: _prepare_fills`).
+priv fn workbook_prepare_fills(mut wb: WorkbookData) {
+    // `FormatFill` no implementa `Hash` en `src/format.blood`; se usa `Vec<FormatFill>`
+    // precargado con los dos rellenos por defecto en índices 0 y 1.
+    let fills: Vec<FormatFill> = Vec.new<FormatFill>()
+    fills.push(FormatFill {
+        fg_color: LXW_COLOR_UNSET,
+        bg_color: LXW_COLOR_UNSET,
+        pattern: LXW_PATTERN_NONE,
+    })
+    fills.push(FormatFill {
+        fg_color: LXW_COLOR_UNSET,
+        bg_color: LXW_COLOR_UNSET,
+        pattern: LXW_PATTERN_GRAY_125,
+    })
+
+    for i in 0..wb.used_dxf_formats.len() {
+        let fmt_idx = format_id_u64(wb.used_dxf_formats[i])
+        if fmt_idx >= wb.formats.len() {
+            continue
+        }
+
+        if wb.formats[fmt_idx].pattern != LXW_PATTERN_NONE
+            || wb.formats[fmt_idx].bg_color != LXW_COLOR_UNSET
+            || wb.formats[fmt_idx].fg_color != LXW_COLOR_UNSET
+        {
+            wb.formats[fmt_idx].has_dxf_fill = true
+            wb.formats[fmt_idx].dxf_bg_color = wb.formats[fmt_idx].bg_color
+            wb.formats[fmt_idx].dxf_fg_color = wb.formats[fmt_idx].fg_color
+        }
+    }
+
+    for i in 0..wb.used_xf_formats.len() {
+        let fmt_idx = format_id_u64(wb.used_xf_formats[i])
+        if fmt_idx >= wb.formats.len() {
+            continue
+        }
+
+        // En C, la clave se extrae antes de los ajustes/intercambios de color sólido.
+        let key = format_get_fill_key(wb.formats[fmt_idx])
+
+        // 1. Para relleno sólido con ambos colores, Excel invierte fg y bg.
+        if wb.formats[fmt_idx].pattern == LXW_PATTERN_SOLID
+            && wb.formats[fmt_idx].bg_color != LXW_COLOR_UNSET
+            && wb.formats[fmt_idx].fg_color != LXW_COLOR_UNSET
+        {
+            let tmp = wb.formats[fmt_idx].fg_color
+            wb.formats[fmt_idx].fg_color = wb.formats[fmt_idx].bg_color
+            wb.formats[fmt_idx].bg_color = tmp
+        }
+
+        // 2. Si se especifica bg sin fg y pattern <= SOLID, se promueve a SOLID con fg = bg.
+        if wb.formats[fmt_idx].pattern <= LXW_PATTERN_SOLID
+            && wb.formats[fmt_idx].bg_color != LXW_COLOR_UNSET
+            && wb.formats[fmt_idx].fg_color == LXW_COLOR_UNSET
+        {
+            let unset_color: ColorRgb = LXW_COLOR_UNSET
+            wb.formats[fmt_idx].fg_color = wb.formats[fmt_idx].bg_color
+            wb.formats[fmt_idx].bg_color = unset_color
+            wb.formats[fmt_idx].pattern = LXW_PATTERN_SOLID
+        }
+
+        // 3. Si se especifica fg sin bg y pattern <= SOLID, se fija pattern = SOLID.
+        if wb.formats[fmt_idx].pattern <= LXW_PATTERN_SOLID
+            && wb.formats[fmt_idx].bg_color == LXW_COLOR_UNSET
+            && wb.formats[fmt_idx].fg_color != LXW_COLOR_UNSET
+        {
+            wb.formats[fmt_idx].pattern = LXW_PATTERN_SOLID
+        }
+
+        let found: Option<i32> = .None
+        for j in 0..fills.len() {
+            if fills[j] == key {
+                found = .Some(j.to_i32())
+                break
+            }
+        }
+
+        match found {
+            .Some(existing_idx) => {
+                wb.formats[fmt_idx].fill_index = existing_idx
+                wb.formats[fmt_idx].has_fill = false
+            },
+            .None => {
+                let new_idx = fills.len().to_i32()
+                wb.formats[fmt_idx].fill_index = new_idx
+                wb.formats[fmt_idx].has_fill = true
+                fills.push(key)
+            },
+        }
+    }
+
+    wb.fill_count = fills.len().to_u16()
+}
+
+/// Prepara y deduplica los formatos numéricos personalizados desde el índice `164` (`0xA4`)
+/// (`workbook.c: _prepare_num_formats`).
+priv fn workbook_prepare_num_formats(mut wb: WorkbookData) {
+    // `str` implementa `Hash` + `Eq`, por lo que deduplicamos con `Map<str, u16>`.
+    let num_formats: Map<str, u16> = Map.new<str, u16>()
+    let index: u16 = 0xA4
+    let num_format_count: u16 = 0
+
+    for i in 0..wb.used_xf_formats.len() {
+        let fmt_idx = format_id_u64(wb.used_xf_formats[i])
+        if fmt_idx >= wb.formats.len() {
+            continue
+        }
+
+        if wb.formats[fmt_idx].num_format_index != 0 {
+            continue
+        }
+
+        if !wb.formats[fmt_idx].num_format.is_empty() {
+            match num_formats.lookup(wb.formats[fmt_idx].num_format) {
+                .Some(existing_idx) => {
+                    wb.formats[fmt_idx].num_format_index = existing_idx
+                },
+                .None => {
+                    wb.formats[fmt_idx].num_format_index = index
+                    num_formats.insert(wb.formats[fmt_idx].num_format.clone(), index)
+                    index += 1
+                    num_format_count += 1
+                },
+            }
+        }
+    }
+
+    for i in 0..wb.used_dxf_formats.len() {
+        let fmt_idx = format_id_u64(wb.used_dxf_formats[i])
+        if fmt_idx >= wb.formats.len() {
+            continue
+        }
+
+        if wb.formats[fmt_idx].num_format_index != 0 {
+            continue
+        }
+
+        if !wb.formats[fmt_idx].num_format.is_empty() {
+            match num_formats.lookup(wb.formats[fmt_idx].num_format) {
+                .Some(existing_idx) => {
+                    wb.formats[fmt_idx].num_format_index = existing_idx
+                },
+                .None => {
+                    wb.formats[fmt_idx].num_format_index = index
+                    num_formats.insert(wb.formats[fmt_idx].num_format.clone(), index)
+                    index += 1
+                    // En C no se incrementa `num_format_count` para formatos DXF.
+                },
+            }
+        }
+    }
+
+    wb.num_format_count = num_format_count
+}
+
+/// Prepara todas las propiedades de formatos del libro en el orden exacto de C:
+/// fuentes, formatos numéricos, bordes y rellenos (`workbook.c: _prepare_workbook`).
+priv fn workbook_prepare_format_properties(mut wb: WorkbookData) {
+    workbook_prepare_fonts(mut wb)
+    workbook_prepare_num_formats(mut wb)
+    workbook_prepare_borders(mut wb)
+    workbook_prepare_fills(mut wb)
+}

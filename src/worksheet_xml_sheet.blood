@@ -1,0 +1,582 @@
+namespace bxlsxwriter
+
+// Escritura XML de propiedades, vista, dimensiones, formato, página, márgenes,
+// impresión, saltos y encabezado/pie de hoja de cálculo.
+// Portado directo desde `upstream/libxlsxwriter/src/worksheet.c`
+// (líneas 2059-2787 y 5060-5290).
+
+/// Extrae y devuelve la primera selección del usuario si existe, junto con un indicador booleano.
+priv fn pop_first_selection(mut ws: WorksheetData) -> (Selection, bool) {
+    if ws.selections.is_empty() {
+        return (Selection { pane: "", active_cell: "", sqref: "" }, false)
+    }
+    let first = Selection {
+        pane: ws.selections[0].pane.clone(),
+        active_cell: ws.selections[0].active_cell.clone(),
+        sqref: ws.selections[0].sqref.clone(),
+    }
+    let rest = Vec.with_capacity(ws.selections.len() - 1)
+    for i in 1..ws.selections.len() {
+        rest.push(Selection {
+            pane: ws.selections[i].pane.clone(),
+            active_cell: ws.selections[i].active_cell.clone(),
+            sqref: ws.selections[i].sqref.clone(),
+        })
+    }
+    ws.selections = rest
+    (first, true)
+}
+
+/// Rellena las selecciones de los paneles divididos o congelados y devuelve el nombre del panel activo.
+priv fn build_pane_selections(
+    mut ws: WorksheetData,
+    has_y: bool,
+    has_x: bool,
+    row_ref: Row,
+    col_ref: Col,
+    user_selection: Selection,
+) -> str {
+    if has_y && has_x {
+        let row_cell = rowcol_to_cell(row_ref, 0)
+        let col_cell = rowcol_to_cell(0, col_ref)
+        ws.selections.push(Selection {
+            pane: "topRight",
+            active_cell: col_cell.clone(),
+            sqref: col_cell,
+        })
+        ws.selections.push(Selection {
+            pane: "bottomLeft",
+            active_cell: row_cell.clone(),
+            sqref: row_cell,
+        })
+        ws.selections.push(Selection {
+            pane: "bottomRight",
+            active_cell: user_selection.active_cell.clone(),
+            sqref: user_selection.sqref.clone(),
+        })
+        return "bottomRight"
+    }
+    if has_x {
+        ws.selections.push(Selection {
+            pane: "topRight",
+            active_cell: user_selection.active_cell.clone(),
+            sqref: user_selection.sqref.clone(),
+        })
+        return "topRight"
+    }
+    ws.selections.push(Selection {
+        pane: "bottomLeft",
+        active_cell: user_selection.active_cell.clone(),
+        sqref: user_selection.sqref.clone(),
+    })
+    "bottomLeft"
+}
+
+/// Escribe la declaración XML de la hoja (`worksheet.c: _worksheet_xml_declaration`).
+priv fn worksheet_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe el elemento de apertura `<worksheet ...>` con los espacios de nombres OOXML
+/// (`worksheet.c: _worksheet_write_worksheet`).
+priv fn write_worksheet(mut w: XmlWriter, ws: WorksheetData) {
+    let attrs = Vec.with_capacity(5)
+    attrs.push(xml_attr_str("xmlns", "http://schemas.openxmlformats.org/spreadsheetml/2006/main"))
+    attrs.push(xml_attr_str("xmlns:r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"))
+
+    if ws.excel_version == 2010 {
+        attrs.push(xml_attr_str("xmlns:mc", "http://schemas.openxmlformats.org/markup-compatibility/2006"))
+        attrs.push(xml_attr_str("xmlns:x14ac", "http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac"))
+        attrs.push(xml_attr_str("mc:Ignorable", "x14ac"))
+    }
+
+    xml_start_tag(mut w, "worksheet", attrs)
+}
+
+/// Escribe el elemento `<pageSetUpPr>` (`worksheet.c: _worksheet_write_page_set_up_pr`).
+priv fn write_page_set_up_pr(mut w: XmlWriter, ws: WorksheetData) {
+    if !ws.fit_page {
+        return
+    }
+    let attrs = Vec.with_capacity(1)
+    attrs.push(xml_attr_str("fitToPage", "1"))
+    xml_empty_tag(mut w, "pageSetUpPr", attrs)
+}
+
+/// Escribe el elemento `<tabColor>` (`worksheet.c: _worksheet_write_tab_color`).
+priv fn write_tab_color(mut w: XmlWriter, ws: WorksheetData) {
+    if ws.tab_color == LXW_COLOR_UNSET {
+        return
+    }
+    let rgb_buf = std.bytes.Bytes.with_capacity(8)
+    rgb_buf.push_str("FF")
+    rgb_buf.push_hex((ws.tab_color & LXW_COLOR_MASK).to_u64(), 6, std.enc.Case.Upper)
+    let rgb_str = std.bytes.Bytes.into_str_lossy(move rgb_buf)
+
+    let attrs = Vec.with_capacity(1)
+    attrs.push(xml_attr_str("rgb", rgb_str))
+    xml_empty_tag(mut w, "tabColor", attrs)
+}
+
+/// Escribe el elemento `<outlinePr>` (`worksheet.c: _worksheet_write_outline_pr`).
+priv fn write_outline_pr(mut w: XmlWriter, ws: WorksheetData) {
+    if !ws.outline_changed {
+        return
+    }
+    let attrs = Vec.with_capacity(4)
+    if ws.outline_style {
+        attrs.push(xml_attr_str("applyStyles", "1"))
+    }
+    if !ws.outline_below {
+        attrs.push(xml_attr_str("summaryBelow", "0"))
+    }
+    if !ws.outline_right {
+        attrs.push(xml_attr_str("summaryRight", "0"))
+    }
+    if !ws.outline_on {
+        attrs.push(xml_attr_str("showOutlineSymbols", "0"))
+    }
+    xml_empty_tag(mut w, "outlinePr", attrs)
+}
+
+/// Escribe el elemento `<sheetPr>` con sus propiedades e hijos (`worksheet.c: _worksheet_write_sheet_pr`).
+priv fn write_sheet_pr(mut w: XmlWriter, ws: WorksheetData) {
+    let has_vba = match ws.vba_codename {
+        .Some(code) => !code.is_empty(),
+        .None => false,
+    }
+    if !ws.fit_page
+        && !ws.filter_on
+        && ws.tab_color == LXW_COLOR_UNSET
+        && !ws.outline_changed
+        && !has_vba
+        && !ws.is_chartsheet
+    {
+        return
+    }
+
+    let attrs = Vec.with_capacity(2)
+    if ws.vba_codename is .Some(code) {
+        if !code.is_empty() {
+            attrs.push(xml_attr_str("codeName", code))
+        }
+    }
+    if ws.filter_on {
+        attrs.push(xml_attr_str("filterMode", "1"))
+    }
+
+    if ws.fit_page || ws.tab_color != LXW_COLOR_UNSET || ws.outline_changed {
+        xml_start_tag(mut w, "sheetPr", attrs)
+        write_tab_color(mut w, ws)
+        write_outline_pr(mut w, ws)
+        write_page_set_up_pr(mut w, ws)
+        xml_end_tag(mut w, "sheetPr")
+    } else {
+        xml_empty_tag(mut w, "sheetPr", attrs)
+    }
+}
+
+/// Convierte un índice `u32` al tipo refinado `Row` acotado al máximo permitido.
+priv fn clamp_row(r: u32) -> Row {
+    if r <= 1048575 { r } else { 1048575 }
+}
+
+/// Convierte un índice `u16` al tipo refinado `Col` acotado al máximo permitido.
+priv fn clamp_col(c: u16) -> Col {
+    if c <= 16383 { c } else { 16383 }
+}
+
+/// Escribe el elemento `<dimension ref="..."/>` (`worksheet.c: _worksheet_write_dimension`).
+priv fn write_dimension(mut w: XmlWriter, ws: WorksheetData) {
+    let dim_rowmin = ws.dim_rowmin
+    let dim_rowmax = ws.dim_rowmax
+    let dim_colmin = ws.dim_colmin
+    let dim_colmax = ws.dim_colmax
+
+    let range_ref = if dim_rowmin == LXW_ROW_MAX && dim_colmin == LXW_COL_MAX {
+        rowcol_to_range(0, 0, 0, 0)
+    } else if dim_rowmin == LXW_ROW_MAX && dim_colmin != LXW_COL_MAX {
+        rowcol_to_range(0, clamp_col(dim_colmin), 0, clamp_col(dim_colmax))
+    } else {
+        rowcol_to_range(
+            clamp_row(dim_rowmin),
+            clamp_col(dim_colmin),
+            clamp_row(dim_rowmax),
+            clamp_col(dim_colmax),
+        )
+    }
+
+    let attrs = Vec.with_capacity(1)
+    attrs.push(xml_attr_str("ref", range_ref))
+    xml_empty_tag(mut w, "dimension", attrs)
+}
+
+/// Convierte el ancho de columna en unidades de usuario a twips de división de panel
+/// (`worksheet.c: _worksheet_calculate_x_split_width`).
+priv fn calculate_x_split_width(x_split: f64) -> u32 {
+    let max_digit_width: f64 = 7.0
+    let padding: f64 = 5.0
+
+    let pixels: u32 = if x_split < 1.0 {
+        (x_split * (max_digit_width + padding) + 0.5).to_u32()
+    } else {
+        (x_split * max_digit_width + 0.5).to_u32() + 5
+    }
+
+    let points = (pixels * 3) / 4
+    let twips = points * 20
+    twips + 390
+}
+
+/// Escribe el elemento `<pane>` para paneles congelados (`worksheet.c: _worksheet_write_freeze_panes`).
+priv fn write_freeze_panes(mut w: XmlWriter, mut ws: WorksheetData) {
+    let row = ws.panes.first_row
+    let col = ws.panes.first_col
+    let top_row = ws.panes.top_row
+    let left_col = ws.panes.left_col
+
+    let (user_selection, _has_sel) = pop_first_selection(mut ws)
+    let top_left_cell = rowcol_to_cell(top_row, left_col)
+    let active_pane = build_pane_selections(mut ws, row > 0, col > 0, row, col, user_selection)
+
+    let attrs = Vec.with_capacity(5)
+    if col > 0 {
+        attrs.push(xml_attr_int("xSplit", col.to_i32()))
+    }
+    if row > 0 {
+        attrs.push(xml_attr_int("ySplit", row.to_i32()))
+    }
+    attrs.push(xml_attr_str("topLeftCell", top_left_cell))
+    attrs.push(xml_attr_str("activePane", active_pane))
+
+    if ws.panes.pane_type == PaneType.FreezePanes {
+        attrs.push(xml_attr_str("state", "frozen"))
+    } else if ws.panes.pane_type == PaneType.FreezeSplitPanes {
+        attrs.push(xml_attr_str("state", "frozenSplit"))
+    }
+
+    xml_empty_tag(mut w, "pane", attrs)
+}
+
+/// Escribe el elemento `<pane>` para paneles divididos (`worksheet.c: _worksheet_write_split_panes`).
+priv fn write_split_panes(mut w: XmlWriter, mut ws: WorksheetData) {
+    let row = ws.panes.first_row
+    let col = ws.panes.first_col
+    let top_row = ws.panes.top_row
+    let left_col = ws.panes.left_col
+    let x_split = ws.panes.x_split
+    let y_split = ws.panes.y_split
+
+    let (user_selection, has_selection) = pop_first_selection(mut ws)
+
+    if y_split > 0.0 {
+        y_split = (20.0 * y_split + 300.0).to_u32().to_f64()
+    }
+    if x_split > 0.0 {
+        x_split = calculate_x_split_width(x_split).to_f64()
+    }
+
+    if top_row == row && left_col == col {
+        let est_row = 0.5 + (y_split - 300.0) / 20.0 / 15.0
+        let est_col = 0.5 + (x_split - 390.0) / 20.0 / 3.0 / 16.0
+        top_row = if est_row <= 0.0 { 0 } else { clamp_row(est_row.to_u32()) }
+        left_col = if est_col <= 0.0 { 0 } else { clamp_col(est_col.to_u16()) }
+    }
+
+    let top_left_cell = rowcol_to_cell(top_row, left_col)
+
+    if !has_selection {
+        user_selection.active_cell = top_left_cell.clone()
+        user_selection.sqref = top_left_cell.clone()
+    }
+
+    let active_pane = build_pane_selections(
+        mut ws,
+        y_split > 0.0,
+        x_split > 0.0,
+        top_row,
+        left_col,
+        user_selection,
+    )
+
+    let attrs = Vec.with_capacity(4)
+    if x_split > 0.0 {
+        attrs.push(xml_attr_dbl("xSplit", x_split))
+    }
+    if y_split > 0.0 {
+        attrs.push(xml_attr_dbl("ySplit", y_split))
+    }
+    attrs.push(xml_attr_str("topLeftCell", top_left_cell))
+    if has_selection {
+        attrs.push(xml_attr_str("activePane", active_pane))
+    }
+
+    xml_empty_tag(mut w, "pane", attrs)
+}
+
+/// Escribe un elemento `<selection>` (`worksheet.c: _worksheet_write_selection`).
+priv fn write_selection(mut w: XmlWriter, selection: Selection) {
+    let attrs = Vec.with_capacity(3)
+    if !selection.pane.is_empty() {
+        attrs.push(xml_attr_str("pane", selection.pane))
+    }
+    if !selection.active_cell.is_empty() {
+        attrs.push(xml_attr_str("activeCell", selection.active_cell))
+    }
+    if !selection.sqref.is_empty() {
+        attrs.push(xml_attr_str("sqref", selection.sqref))
+    }
+    xml_empty_tag(mut w, "selection", attrs)
+}
+
+/// Escribe todos los elementos `<selection>` de la hoja (`worksheet.c: _worksheet_write_selections`).
+priv fn write_selections(mut w: XmlWriter, ws: WorksheetData) {
+    for sel in ws.selections {
+        write_selection(mut w, sel)
+    }
+}
+
+/// Escribe el elemento `<pane>` según el tipo de división activo (`worksheet.c: _worksheet_write_panes`).
+priv fn write_panes(mut w: XmlWriter, mut ws: WorksheetData) {
+    match ws.panes.pane_type {
+        PaneType.NoPanes => return,
+        PaneType.FreezePanes | PaneType.FreezeSplitPanes => write_freeze_panes(mut w, mut ws),
+        PaneType.SplitPanes => write_split_panes(mut w, mut ws),
+    }
+}
+
+/// Escribe el elemento `<sheetView>` (`worksheet.c: _worksheet_write_sheet_view`).
+priv fn write_sheet_view(mut w: XmlWriter, mut ws: WorksheetData) {
+    let attrs = Vec.with_capacity(10)
+
+    if !ws.screen_gridlines {
+        attrs.push(xml_attr_str("showGridLines", "0"))
+    }
+    if !ws.show_zeros {
+        attrs.push(xml_attr_str("showZeros", "0"))
+    }
+    if ws.right_to_left {
+        attrs.push(xml_attr_str("rightToLeft", "1"))
+    }
+    if ws.selected {
+        attrs.push(xml_attr_str("tabSelected", "1"))
+    }
+    if !ws.outline_on {
+        attrs.push(xml_attr_str("showOutlineSymbols", "0"))
+    }
+    if ws.page_view {
+        attrs.push(xml_attr_str("view", "pageLayout"))
+    }
+    if !ws.top_left_cell.is_empty() {
+        attrs.push(xml_attr_str("topLeftCell", ws.top_left_cell))
+    }
+    if ws.zoom != 100 && !ws.page_view {
+        attrs.push(xml_attr_int("zoomScale", ws.zoom.to_i32()))
+        if ws.zoom_scale_normal {
+            attrs.push(xml_attr_int("zoomScaleNormal", ws.zoom.to_i32()))
+        }
+    }
+
+    attrs.push(xml_attr_str("workbookViewId", "0"))
+
+    if ws.panes.pane_type != PaneType.NoPanes || !ws.selections.is_empty() {
+        xml_start_tag(mut w, "sheetView", attrs)
+        write_panes(mut w, mut ws)
+        write_selections(mut w, ws)
+        xml_end_tag(mut w, "sheetView")
+    } else {
+        xml_empty_tag(mut w, "sheetView", attrs)
+    }
+}
+
+/// Escribe el elemento `<sheetViews>` (`worksheet.c: _worksheet_write_sheet_views`).
+priv fn write_sheet_views(mut w: XmlWriter, mut ws: WorksheetData) {
+    xml_start_tag(mut w, "sheetViews", Vec.new<XmlAttr>())
+    write_sheet_view(mut w, mut ws)
+    xml_end_tag(mut w, "sheetViews")
+}
+
+/// Escribe el elemento `<sheetFormatPr>` (`worksheet.c: _worksheet_write_sheet_format_pr`).
+priv fn write_sheet_format_pr(mut w: XmlWriter, ws: WorksheetData) {
+    let attrs = Vec.with_capacity(6)
+    attrs.push(xml_attr_dbl("defaultRowHeight", ws.default_row_height))
+
+    if ws.default_row_height != LXW_DEF_ROW_HEIGHT {
+        attrs.push(xml_attr_str("customHeight", "1"))
+    }
+    if ws.default_row_zeroed {
+        attrs.push(xml_attr_str("zeroHeight", "1"))
+    }
+    if ws.outline_row_level != 0 {
+        attrs.push(xml_attr_int("outlineLevelRow", ws.outline_row_level.to_i32()))
+    }
+    if ws.outline_col_level != 0 {
+        attrs.push(xml_attr_int("outlineLevelCol", ws.outline_col_level.to_i32()))
+    }
+    if ws.excel_version == 2010 {
+        attrs.push(xml_attr_str("x14ac:dyDescent", "0.25"))
+    }
+
+    xml_empty_tag(mut w, "sheetFormatPr", attrs)
+}
+
+/// Escribe el elemento `<pageMargins>` (`worksheet.c: _worksheet_write_page_margins`).
+priv fn write_page_margins(mut w: XmlWriter, ws: WorksheetData) {
+    let attrs = Vec.with_capacity(6)
+    attrs.push(xml_attr_dbl("left", ws.margin_left))
+    attrs.push(xml_attr_dbl("right", ws.margin_right))
+    attrs.push(xml_attr_dbl("top", ws.margin_top))
+    attrs.push(xml_attr_dbl("bottom", ws.margin_bottom))
+    attrs.push(xml_attr_dbl("header", ws.margin_header))
+    attrs.push(xml_attr_dbl("footer", ws.margin_footer))
+    xml_empty_tag(mut w, "pageMargins", attrs)
+}
+
+/// Escribe el elemento `<pageSetup>` (`worksheet.c: _worksheet_write_page_setup`).
+priv fn write_page_setup(mut w: XmlWriter, ws: WorksheetData) {
+    if !ws.page_setup_changed {
+        return
+    }
+
+    let attrs = Vec.with_capacity(11)
+
+    if ws.paper_size != 0 {
+        attrs.push(xml_attr_int("paperSize", ws.paper_size.to_i32()))
+    }
+    if ws.print_scale != 100 {
+        attrs.push(xml_attr_int("scale", ws.print_scale.to_i32()))
+    }
+    if ws.fit_page && ws.fit_width != 1 {
+        attrs.push(xml_attr_int("fitToWidth", ws.fit_width.to_i32()))
+    }
+    if ws.fit_page && ws.fit_height != 1 {
+        attrs.push(xml_attr_int("fitToHeight", ws.fit_height.to_i32()))
+    }
+    if ws.page_order {
+        attrs.push(xml_attr_str("pageOrder", "overThenDown"))
+    }
+    if ws.page_start > 1 {
+        attrs.push(xml_attr_int("firstPageNumber", ws.page_start.to_i32()))
+    }
+    if ws.orientation {
+        attrs.push(xml_attr_str("orientation", "portrait"))
+    } else {
+        attrs.push(xml_attr_str("orientation", "landscape"))
+    }
+    if ws.black_white {
+        attrs.push(xml_attr_str("blackAndWhite", "1"))
+    }
+    if ws.page_start != 0 {
+        attrs.push(xml_attr_int("useFirstPageNumber", 1))
+    }
+    if ws.horizontal_dpi != 0 {
+        attrs.push(xml_attr_int("horizontalDpi", ws.horizontal_dpi.to_i32()))
+    }
+    if ws.vertical_dpi != 0 {
+        attrs.push(xml_attr_int("verticalDpi", ws.vertical_dpi.to_i32()))
+    }
+
+    xml_empty_tag(mut w, "pageSetup", attrs)
+}
+
+/// Escribe el elemento `<printOptions>` (`worksheet.c: _worksheet_write_print_options`).
+priv fn write_print_options(mut w: XmlWriter, ws: WorksheetData) {
+    if !ws.print_options_changed {
+        return
+    }
+
+    let attrs = Vec.with_capacity(4)
+    if ws.hcenter {
+        attrs.push(xml_attr_str("horizontalCentered", "1"))
+    }
+    if ws.vcenter {
+        attrs.push(xml_attr_str("verticalCentered", "1"))
+    }
+    if ws.print_headers {
+        attrs.push(xml_attr_str("headings", "1"))
+    }
+    if ws.print_gridlines {
+        attrs.push(xml_attr_str("gridLines", "1"))
+    }
+
+    xml_empty_tag(mut w, "printOptions", attrs)
+}
+
+/// Escribe el elemento `<oddHeader>` (`worksheet.c: _worksheet_write_odd_header`).
+priv fn write_odd_header(mut w: XmlWriter, ws: WorksheetData) {
+    if ws.header is .Some(h) {
+        xml_data_element(mut w, "oddHeader", h, Vec.new<XmlAttr>())
+    }
+}
+
+/// Escribe el elemento `<oddFooter>` (`worksheet.c: _worksheet_write_odd_footer`).
+priv fn write_odd_footer(mut w: XmlWriter, ws: WorksheetData) {
+    if ws.footer is .Some(f) {
+        xml_data_element(mut w, "oddFooter", f, Vec.new<XmlAttr>())
+    }
+}
+
+/// Escribe el elemento `<headerFooter>` (`worksheet.c: _worksheet_write_header_footer`).
+priv fn write_header_footer(mut w: XmlWriter, ws: WorksheetData) {
+    if !ws.header_footer_changed {
+        return
+    }
+
+    xml_start_tag(mut w, "headerFooter", Vec.new<XmlAttr>())
+    if ws.header is .Some(_) {
+        write_odd_header(mut w, ws)
+    }
+    if ws.footer is .Some(_) {
+        write_odd_footer(mut w, ws)
+    }
+    xml_end_tag(mut w, "headerFooter")
+}
+
+/// Escribe un elemento `<brk>` de salto de página manual (`worksheet.c: _worksheet_write_brk`).
+priv fn write_brk(mut w: XmlWriter, id: u32, max: u32) {
+    let attrs = Vec.with_capacity(3)
+    attrs.push(xml_attr_int("id", id.to_i32()))
+    attrs.push(xml_attr_int("max", max.to_i32()))
+    attrs.push(xml_attr_str("man", "1"))
+    xml_empty_tag(mut w, "brk", attrs)
+}
+
+/// Escribe el elemento `<rowBreaks>` (`worksheet.c: _worksheet_write_row_breaks`).
+priv fn write_row_breaks(mut w: XmlWriter, ws: WorksheetData) {
+    let count = ws.hbreaks.len()
+    if count == 0 {
+        return
+    }
+
+    let attrs = Vec.with_capacity(2)
+    attrs.push(xml_attr_int("count", count.to_i32()))
+    attrs.push(xml_attr_int("manualBreakCount", count.to_i32()))
+    xml_start_tag(mut w, "rowBreaks", attrs)
+
+    let max_col = (LXW_COL_MAX - 1).to_u32()
+    for row_brk in ws.hbreaks {
+        write_brk(mut w, row_brk, max_col)
+    }
+
+    xml_end_tag(mut w, "rowBreaks")
+}
+
+/// Escribe el elemento `<colBreaks>` (`worksheet.c: _worksheet_write_col_breaks`).
+priv fn write_col_breaks(mut w: XmlWriter, ws: WorksheetData) {
+    let count = ws.vbreaks.len()
+    if count == 0 {
+        return
+    }
+
+    let attrs = Vec.with_capacity(2)
+    attrs.push(xml_attr_int("count", count.to_i32()))
+    attrs.push(xml_attr_int("manualBreakCount", count.to_i32()))
+    xml_start_tag(mut w, "colBreaks", attrs)
+
+    let max_row = LXW_ROW_MAX - 1
+    for col_brk in ws.vbreaks {
+        write_brk(mut w, col_brk.to_u32(), max_row)
+    }
+
+    xml_end_tag(mut w, "colBreaks")
+}

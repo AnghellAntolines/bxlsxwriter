@@ -1,0 +1,344 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/worksheet_write_cells.blood` (lote F2-04).
+
+test "worksheet_write_number escribe números y actualiza dimensiones" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let fmt = format_id_new(2)
+
+    assert worksheet_write_number(mut ws, 3, 5, 123.75, .Some(fmt)) == LxwErrorCode.NoError
+    assert ws.dim_rowmin == 3
+    assert ws.dim_rowmax == 3
+    assert ws.dim_colmin == 5
+    assert ws.dim_colmax == 5
+
+    let .Some(cell) = worksheet_find_cell(ws, 3, 5) else { assert false; return }
+    assert cell.format == .Some(fmt)
+    match cell.value {
+        CellValue.Number(v) => assert v == 123.75,
+        _ => assert false,
+    }
+}
+
+test "worksheet_write_string usa SST cuando optimize es false y deduplica" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let sst = sst_new()
+    let fmt = format_id_new(1)
+
+    assert worksheet_write_string(mut ws, mut sst, 0, 0, "Hola", .Some(fmt)) == LxwErrorCode.NoError
+    assert worksheet_write_string(mut ws, mut sst, 1, 0, "Mundo", .None) == LxwErrorCode.NoError
+    assert worksheet_write_string(mut ws, mut sst, 2, 0, "Hola", .None) == LxwErrorCode.NoError
+
+    assert sst_string_count(sst) == 3
+    assert sst_unique_count(sst) == 2
+
+    let .Some(c0) = worksheet_find_cell(ws, 0, 0) else { assert false; return }
+    match c0.value {
+        CellValue.StringIndex(idx) => assert idx == 0,
+        _ => assert false,
+    }
+
+    let .Some(c2) = worksheet_find_cell(ws, 2, 0) else { assert false; return }
+    match c2.value {
+        CellValue.StringIndex(idx) => assert idx == 0,
+        _ => assert false,
+    }
+}
+
+test "worksheet_write_string usa InlineString y escapa control chars con optimize true" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    ws.optimize = true
+    let sst = sst_new()
+
+    assert worksheet_write_string(mut ws, mut sst, 0, 1, "abc\x01def", .None) == LxwErrorCode.NoError
+    assert sst_string_count(sst) == 0
+
+    let .Some(cell) = worksheet_find_cell(ws, 0, 1) else { assert false; return }
+    match cell.value {
+        CellValue.InlineString(s) => assert s == "abc_x0001_def",
+        _ => assert false,
+    }
+}
+
+test "worksheet_write_string vacío y worksheet_write_blank con y sin formato" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let sst = sst_new()
+    let fmt = format_id_new(4)
+
+    // Sin formato se ignoran sin crear celda ni alterar dimensiones
+    assert worksheet_write_string(mut ws, mut sst, 0, 0, "", .None) == LxwErrorCode.NoError
+    assert worksheet_write_blank(mut ws, 0, 1, .None) == LxwErrorCode.NoError
+    assert ws.rows.is_empty()
+    assert ws.dim_rowmin == LXW_ROW_MAX
+
+    // Con formato crean celda BlankCell
+    assert worksheet_write_string(mut ws, mut sst, 1, 2, "", .Some(fmt)) == LxwErrorCode.NoError
+    assert worksheet_write_blank(mut ws, 1, 3, .Some(fmt)) == LxwErrorCode.NoError
+
+    let .Some(c1) = worksheet_find_cell(ws, 1, 2) else { assert false; return }
+    assert cell_type_of(c1.to_owned()) == CellType.BlankCell
+    assert c1.format == .Some(fmt)
+
+    let .Some(c2) = worksheet_find_cell(ws, 1, 3) else { assert false; return }
+    assert cell_type_of(c2.to_owned()) == CellType.BlankCell
+}
+
+test "worksheet_write_boolean escribe valores lógicos" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+
+    assert worksheet_write_boolean(mut ws, 0, 0, true, .None) == LxwErrorCode.NoError
+    assert worksheet_write_boolean(mut ws, 0, 1, false, .None) == LxwErrorCode.NoError
+
+    let .Some(c0) = worksheet_find_cell(ws, 0, 0) else { assert false; return }
+    match c0.value {
+        CellValue.Boolean(b) => assert b,
+        _ => assert false,
+    }
+
+    let .Some(c1) = worksheet_find_cell(ws, 0, 1) else { assert false; return }
+    match c1.value {
+        CellValue.Boolean(b) => assert !b,
+        _ => assert false,
+    }
+}
+
+test "fórmulas vacías devuelven ParameterIsEmpty y fórmulas válidas eliminan '=' inicial" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let fmt = format_id_new(5)
+
+    assert worksheet_write_formula(mut ws, 0, 0, "", .None) == LxwErrorCode.ParameterIsEmpty
+    assert worksheet_write_formula_num(mut ws, 0, 0, "", .None, 1.0) == LxwErrorCode.ParameterIsEmpty
+    assert worksheet_write_formula_str(mut ws, 0, 0, "", .None, "ok") == LxwErrorCode.ParameterIsEmpty
+    assert worksheet_write_array_formula(mut ws, 0, 0, 0, 0, "", .None) == LxwErrorCode.ParameterIsEmpty
+    assert worksheet_write_array_formula(mut ws, 0, 0, 0, 0, "{=}", .None) == LxwErrorCode.ParameterIsEmpty
+
+    assert worksheet_write_formula(mut ws, 0, 0, "=SUM(A1:A3)", .None) == LxwErrorCode.NoError
+    assert worksheet_write_formula_num(mut ws, 0, 1, "1+2", .Some(fmt), 3.0) == LxwErrorCode.NoError
+    assert worksheet_write_formula_str(mut ws, 0, 2, "=UPPER(\"a\")", .None, "A") == LxwErrorCode.NoError
+
+    let .Some(f0) = worksheet_find_cell(ws, 0, 0) else { assert false; return }
+    match f0.value {
+        CellValue.Formula { formula, result } => {
+            assert formula == "SUM(A1:A3)"
+            assert result == 0.0
+        },
+        _ => assert false,
+    }
+
+    let .Some(f1) = worksheet_find_cell(ws, 0, 1) else { assert false; return }
+    match f1.value {
+        CellValue.Formula { formula, result } => {
+            assert formula == "1+2"
+            assert result == 3.0
+        },
+        _ => assert false,
+    }
+
+    let .Some(f2) = worksheet_find_cell(ws, 0, 2) else { assert false; return }
+    match f2.value {
+        CellValue.FormulaStr { formula, result } => {
+            assert formula == "UPPER(\"a\")"
+            assert result == "A"
+        },
+        _ => assert false,
+    }
+}
+
+test "array formulas manejan rangos invertidos, celda única y relleno con ceros" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let fmt = format_id_new(7)
+
+    // Rango invertido (2,3)..(1,2) debe normalizarse a C2:D3
+    assert worksheet_write_array_formula_num(
+        mut ws,
+        2,
+        3,
+        1,
+        2,
+        "{=SUM(A1:B2)}",
+        .Some(fmt),
+        42.0,
+    ) == LxwErrorCode.NoError
+    assert !ws.has_dynamic_functions
+
+    let .Some(top_left) = worksheet_find_cell(ws, 1, 2) else { assert false; return }
+    match top_left.value {
+        CellValue.ArrayFormula { formula, range, result, is_dynamic } => {
+            assert formula == "SUM(A1:B2)"
+            assert range == .Some("C2:D3")
+            assert result == 42.0
+            assert !is_dynamic
+        },
+        _ => assert false,
+    }
+
+    // El resto del área debe rellenarse con ceros y el mismo formato
+    let pad_rows: Vec<Row> = [1, 2]
+    let pad_cols: Vec<Col> = [2, 3]
+    for r in pad_rows {
+        for c in pad_cols {
+            if !(r == 1 && c == 2) {
+                let .Some(pad) = worksheet_find_cell(ws, r, c) else {
+                    assert false
+                    return
+                }
+                assert pad.format == .Some(fmt)
+                match pad.value {
+                    CellValue.Number(v) => assert v == 0.0,
+                    _ => assert false,
+                }
+            }
+        }
+    }
+
+    // Celda única guarda range = None
+    assert worksheet_write_array_formula(mut ws, 5, 5, 5, 5, "=A1*2", .None) == LxwErrorCode.NoError
+    let .Some(single) = worksheet_find_cell(ws, 5, 5) else { assert false; return }
+    match single.value {
+        CellValue.ArrayFormula { formula, range, result, is_dynamic } => {
+            assert formula == "A1*2"
+            assert range.is_none()
+            assert result == 0.0
+            assert !is_dynamic
+        },
+        _ => assert false,
+    }
+}
+
+test "dynamic formulas marcan has_dynamic_functions y respetan modo optimize" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    assert !ws.has_dynamic_functions
+
+    assert worksheet_write_dynamic_formula(mut ws, 0, 0, "=SEQUENCE(3)", .None) == LxwErrorCode.NoError
+    assert ws.has_dynamic_functions
+
+    let .Some(d0) = worksheet_find_cell(ws, 0, 0) else { assert false; return }
+    match d0.value {
+        CellValue.ArrayFormula { formula, range, result, is_dynamic } => {
+            assert formula == "SEQUENCE(3)"
+            assert range.is_none()
+            assert result == 0.0
+            assert is_dynamic
+        },
+        _ => assert false,
+    }
+
+    assert worksheet_write_dynamic_formula_num(mut ws, 1, 0, "=RAND()", .None, 0.5) == LxwErrorCode.NoError
+    let .Some(d1) = worksheet_find_cell(ws, 1, 0) else { assert false; return }
+    match d1.value {
+        CellValue.ArrayFormula { result, is_dynamic, .. } => {
+            assert result == 0.5
+            assert is_dynamic
+        },
+        _ => assert false,
+    }
+
+    // En modo optimize no rellena con ceros el resto del rango
+    let ws_opt = worksheet_data_new(1, "Opt", "Opt")
+    ws_opt.optimize = true
+    assert worksheet_write_dynamic_array_formula_num(
+        mut ws_opt,
+        0,
+        0,
+        1,
+        1,
+        "=MUNIT(2)",
+        .None,
+        1.0,
+    ) == LxwErrorCode.NoError
+    assert ws_opt.has_dynamic_functions
+    assert worksheet_find_cell(ws_opt, 0, 0).is_some()
+    assert worksheet_find_cell(ws_opt, 0, 1).is_none()
+    assert worksheet_find_cell(ws_opt, 1, 0).is_none()
+
+    assert worksheet_write_dynamic_array_formula(
+        mut ws_opt,
+        2,
+        0,
+        2,
+        1,
+        "=UNIQUE(A1:A5)",
+        .None,
+    ) == LxwErrorCode.NoError
+    assert worksheet_find_cell(ws_opt, 2, 0).is_some()
+    assert worksheet_find_cell(ws_opt, 2, 1).is_none()
+}
+
+test "worksheet_write_datetime y worksheet_write_unixtime soportan épocas 1900 y 1904" {
+    let dt = datetime_new(2013, 1, 23, 0, 0, 0.0)
+
+    let ws_1900 = worksheet_data_new(0, "E1900", "E1900")
+    assert worksheet_write_datetime(mut ws_1900, 0, 0, dt, .None) == LxwErrorCode.NoError
+    assert worksheet_write_unixtime(mut ws_1900, 1, 0, 0, .None) == LxwErrorCode.NoError
+
+    let .Some(c_dt_1900) = worksheet_find_cell(ws_1900, 0, 0) else { assert false; return }
+    match c_dt_1900.value {
+        CellValue.Number(v) => assert v == datetime_to_excel_date_with_epoch(dt, false),
+        _ => assert false,
+    }
+
+    let .Some(c_ux_1900) = worksheet_find_cell(ws_1900, 1, 0) else { assert false; return }
+    match c_ux_1900.value {
+        CellValue.Number(v) => assert v == unixtime_to_excel_date_with_epoch(0, false),
+        _ => assert false,
+    }
+
+    let ws_1904 = worksheet_data_new(1, "E1904", "E1904")
+    ws_1904.use_1904_epoch = true
+    assert worksheet_write_datetime(mut ws_1904, 0, 0, dt, .None) == LxwErrorCode.NoError
+    assert worksheet_write_unixtime(mut ws_1904, 1, 0, 0, .None) == LxwErrorCode.NoError
+
+    let .Some(c_dt_1904) = worksheet_find_cell(ws_1904, 0, 0) else { assert false; return }
+    match c_dt_1904.value {
+        CellValue.Number(v) => assert v == datetime_to_excel_date_with_epoch(dt, true),
+        _ => assert false,
+    }
+
+    let .Some(c_ux_1904) = worksheet_find_cell(ws_1904, 1, 0) else { assert false; return }
+    match c_ux_1904.value {
+        CellValue.Number(v) => assert v == unixtime_to_excel_date_with_epoch(0, true),
+        _ => assert false,
+    }
+
+    let bad_dt = datetime_new(1800, 1, 1, 0, 0, 0.0)
+    assert worksheet_write_datetime(mut ws_1900, 2, 0, bad_dt, .None) == LxwErrorCode.DatetimeValidation
+}
+
+test "límites de dimensiones y longitud máxima de cadena UTF-16" {
+    // Tipos refinados Row y Col rechazan LXW_ROW_MAX y LXW_COL_MAX
+    assert Row.check(LXW_ROW_MAX).is_none()
+    assert Col.check(LXW_COL_MAX).is_none()
+    assert Row.check(LXW_ROW_MAX - 1).is_some()
+    assert Col.check(LXW_COL_MAX - 1).is_some()
+
+    // En modo optimize, escribir en una fila anterior a optimize_row falla
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    ws.optimize = true
+    ws.optimize_row = .Some(row_data_new(5))
+
+    assert worksheet_check_dimensions(mut ws, 4, 0, false, false) == LxwErrorCode.WorksheetIndexOutOfRange
+    assert worksheet_write_number(mut ws, 4, 0, 1.0, .None) == LxwErrorCode.WorksheetIndexOutOfRange
+    assert worksheet_check_dimensions(mut ws, 5, 0, false, false) == LxwErrorCode.NoError
+
+    // Cadena que excede LXW_STR_MAX unidades UTF-16 (32767)
+    let buf = std.bytes.Bytes.with_capacity(32768)
+    let i: u64 = 0
+    while i < 32768 {
+        buf.push_byte(97)
+        i += 1
+    }
+    let long_ascii = std.bytes.Bytes.into_str_lossy(move buf)
+    let sst = sst_new()
+    assert worksheet_write_string(mut ws, mut sst, 5, 0, long_ascii, .None) == LxwErrorCode.MaxStringLengthExceeded
+
+    // Pares sustitutos UTF-16 (emoji 4 bytes = 2 unidades UTF-16): 16384 * 2 = 32768 > 32767
+    let emoji_buf = std.bytes.Bytes.with_capacity(16384 * 4)
+    let j: u64 = 0
+    while j < 16384 {
+        emoji_buf.push_bytes([0xF0, 0x9F, 0x98, 0x80])
+        j += 1
+    }
+    let long_utf16 = std.bytes.Bytes.into_str_lossy(move emoji_buf)
+    assert utf16_strlen(long_utf16) == 32768
+    assert worksheet_write_string(mut ws, mut sst, 5, 1, long_utf16, .None) == LxwErrorCode.MaxStringLengthExceeded
+}

@@ -1,0 +1,276 @@
+namespace bxlsxwriter
+
+test "worksheet_view: estado de hoja (select, activate, first_sheet, hide)" {
+    let ws = worksheet_data_new(2, "Hoja3", "Hoja3")
+    let active_sheet: u16 = 0
+    let first_sheet: u16 = 0
+
+    ws.hidden = true
+    worksheet_select(mut ws)
+    assert(ws.selected)
+    assert(!ws.hidden)
+
+    ws.hidden = true
+    worksheet_activate(mut ws, mut active_sheet)
+    assert(ws.selected)
+    assert(ws.active)
+    assert(!ws.hidden)
+    assert(active_sheet == 2)
+
+    ws.hidden = true
+    worksheet_set_first_sheet(mut ws, mut first_sheet)
+    assert(!ws.hidden)
+    assert(first_sheet == 2)
+
+    worksheet_hide(mut ws, mut active_sheet, mut first_sheet)
+    assert(ws.hidden)
+    assert(!ws.selected)
+    assert(active_sheet == 0)
+    assert(first_sheet == 0)
+}
+
+test "worksheet_view: seleccion y celda superior izquierda" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    // A1:A1 no agrega selección explícita porque es el valor por defecto.
+    assert(worksheet_set_selection(mut ws, 0, 0, 0, 0) == LxwErrorCode.NoError)
+    assert(ws.selections.is_empty())
+
+    // Selección invertida preserva active_cell inicial y ordena sqref.
+    assert(worksheet_set_selection(mut ws, 5, 3, 1, 0) == LxwErrorCode.NoError)
+    assert(ws.selections.len() == 1)
+    assert(ws.selections[0].active_cell == "D6")
+    assert(ws.selections[0].sqref == "A2:D6")
+
+    // No se permite fijar una segunda selección.
+    assert(worksheet_set_selection(mut ws, 2, 2, 2, 2) == LxwErrorCode.ParameterValidation)
+
+    // Celda única distinta de A1.
+    let ws2 = worksheet_data_new(0, "Sheet2", "Sheet2")
+    assert(worksheet_set_selection(mut ws2, 3, 2, 3, 2) == LxwErrorCode.NoError)
+    assert(ws2.selections[0].active_cell == "C4")
+    assert(ws2.selections[0].sqref == "C4")
+
+    worksheet_set_top_left_cell(mut ws2, 0, 0)
+    assert(ws2.top_left_cell == "")
+    worksheet_set_top_left_cell(mut ws2, 4, 2)
+    assert(ws2.top_left_cell == "C5")
+}
+
+test "worksheet_view: paneles congelados y divididos" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    worksheet_freeze_panes(mut ws, 2, 1)
+    assert(ws.panes.pane_type == PaneType.FreezePanes)
+    assert(ws.panes.first_row == 2)
+    assert(ws.panes.first_col == 1)
+    assert(ws.panes.top_row == 2)
+    assert(ws.panes.left_col == 1)
+    assert(ws.panes.x_split == 0.0)
+    assert(ws.panes.y_split == 0.0)
+
+    worksheet_freeze_panes_opt(mut ws, 1, 0, 5, 2, 1)
+    assert(ws.panes.pane_type == PaneType.FreezeSplitPanes)
+    assert(ws.panes.first_row == 1)
+    assert(ws.panes.first_col == 0)
+    assert(ws.panes.top_row == 5)
+    assert(ws.panes.left_col == 2)
+
+    worksheet_split_panes(mut ws, 15.0, 8.43)
+    assert(ws.panes.pane_type == PaneType.SplitPanes)
+    assert(ws.panes.y_split == 15.0)
+    assert(ws.panes.x_split == 8.43)
+    assert(ws.panes.first_row == 0)
+    assert(ws.panes.first_col == 0)
+    assert(ws.panes.top_row == 0)
+    assert(ws.panes.left_col == 0)
+
+    worksheet_split_panes_opt(mut ws, 30.0, 12.0, 10, 3)
+    assert(ws.panes.pane_type == PaneType.SplitPanes)
+    assert(ws.panes.y_split == 30.0)
+    assert(ws.panes.x_split == 12.0)
+    assert(ws.panes.top_row == 10)
+    assert(ws.panes.left_col == 3)
+}
+
+test "worksheet_view: pagina, margenes, zoom, papel y opciones de impresion" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    worksheet_set_landscape(mut ws)
+    assert(!ws.orientation)
+    assert(ws.page_setup_changed)
+
+    worksheet_set_portrait(mut ws)
+    assert(ws.orientation)
+
+    worksheet_set_page_view(mut ws)
+    assert(ws.page_view)
+
+    worksheet_set_paper(mut ws, 9)
+    assert(ws.paper_size == 9)
+    worksheet_set_paper(mut ws, 119)
+    assert(ws.paper_size == 9)
+
+    worksheet_print_across(mut ws)
+    assert(ws.page_order)
+
+    worksheet_set_margins(mut ws, 0.5, -1.0, 1.0, -0.2)
+    assert(ws.margin_left == 0.5)
+    assert(ws.margin_right == 0.7)
+    assert(ws.margin_top == 1.0)
+    assert(ws.margin_bottom == 0.75)
+
+    worksheet_gridlines(mut ws, Gridlines.HideAllGridlines)
+    assert(!ws.screen_gridlines)
+    assert(!ws.print_gridlines)
+
+    worksheet_gridlines(mut ws, Gridlines.ShowScreenGridlines)
+    assert(ws.screen_gridlines)
+    assert(!ws.print_gridlines)
+
+    worksheet_gridlines(mut ws, Gridlines.ShowPrintGridlines)
+    assert(ws.print_gridlines)
+    assert(ws.print_options_changed)
+
+    worksheet_center_horizontally(mut ws)
+    worksheet_center_vertically(mut ws)
+    worksheet_print_row_col_headers(mut ws)
+    assert(ws.hcenter)
+    assert(ws.vcenter)
+    assert(ws.print_headers)
+
+    worksheet_fit_to_pages(mut ws, 1, 2)
+    assert(ws.fit_page)
+    assert(ws.fit_width == 1)
+    assert(ws.fit_height == 2)
+
+    worksheet_set_start_page(mut ws, 3)
+    assert(ws.page_start == 3)
+
+    // Escala válida desactiva fit_page; inválida se ignora.
+    worksheet_set_print_scale(mut ws, 5)
+    assert(ws.fit_page)
+    assert(ws.print_scale == 100)
+    worksheet_set_print_scale(mut ws, 75)
+    assert(!ws.fit_page)
+    assert(ws.print_scale == 75)
+
+    worksheet_print_black_and_white(mut ws)
+    assert(ws.black_white)
+
+    worksheet_set_zoom(mut ws, 401)
+    assert(ws.zoom == 100)
+    worksheet_set_zoom(mut ws, 150)
+    assert(ws.zoom == 150)
+
+    worksheet_hide_zero(mut ws)
+    assert(!ws.show_zeros)
+
+    worksheet_right_to_left(mut ws)
+    assert(ws.right_to_left)
+}
+
+test "worksheet_view: header y footer simples" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    assert(worksheet_set_header(mut ws, "&CInforme") == LxwErrorCode.NoError)
+    assert(worksheet_set_footer(mut ws, "&RPágina &P") == LxwErrorCode.NoError)
+    assert(ws.header_footer_changed)
+    assert(ws.header is .Some(h) && h == "&CInforme")
+    assert(ws.footer is .Some(f) && f == "&RPágina &P")
+
+    // Marcador de imagen sin soporte de opciones de imagen se rechaza.
+    assert(worksheet_set_header(mut ws, "&C&[Picture]") == LxwErrorCode.ParameterValidation)
+    assert(worksheet_set_footer(mut ws, "&L&G") == LxwErrorCode.ParameterValidation)
+
+    let long_buf = std.bytes.Bytes.with_capacity(260)
+    for _i in 0..256 {
+        long_buf.push_byte(65)
+    }
+    let too_long = std.bytes.Bytes.into_str_lossy(move long_buf)
+    assert(worksheet_set_header(mut ws, too_long) == LxwErrorCode.String255LengthExceeded)
+}
+
+test "worksheet_view: repeat_rows, repeat_columns y print_area" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    assert(worksheet_repeat_rows(mut ws, 3, 1) == LxwErrorCode.NoError)
+    assert(ws.repeat_rows.in_use)
+    assert(ws.repeat_rows.first_row == 1)
+    assert(ws.repeat_rows.last_row == 3)
+
+    assert(worksheet_repeat_columns(mut ws, 4, 2) == LxwErrorCode.NoError)
+    assert(ws.repeat_cols.in_use)
+    assert(ws.repeat_cols.first_col == 2)
+    assert(ws.repeat_cols.last_col == 4)
+
+    // Área completa se ignora según Excel.
+    assert(worksheet_print_area(mut ws, 0, 0, LXW_ROW_MAX - 1, LXW_COL_MAX - 1) == LxwErrorCode.NoError)
+    assert(!ws.print_area.in_use)
+
+    assert(worksheet_print_area(mut ws, 10, 5, 2, 1) == LxwErrorCode.NoError)
+    assert(ws.print_area.in_use)
+    assert(ws.print_area.first_row == 2)
+    assert(ws.print_area.last_row == 10)
+    assert(ws.print_area.first_col == 1)
+    assert(ws.print_area.last_col == 5)
+}
+
+test "worksheet_view: saltos de pagina horizontales y verticales" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    let hb: Vec<Row> = [10, 20, 0, 30]
+    assert(worksheet_set_h_pagebreaks(mut ws, hb.view_of()) == LxwErrorCode.NoError)
+    assert(ws.hbreaks.len() == 2)
+    assert(ws.hbreaks[0] == 10)
+    assert(ws.hbreaks[1] == 20)
+
+    let many_vb = Vec.with_capacity<Col>(1030)
+    for i in 1..=1030 {
+        let .Some(c) = Col.check(i.to_u16()) else { break }
+        many_vb.push(c)
+    }
+    assert(worksheet_set_v_pagebreaks(mut ws, many_vb.view_of()) == LxwErrorCode.NoError)
+    assert(ws.vbreaks.len() == LXW_BREAKS_MAX)
+    assert(ws.vbreaks[0] == 1)
+    assert(ws.vbreaks[LXW_BREAKS_MAX - 1] == 1023)
+}
+
+test "worksheet_view: color de pestana, proteccion, esquema y fila por defecto" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    worksheet_set_tab_color(mut ws, 0xFF0000)
+    assert(ws.tab_color == 0xFF0000)
+
+    let opts = protection_options_default()
+    opts.sort = true
+    opts.autofilter = true
+    opts.objects = true
+    worksheet_protect(mut ws, .Some("password"), .Some(opts))
+    assert(ws.protection.is_configured)
+    assert(ws.protection.no_content)
+    assert(!ws.protection.no_sheet)
+    assert(ws.protection.sort)
+    assert(ws.protection.autofilter)
+    assert(ws.protection.objects)
+    assert(!ws.protection.format_cells)
+    assert(ws.protection.hash == "83AF")
+
+    worksheet_outline_settings(mut ws, false, false, true, false)
+    assert(!ws.outline_on)
+    assert(!ws.outline_below)
+    assert(ws.outline_right)
+    assert(!ws.outline_style)
+    assert(ws.outline_changed)
+
+    worksheet_set_default_row(mut ws, -1.0, false)
+    assert(ws.default_row_height == LXW_DEF_ROW_HEIGHT)
+    assert(!ws.row_size_changed)
+    assert(!ws.default_row_zeroed)
+    assert(ws.default_row_set)
+
+    worksheet_set_default_row(mut ws, 24.5, true)
+    assert(ws.default_row_height == 24.5)
+    assert(ws.row_size_changed)
+    assert(ws.default_row_zeroed)
+}

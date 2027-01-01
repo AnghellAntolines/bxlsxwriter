@@ -1,0 +1,296 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias de empaquetado OOXML básico y cierre de libro (`src/package_ooxml.blood`).
+
+/// Verifica si un slice de bytes contiene una subcadena ASCII exacta.
+priv fn zip_bytes_contains(haystack: [u8], needle: str) -> bool {
+    let nlen = needle.len()
+    if nlen == 0 {
+        return true
+    }
+    if haystack.len() < nlen {
+        return false
+    }
+    let limit = haystack.len() - nlen + 1
+    for i in 0..limit {
+        let matched = true
+        for j in 0..nlen {
+            if haystack[i + j] != needle.byte(j) {
+                matched = false
+                break
+            }
+        }
+        if matched {
+            return true
+        }
+    }
+    false
+}
+
+/// Verifica la firma inicial de archivo ZIP (`PK\x03\x04`).
+priv fn has_pk_zip_signature(data: [u8]) -> bool {
+    data.len() >= 4
+        && data[0] == 0x50
+        && data[1] == 0x4B
+        && data[2] == 0x03
+        && data[3] == 0x04
+}
+
+/// Auxiliar de prueba para escribir una cadena en una hoja usando `wb.sst`.
+priv fn test_write_string(
+    mut wb: WorkbookData,
+    id: SheetId,
+    row: Row,
+    col: Col,
+    text: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let idx = sheet_id_u64(id)
+    let placeholder = SheetRef.Chartsheet(ChartsheetData {
+        name: "",
+        quoted_name: "",
+        index: 0,
+        hidden: false,
+    })
+    let old = wb.sheets.replace(idx, move placeholder) catch {
+        NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+    }
+    match move old {
+        SheetRef.Worksheet(ws) => {
+            let err = worksheet_write_string(mut ws, mut wb.sst, row, col, text, format)
+            let _ = wb.sheets.replace(idx, SheetRef.Worksheet(move ws)) catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            err
+        },
+        SheetRef.Chartsheet(cs) => {
+            let _ = wb.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            LxwErrorCode.MemoryMallocFailed
+        },
+    }
+}
+
+/// Auxiliar de prueba para escribir un hipervínculo en una hoja usando `wb.sst`.
+priv fn test_write_url(
+    mut wb: WorkbookData,
+    id: SheetId,
+    row: Row,
+    col: Col,
+    url: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let idx = sheet_id_u64(id)
+    let placeholder = SheetRef.Chartsheet(ChartsheetData {
+        name: "",
+        quoted_name: "",
+        index: 0,
+        hidden: false,
+    })
+    let old = wb.sheets.replace(idx, move placeholder) catch {
+        NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+    }
+    match move old {
+        SheetRef.Worksheet(ws) => {
+            let err = worksheet_write_url(mut ws, mut wb.sst, row, col, url, format)
+            let _ = wb.sheets.replace(idx, SheetRef.Worksheet(move ws)) catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            err
+        },
+        SheetRef.Chartsheet(cs) => {
+            let _ = wb.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            LxwErrorCode.MemoryMallocFailed
+        },
+    }
+}
+
+test "workbook_package libro simple con string y numero genera ZIP OOXML completo" {
+    let wb = workbook_new("")
+    let id = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+
+    let err_str = test_write_string(mut wb, id, 0, 0, "Hola", .None)
+    assert err_str == LxwErrorCode.NoError
+    let _ = workbook_with_worksheet_mut(mut wb, id, { ws =>
+        assert worksheet_write_number(mut ws, 1, 0, 42.5, .None) == LxwErrorCode.NoError
+    })
+
+    let zip = workbook_package(mut wb) catch { _ => { assert false; return } }
+    let view = zip.view_of()
+
+    assert has_pk_zip_signature(view)
+    assert zip_bytes_contains(view, "[Content_Types].xml")
+    assert zip_bytes_contains(view, "_rels/.rels")
+    assert zip_bytes_contains(view, "xl/_rels/workbook.xml.rels")
+    assert zip_bytes_contains(view, "xl/workbook.xml")
+    assert zip_bytes_contains(view, "xl/worksheets/sheet1.xml")
+    assert zip_bytes_contains(view, "xl/sharedStrings.xml")
+    assert zip_bytes_contains(view, "xl/theme/theme1.xml")
+    assert zip_bytes_contains(view, "xl/styles.xml")
+    assert zip_bytes_contains(view, "docProps/core.xml")
+    assert zip_bytes_contains(view, "docProps/app.xml")
+    assert !zip_bytes_contains(view, "docProps/custom.xml")
+}
+
+test "workbook_package libro solo con numeros omite xl/sharedStrings.xml" {
+    let wb = workbook_new("")
+    let id = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+
+    let _ = workbook_with_worksheet_mut(mut wb, id, { ws =>
+        assert worksheet_write_number(mut ws, 0, 0, 123.0, .None) == LxwErrorCode.NoError
+    })
+
+    let zip = workbook_package(mut wb) catch { _ => { assert false; return } }
+    let view = zip.view_of()
+
+    assert has_pk_zip_signature(view)
+    assert zip_bytes_contains(view, "xl/worksheets/sheet1.xml")
+    assert !zip_bytes_contains(view, "xl/sharedStrings.xml")
+}
+
+test "workbook_package libro vacio agrega Sheet1 por defecto" {
+    let wb = workbook_new("")
+    assert wb.num_sheets == 0
+
+    let zip = workbook_package(mut wb) catch { _ => { assert false; return } }
+    let view = zip.view_of()
+
+    assert wb.num_sheets == 1
+    assert wb.num_worksheets == 1
+    match wb.sheets[0] {
+        SheetRef.Worksheet(ws) => {
+            assert ws.name == "Sheet1"
+            assert ws.selected
+            assert ws.active
+            assert !ws.hidden
+        },
+        SheetRef.Chartsheet(_) => { assert false; return },
+    }
+    assert has_pk_zip_signature(view)
+    assert zip_bytes_contains(view, "xl/worksheets/sheet1.xml")
+}
+
+test "workbook_package con custom properties incluye docProps/custom.xml" {
+    let wb = workbook_new("")
+    let _id = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    custom_add_string(mut wb.custom, "Proyecto", "bxlsxwriter")
+    custom_add_integer(mut wb.custom, "Version", 1)
+
+    let zip = workbook_package(mut wb) catch { _ => { assert false; return } }
+    let view = zip.view_of()
+
+    assert has_pk_zip_signature(view)
+    assert zip_bytes_contains(view, "docProps/custom.xml")
+}
+
+test "workbook_prepare_for_close incluye defined names de rango en app y omite FilterDatabase" {
+    let wb = workbook_new("")
+    let id = workbook_add_worksheet(mut wb, .Some("Datos")) catch { _ => { assert false; return } }
+
+    assert workbook_define_name(mut wb, "RangoVentas", "=Datos!$$A$$1:$$B$$5") == LxwErrorCode.NoError
+    assert workbook_define_name(mut wb, "Constante", "=123") == LxwErrorCode.NoError
+
+    let _ = workbook_with_worksheet_mut(mut wb, id, { ws =>
+        ws.autofilter = Autofilter {
+            in_use: true,
+            has_rules: false,
+            first_row: 0,
+            last_row: 4,
+            first_col: 0,
+            last_col: 1,
+        }
+    })
+
+    assert workbook_prepare_for_close(mut wb) == LxwErrorCode.NoError
+
+    // Construimos App con la misma lógica para verificar el XML generado.
+    let app = app_new()
+    app_add_heading_pair(mut app, "Worksheets", "${wb.num_worksheets}")
+    app_add_part_name(mut app, "Datos")
+
+    let named_range_count: u32 = 0
+    for i in 0..wb.defined_names.len() {
+        if wb.defined_names.get_view(i) is .Some(dn) {
+            if dn.formula.contains("!") && !dn.app_name.contains("_FilterDatabase") {
+                app_add_part_name(mut app, dn.app_name)
+                named_range_count += 1
+            }
+        }
+    }
+    if named_range_count > 0 {
+        app_add_heading_pair(mut app, "Named Ranges", "${named_range_count}")
+    }
+
+    let app_xml = app_assemble_xml_file(app).to_str() catch { _ => { assert false; return } }
+    assert named_range_count == 1
+    assert app_xml.contains("<vt:lpstr>Named Ranges</vt:lpstr>")
+    assert app_xml.contains("<vt:lpstr>RangoVentas</vt:lpstr>")
+    assert !app_xml.contains("_FilterDatabase")
+    assert !app_xml.contains("<vt:lpstr>Constante</vt:lpstr>")
+}
+
+test "workbook_prepare_for_close registra estilos de celdas filas y columnas en styles" {
+    let wb = workbook_new("")
+    let id = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+
+    let bold_id = workbook_add_format(mut wb)
+    format_set_bold(mut wb.formats[format_id_u64(bold_id)])
+
+    let row_fmt_id = workbook_add_format(mut wb)
+    format_set_italic(mut wb.formats[format_id_u64(row_fmt_id)])
+
+    let col_fmt_id = workbook_add_format(mut wb)
+    format_set_num_format(mut wb.formats[format_id_u64(col_fmt_id)], "0.00")
+
+    let _ = workbook_with_worksheet_mut(mut wb, id, { ws =>
+        assert worksheet_write_number(mut ws, 0, 0, 10.0, .Some(bold_id)) == LxwErrorCode.NoError
+        assert worksheet_set_row(mut ws, 1, 20.0, .Some(row_fmt_id)) == LxwErrorCode.NoError
+        assert worksheet_set_column(mut ws, 2, 2, 15.0, .Some(col_fmt_id)) == LxwErrorCode.NoError
+    })
+
+    assert workbook_prepare_for_close(mut wb) == LxwErrorCode.NoError
+
+    // 1 formato por defecto + 3 formatos usados (bold, italic, num_format).
+    assert wb.used_xf_formats.len() == 4
+    assert wb.num_xf_formats == 4
+    assert wb.num_format_count == 1
+    assert wb.formats[format_id_u64(col_fmt_id)].xf_index == 1
+    assert wb.formats[format_id_u64(bold_id)].xf_index == 2
+    assert wb.formats[format_id_u64(row_fmt_id)].xf_index == 3
+
+    let styles = styles_new()
+    for i in 0..wb.used_xf_formats.len() {
+        let idx = format_id_u64(wb.used_xf_formats[i])
+        if wb.formats.get_cloned(idx) is .Some(fmt) {
+            styles.xf_formats.push(move fmt)
+        }
+    }
+    styles.font_count = wb.font_count.to_u32()
+    styles.border_count = wb.border_count.to_u32()
+    styles.fill_count = wb.fill_count.to_u32()
+    styles.num_format_count = wb.num_format_count.to_u32()
+    styles.xf_count = wb.used_xf_formats.len().to_u32()
+
+    let styles_xml = styles_assemble_xml_file(styles).to_str() catch { _ => { assert false; return } }
+    assert styles_xml.contains("<cellXfs count=\"4\">")
+    assert styles_xml.contains("<numFmts count=\"1\">")
+    assert styles_xml.contains("formatCode=\"0.00\"")
+}
+
+test "workbook_package hoja con hipervinculo externo genera sheet1.xml.rels" {
+    let wb = workbook_new("")
+    let id = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+
+    let err = test_write_url(mut wb, id, 0, 0, "https://ejemplo.com", .None)
+    assert err == LxwErrorCode.NoError
+
+    let zip = workbook_package(mut wb) catch { _ => { assert false; return } }
+    let view = zip.view_of()
+
+    assert has_pk_zip_signature(view)
+    assert zip_bytes_contains(view, "xl/worksheets/_rels/sheet1.xml.rels")
+    assert zip_bytes_contains(view, "xl/sharedStrings.xml")
+}

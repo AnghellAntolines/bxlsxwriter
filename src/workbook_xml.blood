@@ -1,0 +1,188 @@
+namespace bxlsxwriter
+
+// Ensamblado de `xl/workbook.xml` sobre `XmlWriter` (`workbook.c` líneas 1545-1848).
+// Lote F2-03a: declaración XML, elementos del libro, vistas, hojas, nombres definidos y cálculo.
+
+/// GUID de proyecto VBA emitido en `<fileVersion codeName="...">` (`workbook.c: _write_file_version`).
+priv const WORKBOOK_VBA_FILE_VERSION_GUID: str = "{37E998C4-C9E5-D4B9-71C8-EB1FF731991C}"
+
+/// Escribe la declaración XML estándar del libro (`workbook.c: _workbook_xml_declaration`).
+priv fn workbook_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe la etiqueta de apertura `<workbook>` con los espacios de nombres OOXML (`workbook.c: _write_workbook`).
+priv fn write_workbook(mut w: XmlWriter) {
+    let xmlns = "${LXW_SCHEMA_ROOT}/spreadsheetml/2006/main"
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", xmlns),
+        xml_attr_str("xmlns:r", LXW_SCHEMA_DOCUMENT),
+    ]
+    xml_start_tag(mut w, "workbook", attrs)
+}
+
+/// Escribe el elemento `<fileVersion>` (`workbook.c: _write_file_version`).
+priv fn write_file_version(mut w: XmlWriter, wb: WorkbookData) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("appName", "xl"),
+        xml_attr_str("lastEdited", "4"),
+        xml_attr_str("lowestEdited", "4"),
+        xml_attr_str("rupBuild", "4505"),
+    ]
+
+    if wb.vba_project is .Some(_) {
+        attrs.push(xml_attr_str("codeName", WORKBOOK_VBA_FILE_VERSION_GUID))
+    }
+
+    xml_empty_tag(mut w, "fileVersion", attrs)
+}
+
+/// Escribe el elemento `<fileSharing>` si `read_only` está activo (`workbook.c: _workbook_write_file_sharing`).
+priv fn workbook_write_file_sharing(mut w: XmlWriter, wb: WorkbookData) {
+    if wb.read_only == 0 {
+        return
+    }
+
+    let attrs: Vec<XmlAttr> = [xml_attr_str("readOnlyRecommended", "1")]
+    xml_empty_tag(mut w, "fileSharing", attrs)
+}
+
+/// Escribe el elemento `<workbookPr>` (`workbook.c: _write_workbook_pr`).
+priv fn write_workbook_pr(mut w: XmlWriter, wb: WorkbookData) {
+    let attrs: Vec<XmlAttr> = Vec.new<XmlAttr>()
+
+    if wb.vba_codename is .Some(codename) {
+        attrs.push(xml_attr_str("codeName", codename))
+    }
+
+    if wb.use_1904_epoch {
+        attrs.push(xml_attr_str("date1904", "1"))
+    }
+
+    attrs.push(xml_attr_str("defaultThemeVersion", "124226"))
+
+    xml_empty_tag(mut w, "workbookPr", attrs)
+}
+
+/// Escribe el elemento `<workbookView>` (`workbook.c: _write_workbook_view`).
+priv fn write_workbook_view(mut w: XmlWriter, wb: WorkbookData) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xWindow", "240"),
+        xml_attr_str("yWindow", "15"),
+        xml_attr_int("windowWidth", wb.window_width.to_i32()),
+        xml_attr_int("windowHeight", wb.window_height.to_i32()),
+    ]
+
+    if wb.first_sheet != 0 {
+        attrs.push(xml_attr_int("firstSheet", wb.first_sheet.to_i32()))
+    }
+
+    if wb.active_sheet != 0 {
+        attrs.push(xml_attr_int("activeTab", wb.active_sheet.to_i32()))
+    }
+
+    xml_empty_tag(mut w, "workbookView", attrs)
+}
+
+/// Escribe el elemento `<bookViews>` (`workbook.c: _write_book_views`).
+priv fn write_book_views(mut w: XmlWriter, wb: WorkbookData) {
+    xml_start_tag(mut w, "bookViews", [])
+    write_workbook_view(mut w, wb)
+    xml_end_tag(mut w, "bookViews")
+}
+
+/// Escribe un elemento `<sheet>` individual (`workbook.c: _write_sheet`).
+priv fn write_sheet(mut w: XmlWriter, name: str, sheet_id: u32, hidden: bool) {
+    let r_id = "rId${sheet_id}"
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("name", name),
+        xml_attr_int("sheetId", sheet_id.to_i32()),
+    ]
+
+    if hidden {
+        attrs.push(xml_attr_str("state", "hidden"))
+    }
+
+    attrs.push(xml_attr_str("r:id", r_id))
+
+    xml_empty_tag(mut w, "sheet", attrs)
+}
+
+/// Escribe el elemento `<sheets>` con todas las hojas de cálculo y de gráfico en orden (`workbook.c: _write_sheets`).
+priv fn write_sheets(mut w: XmlWriter, wb: WorkbookData) {
+    xml_start_tag(mut w, "sheets", [])
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            match sheet_ref {
+                SheetRef.Worksheet(ws) => {
+                    write_sheet(mut w, ws.name, ws.index.to_u32() + 1, ws.hidden)
+                },
+                SheetRef.Chartsheet(cs) => {
+                    write_sheet(mut w, cs.name, cs.index.to_u32() + 1, cs.hidden)
+                },
+            }
+        }
+    }
+
+    xml_end_tag(mut w, "sheets")
+}
+
+/// Escribe un elemento `<definedName>` (`workbook.c: _write_defined_name`).
+priv fn write_defined_name(mut w: XmlWriter, defined_name: DefinedName) {
+    let attrs: Vec<XmlAttr> = [xml_attr_str("name", defined_name.name)]
+
+    if defined_name.scope_sheet_index is .Some(idx) {
+        attrs.push(xml_attr_int("localSheetId", idx.to_i32()))
+    }
+
+    if defined_name.hidden {
+        attrs.push(xml_attr_int("hidden", 1))
+    }
+
+    xml_data_element(mut w, "definedName", defined_name.formula, attrs)
+}
+
+/// Escribe el elemento `<definedNames>` si existen nombres definidos en el libro (`workbook.c: _write_defined_names`).
+priv fn write_defined_names(mut w: XmlWriter, wb: WorkbookData) {
+    if wb.defined_names.is_empty() {
+        return
+    }
+
+    xml_start_tag(mut w, "definedNames", [])
+
+    for i in 0..wb.defined_names.len() {
+        if wb.defined_names.get_view(i) is .Some(defined_name) {
+            write_defined_name(mut w, defined_name)
+        }
+    }
+
+    xml_end_tag(mut w, "definedNames")
+}
+
+/// Escribe el elemento `<calcPr>` (`workbook.c: _write_calc_pr`).
+priv fn write_calc_pr(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("calcId", "124519"),
+        xml_attr_str("fullCalcOnLoad", "1"),
+    ]
+    xml_empty_tag(mut w, "calcPr", attrs)
+}
+
+/// Ensambla el archivo XML completo `xl/workbook.xml` (`workbook.c: lxw_workbook_assemble_xml_file`).
+priv fn workbook_assemble_xml_file(mut wb: WorkbookData) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(512)
+
+    workbook_xml_declaration(mut w)
+    write_workbook(mut w)
+    write_file_version(mut w, wb)
+    workbook_write_file_sharing(mut w, wb)
+    write_workbook_pr(mut w, wb)
+    write_book_views(mut w, wb)
+    write_sheets(mut w, wb)
+    write_defined_names(mut w, wb)
+    write_calc_pr(mut w)
+    xml_end_tag(mut w, "workbook")
+
+    xml_writer_into_bytes(move w)
+}

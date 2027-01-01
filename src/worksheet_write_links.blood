@@ -1,0 +1,262 @@
+namespace bxlsxwriter
+
+// Escritura de hipervínculos y comentarios en hoja de cálculo.
+// Portado directo desde `upstream/libxlsxwriter/src/worksheet.c`
+// (líneas 1060-1100, 1210-1265, 5604-5640, 8426-8604 y 8779-8847).
+
+/// Determina el tipo de hipervínculo según el esquema URI (`worksheet.c: _get_hyperlink_type`).
+priv fn get_hyperlink_type(url: str) -> CellType {
+    if url.starts_with("internal:") {
+        return CellType.HyperlinkInternal
+    }
+    if url.starts_with("external:") {
+        return CellType.HyperlinkExternal
+    }
+    CellType.HyperlinkUrl
+}
+
+/// Busca el primer byte `target` en `s` y devuelve su índice si existe.
+priv fn find_byte_pos(s: str, target: u8) -> Option<u64> {
+    let len = s.len()
+    let i: u64 = 0
+    while i < len {
+        if s.byte(i) == target {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Inserta una celda de hipervínculo en `ws.hyperlinks` (`worksheet.c: _insert_hyperlink`).
+priv fn insert_hyperlink_cell(mut ws: WorksheetData, move cell: CellData) {
+    let row_idx = row_get_or_create_in(mut ws.hyperlinks, cell.row_num)
+    row_insert_cell(mut ws.hyperlinks[row_idx], move cell)
+}
+
+/// Inserta una celda de comentario en `ws.comments` (`worksheet.c: _insert_comment`).
+priv fn insert_comment_cell(mut ws: WorksheetData, move cell: CellData) {
+    let row_idx = row_get_or_create_in(mut ws.comments, cell.row_num)
+    row_insert_cell(mut ws.comments[row_idx], move cell)
+}
+
+/// Inserta una celda en blanco de relleno en `ws.rows` si no existe ninguna en `(row, col)`
+/// para preservar el cálculo de `spans` cuando no está activo `optimize`
+/// (`worksheet.c: _insert_cell_placeholder`).
+priv fn insert_cell_placeholder(mut ws: WorksheetData, row: Row, col: Col) {
+    if ws.optimize {
+        return
+    }
+    if worksheet_find_cell(ws, row, col).is_none() {
+        let placeholder = cell_data_new(row, col, CellValue.Blank, .None)
+        worksheet_insert_cell(mut ws, move placeholder)
+    }
+}
+
+/// Escribe un hipervínculo en `(row, col)` con texto mostrado y tooltip opcionales
+/// (`worksheet.c: worksheet_write_url_opt`).
+priv fn worksheet_write_url_opt(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    row: Row,
+    col: Col,
+    url: str,
+    format: Option<FormatId>,
+    string: Option<str>,
+    tooltip: Option<str>,
+) -> LxwErrorCode {
+    if url.is_empty() {
+        return LxwErrorCode.NullParameterIgnored
+    }
+
+    // Límite máximo de hipervínculos permitidos por hoja en Excel.
+    if ws.hlink_count.to_u64() > LXW_MAX_NUMBER_URLS {
+        return LxwErrorCode.WorksheetMaxNumberUrlsExceeded
+    }
+
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let link_type = get_hyperlink_type(url)
+
+    let string_copy = if string is .Some(s) {
+        s.clone()
+    } else if link_type == CellType.HyperlinkUrl {
+        if url.starts_with("mailto:") {
+            url[7..url.len()].clone()
+        } else {
+            url.clone()
+        }
+    } else {
+        // Omite los 9 bytes de "internal:" o "external:".
+        url[9..url.len()].clone()
+    }
+
+    let url_copy = if link_type == CellType.HyperlinkUrl {
+        url.clone()
+    } else {
+        url[9..url.len()].clone()
+    }
+
+    let tooltip_copy: Option<str> = if tooltip is .Some(t) {
+        .Some(t.clone())
+    } else {
+        .None
+    }
+
+    let url_string: Option<str> = if link_type == CellType.HyperlinkInternal {
+        .Some(string_copy.clone())
+    } else {
+        .None
+    }
+
+    // Separa la URL base y el ancla/ubicación opcional tras '#'.
+    if find_byte_pos(url_copy, 35) is .Some(hash_idx) {
+        url_string = .Some(url_copy[(hash_idx + 1)..url_copy.len()].clone())
+        url_copy = url_copy[0..hash_idx].clone()
+    }
+
+    // Escapa caracteres especiales en URLs web y externas.
+    if link_type == CellType.HyperlinkUrl || link_type == CellType.HyperlinkExternal {
+        url_copy = escape_url_characters(url_copy, false)
+    }
+
+    // Normaliza rutas de libros externos a formato Windows / file:///.
+    if link_type == CellType.HyperlinkExternal {
+        url_copy = url_copy.replace("/", "\\")
+        string_copy = string_copy.replace("/", "\\")
+
+        let is_unc_or_drive = url_copy.contains(":") || url_copy.contains("\\\\")
+        if is_unc_or_drive {
+            url_copy = "file:///${url_copy}"
+        } else if url_copy.starts_with(".\\") {
+            url_copy = url_copy[2..url_copy.len()].clone()
+        }
+    }
+
+    // Valida la longitud máxima de URL permitida por Excel.
+    if utf16_strlen(url_copy) > ws.max_url_length.to_u64() {
+        return LxwErrorCode.WorksheetMaxUrlLengthExceeded
+    }
+
+    let effective_format = if format.is_some() {
+        format
+    } else {
+        ws.default_url_format
+    }
+
+    if !ws.storing_embedded_image {
+        let write_err = worksheet_write_string(mut ws, mut sst, row, col, string_copy, effective_format)
+        if write_err != LxwErrorCode.NoError {
+            return write_err
+        }
+    }
+
+    let cell_value = match link_type {
+        CellType.HyperlinkInternal => CellValue.HyperlinkInternal {
+            url: url_copy.clone(),
+            display: url_string,
+            tooltip: tooltip_copy,
+        },
+        CellType.HyperlinkExternal => CellValue.HyperlinkExternal {
+            url: url_copy.clone(),
+            display: url_string,
+            tooltip: tooltip_copy,
+        },
+        _ => CellValue.HyperlinkUrl {
+            url: url_copy.clone(),
+            display: url_string,
+            tooltip: tooltip_copy,
+        },
+    }
+
+    let link_cell = cell_data_new(row, col, move cell_value, .None)
+    insert_hyperlink_cell(mut ws, move link_cell)
+
+    if link_type == CellType.HyperlinkUrl || link_type == CellType.HyperlinkExternal {
+        ws.external_hyperlinks.push(RelTuple {
+            rel_type: "/hyperlink",
+            target: url_copy,
+            target_mode: "External",
+        })
+    }
+
+    ws.hlink_count += 1
+    LxwErrorCode.NoError
+}
+
+/// Escribe un hipervínculo en `(row, col)` usando la URL como texto mostrado
+/// (`worksheet.c: worksheet_write_url`).
+priv fn worksheet_write_url(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    row: Row,
+    col: Col,
+    url: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    worksheet_write_url_opt(mut ws, mut sst, row, col, url, format, .None, .None)
+}
+
+/// Escribe un comentario básico en `(row, col)` con texto y autor opcional
+/// (`worksheet.c: worksheet_write_comment_opt`).
+/// Nota: en la Fase 3 (lotes `F3-08`/`F3-10`) se ampliará con `CommentOptions`
+/// completas (dimensiones, visibilidad, color, desplazamientos y fuente).
+priv fn worksheet_write_comment_opt(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    text: str,
+    author: Option<str>,
+) -> LxwErrorCode {
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    if text.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+
+    if utf16_strlen(text) > LXW_STR_MAX {
+        return LxwErrorCode.MaxStringLengthExceeded
+    }
+
+    // Si no se especifica autor por celda, hereda `ws.comment_author` (en C por defecto vacío `""`).
+    let resolved_author: Option<str> = if author is .Some(a) {
+        .Some(a.clone())
+    } else {
+        ws.comment_author.clone()
+    }
+
+    let comment_cell = cell_data_new(
+        row,
+        col,
+        CellValue.Comment {
+            text: text.clone(),
+            author: resolved_author,
+        },
+        .None,
+    )
+    insert_comment_cell(mut ws, move comment_cell)
+
+    ws.has_vml = true
+    ws.has_comments = true
+
+    insert_cell_placeholder(mut ws, row, col)
+
+    LxwErrorCode.NoError
+}
+
+/// Escribe un comentario básico en `(row, col)` sin autor explícito
+/// (`worksheet.c: worksheet_write_comment`).
+priv fn worksheet_write_comment(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    text: str,
+) -> LxwErrorCode {
+    worksheet_write_comment_opt(mut ws, row, col, text, .None)
+}

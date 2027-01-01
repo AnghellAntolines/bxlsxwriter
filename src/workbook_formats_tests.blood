@@ -1,0 +1,274 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/workbook_formats.blood` (lote F2-02a).
+
+test "workbook_mark_format_used_xf devuelve 0 para formato default y deduplica formatos iguales" {
+    let wb = workbook_new("dedup.xlsx")
+
+    // El formato 0 ya tiene xf_index = 0.
+    assert workbook_mark_format_used_xf(mut wb, format_id_new(0)) == 0
+    assert wb.used_xf_formats.len() == 1
+
+    // Un formato nuevo sin modificaciones debe deduplicarse al índice 0.
+    let f_dup_default = workbook_add_format(mut wb)
+    assert workbook_mark_format_used_xf(mut wb, f_dup_default) == 0
+    assert wb.used_xf_formats.len() == 1
+
+    // Dos formatos distintos con las mismas propiedades (negrita + tamaño 14) comparten índice 1.
+    let f1 = workbook_add_format(mut wb)
+    format_set_bold(mut wb.formats[format_id_u64(f1)])
+    format_set_font_size(mut wb.formats[format_id_u64(f1)], 14.0)
+
+    let f2 = workbook_add_format(mut wb)
+    format_set_bold(mut wb.formats[format_id_u64(f2)])
+    format_set_font_size(mut wb.formats[format_id_u64(f2)], 14.0)
+
+    let idx1 = workbook_mark_format_used_xf(mut wb, f1)
+    let idx2 = workbook_mark_format_used_xf(mut wb, f2)
+    assert idx1 == 1
+    assert idx2 == 1
+    assert wb.used_xf_formats.len() == 2
+    assert wb.num_xf_formats == 2
+
+    // Llamar de nuevo sobre f1 devuelve inmediatamente su xf_index cacheado.
+    assert workbook_mark_format_used_xf(mut wb, f1) == 1
+}
+
+test "workbook_mark_format_used_dxf asigna y deduplica índices DXF" {
+    let wb = workbook_new("dxf.xlsx")
+
+    let d1 = workbook_add_format(mut wb)
+    format_set_italic(mut wb.formats[format_id_u64(d1)])
+
+    let d2 = workbook_add_format(mut wb)
+    format_set_italic(mut wb.formats[format_id_u64(d2)])
+
+    let d3 = workbook_add_format(mut wb)
+    format_set_bold(mut wb.formats[format_id_u64(d3)])
+
+    assert workbook_mark_format_used_dxf(mut wb, d1) == 0
+    assert workbook_mark_format_used_dxf(mut wb, d2) == 0
+    assert workbook_mark_format_used_dxf(mut wb, d3) == 1
+    assert workbook_mark_format_used_dxf(mut wb, d3) == 1
+    assert wb.used_dxf_formats.len() == 2
+    assert wb.num_dxf_formats == 2
+}
+
+test "workbook_set_default_xf_indices salta el formato 1 de hipervínculo" {
+    let wb = workbook_new("default_xf.xlsx")
+
+    let f2 = workbook_add_format(mut wb)
+    format_set_bold(mut wb.formats[format_id_u64(f2)])
+
+    let f3 = workbook_add_format(mut wb)
+    format_set_italic(mut wb.formats[format_id_u64(f3)])
+
+    workbook_set_default_xf_indices(mut wb)
+
+    // Formato 0 -> 0, Formato 1 (hyperlink) -> sigue unset (-1), Formato 2 -> 1, Formato 3 -> 2.
+    assert wb.formats[0].xf_index == 0
+    assert wb.formats[1].xf_index == LXW_PROPERTY_UNSET
+    assert wb.formats[format_id_u64(f2)].xf_index == 1
+    assert wb.formats[format_id_u64(f3)].xf_index == 2
+    assert wb.used_xf_formats.len() == 3
+}
+
+test "workbook_prepare_fonts deduplica fuentes y actualiza has_font y has_dxf_font" {
+    let wb = workbook_new("fonts.xlsx")
+
+    // f1: misma fuente que default (solo cambia locked), debe reutilizar font_index 0 y has_font = false.
+    let f1 = workbook_add_format(mut wb)
+    format_set_unlocked(mut wb.formats[format_id_u64(f1)])
+    let _ = workbook_mark_format_used_xf(mut wb, f1)
+
+    // f2: fuente nueva (negrita), font_index = 1, has_font = true.
+    let f2 = workbook_add_format(mut wb)
+    format_set_bold(mut wb.formats[format_id_u64(f2)])
+    let _ = workbook_mark_format_used_xf(mut wb, f2)
+
+    // f3: misma fuente que f2 pero con borde distinto, font_index = 1, has_font = false.
+    let f3 = workbook_add_format(mut wb)
+    format_set_bold(mut wb.formats[format_id_u64(f3)])
+    format_set_top(mut wb.formats[format_id_u64(f3)], LXW_BORDER_THIN)
+    let _ = workbook_mark_format_used_xf(mut wb, f3)
+
+    // DXF con cambio de fuente vs DXF sin cambio de fuente.
+    let d_font = workbook_add_format(mut wb)
+    format_set_font_strikeout(mut wb.formats[format_id_u64(d_font)])
+    let _ = workbook_mark_format_used_dxf(mut wb, d_font)
+
+    let d_no_font = workbook_add_format(mut wb)
+    format_set_left(mut wb.formats[format_id_u64(d_no_font)], LXW_BORDER_THIN)
+    let _ = workbook_mark_format_used_dxf(mut wb, d_no_font)
+
+    workbook_prepare_fonts(mut wb)
+
+    assert wb.font_count == 2
+    assert wb.formats[0].font_index == 0
+    assert wb.formats[0].has_font
+    assert wb.formats[format_id_u64(f1)].font_index == 0
+    assert !wb.formats[format_id_u64(f1)].has_font
+    assert wb.formats[format_id_u64(f2)].font_index == 1
+    assert wb.formats[format_id_u64(f2)].has_font
+    assert wb.formats[format_id_u64(f3)].font_index == 1
+    assert !wb.formats[format_id_u64(f3)].has_font
+
+    assert wb.formats[format_id_u64(d_font)].has_dxf_font
+    assert !wb.formats[format_id_u64(d_no_font)].has_dxf_font
+}
+
+test "workbook_prepare_borders deduplica bordes y actualiza has_border y has_dxf_border" {
+    let wb = workbook_new("borders.xlsx")
+
+    let f1 = workbook_add_format(mut wb)
+    format_set_bold(mut wb.formats[format_id_u64(f1)])
+    let _ = workbook_mark_format_used_xf(mut wb, f1)
+
+    let f2 = workbook_add_format(mut wb)
+    format_set_left(mut wb.formats[format_id_u64(f2)], LXW_BORDER_MEDIUM)
+    format_set_left_color(mut wb.formats[format_id_u64(f2)], 0xFF0000)
+    let _ = workbook_mark_format_used_xf(mut wb, f2)
+
+    let f3 = workbook_add_format(mut wb)
+    format_set_italic(mut wb.formats[format_id_u64(f3)])
+    format_set_left(mut wb.formats[format_id_u64(f3)], LXW_BORDER_MEDIUM)
+    format_set_left_color(mut wb.formats[format_id_u64(f3)], 0xFF0000)
+    let _ = workbook_mark_format_used_xf(mut wb, f3)
+
+    let d_border = workbook_add_format(mut wb)
+    format_set_bottom(mut wb.formats[format_id_u64(d_border)], LXW_BORDER_THIN)
+    let _ = workbook_mark_format_used_dxf(mut wb, d_border)
+
+    let d_no_border = workbook_add_format(mut wb)
+    format_set_bold(mut wb.formats[format_id_u64(d_no_border)])
+    let _ = workbook_mark_format_used_dxf(mut wb, d_no_border)
+
+    workbook_prepare_borders(mut wb)
+
+    assert wb.border_count == 2
+    assert wb.formats[0].border_index == 0
+    assert wb.formats[0].has_border
+    assert wb.formats[format_id_u64(f1)].border_index == 0
+    assert !wb.formats[format_id_u64(f1)].has_border
+    assert wb.formats[format_id_u64(f2)].border_index == 1
+    assert wb.formats[format_id_u64(f2)].has_border
+    assert wb.formats[format_id_u64(f3)].border_index == 1
+    assert !wb.formats[format_id_u64(f3)].has_border
+
+    assert wb.formats[format_id_u64(d_border)].has_dxf_border
+    assert !wb.formats[format_id_u64(d_no_border)].has_dxf_border
+}
+
+test "workbook_prepare_fills respeta defaults, swaps de solid fill, deduplicación y DXF" {
+    let wb = workbook_new("fills.xlsx")
+
+    // f_gray: pattern GRAY_125 debe mapear al índice default 1 con has_fill = false.
+    let f_gray = workbook_add_format(mut wb)
+    format_set_pattern(mut wb.formats[format_id_u64(f_gray)], LXW_PATTERN_GRAY_125)
+    let _ = workbook_mark_format_used_xf(mut wb, f_gray)
+
+    // f_swap: SOLID con fg y bg -> intercambia fg y bg.
+    let f_swap = workbook_add_format(mut wb)
+    format_set_pattern(mut wb.formats[format_id_u64(f_swap)], LXW_PATTERN_SOLID)
+    format_set_fg_color(mut wb.formats[format_id_u64(f_swap)], 0x112233)
+    format_set_bg_color(mut wb.formats[format_id_u64(f_swap)], 0x445566)
+    let _ = workbook_mark_format_used_xf(mut wb, f_swap)
+
+    // f_bg_only: pattern NONE + bg -> pattern SOLID, fg = bg, bg = UNSET.
+    let f_bg_only = workbook_add_format(mut wb)
+    format_set_bg_color(mut wb.formats[format_id_u64(f_bg_only)], 0xABCDEF)
+    let _ = workbook_mark_format_used_xf(mut wb, f_bg_only)
+
+    // f_fg_only: pattern NONE + fg -> pattern SOLID, fg intacto.
+    let f_fg_only = workbook_add_format(mut wb)
+    format_set_fg_color(mut wb.formats[format_id_u64(f_fg_only)], 0x00FF00)
+    let _ = workbook_mark_format_used_xf(mut wb, f_fg_only)
+
+    // f_bg_dup: igual a f_bg_only (con negrita distinta) -> debe deduplicar fill_index = 3 y has_fill = false.
+    let f_bg_dup = workbook_add_format(mut wb)
+    format_set_bg_color(mut wb.formats[format_id_u64(f_bg_dup)], 0xABCDEF)
+    format_set_bold(mut wb.formats[format_id_u64(f_bg_dup)])
+    let _ = workbook_mark_format_used_xf(mut wb, f_bg_dup)
+
+    // DXF con relleno.
+    let d_fill = workbook_add_format(mut wb)
+    format_set_pattern(mut wb.formats[format_id_u64(d_fill)], LXW_PATTERN_SOLID)
+    format_set_bg_color(mut wb.formats[format_id_u64(d_fill)], 0xFF0000)
+    format_set_fg_color(mut wb.formats[format_id_u64(d_fill)], 0x0000FF)
+    let _ = workbook_mark_format_used_dxf(mut wb, d_fill)
+
+    workbook_prepare_fills(mut wb)
+
+    // Defaults (0, 1) + f_swap (2) + f_bg_only (3) + f_fg_only (4) = 5.
+    assert wb.fill_count == 5
+    assert wb.formats[0].fill_index == 0
+    assert !wb.formats[0].has_fill
+    assert wb.formats[format_id_u64(f_gray)].fill_index == 1
+    assert !wb.formats[format_id_u64(f_gray)].has_fill
+
+    assert wb.formats[format_id_u64(f_swap)].fill_index == 2
+    assert wb.formats[format_id_u64(f_swap)].has_fill
+    assert wb.formats[format_id_u64(f_swap)].fg_color == 0x445566
+    assert wb.formats[format_id_u64(f_swap)].bg_color == 0x112233
+
+    assert wb.formats[format_id_u64(f_bg_only)].fill_index == 3
+    assert wb.formats[format_id_u64(f_bg_only)].has_fill
+    assert wb.formats[format_id_u64(f_bg_only)].pattern == LXW_PATTERN_SOLID
+    assert wb.formats[format_id_u64(f_bg_only)].fg_color == 0xABCDEF
+    assert wb.formats[format_id_u64(f_bg_only)].bg_color == LXW_COLOR_UNSET
+
+    assert wb.formats[format_id_u64(f_fg_only)].fill_index == 4
+    assert wb.formats[format_id_u64(f_fg_only)].has_fill
+    assert wb.formats[format_id_u64(f_fg_only)].pattern == LXW_PATTERN_SOLID
+    assert wb.formats[format_id_u64(f_fg_only)].fg_color == 0x00FF00
+
+    assert wb.formats[format_id_u64(f_bg_dup)].fill_index == 3
+    assert !wb.formats[format_id_u64(f_bg_dup)].has_fill
+
+    assert wb.formats[format_id_u64(d_fill)].has_dxf_fill
+    assert wb.formats[format_id_u64(d_fill)].dxf_bg_color == 0xFF0000
+    assert wb.formats[format_id_u64(d_fill)].dxf_fg_color == 0x0000FF
+}
+
+test "workbook_prepare_num_formats inicia en 164, deduplica y no cuenta DXF en num_format_count" {
+    let wb = workbook_new("numfmt.xlsx")
+
+    // f_builtin: ya tiene num_format_index = 14, debe saltarse aunque tenga cadena.
+    let f_builtin = workbook_add_format(mut wb)
+    format_set_num_format_index(mut wb.formats[format_id_u64(f_builtin)], 14)
+    format_set_num_format(mut wb.formats[format_id_u64(f_builtin)], "yyyy-mm-dd")
+    let _ = workbook_mark_format_used_xf(mut wb, f_builtin)
+
+    // f1: primer formato personalizado -> 164 (0xA4).
+    let f1 = workbook_add_format(mut wb)
+    format_set_num_format(mut wb.formats[format_id_u64(f1)], "#,##0.00")
+    let _ = workbook_mark_format_used_xf(mut wb, f1)
+
+    // f2: misma cadena con negrita distinta -> reutiliza 164.
+    let f2 = workbook_add_format(mut wb)
+    format_set_num_format(mut wb.formats[format_id_u64(f2)], "#,##0.00")
+    format_set_bold(mut wb.formats[format_id_u64(f2)])
+    let _ = workbook_mark_format_used_xf(mut wb, f2)
+
+    // d1: DXF con cadena ya registrada -> reutiliza 164.
+    let d1 = workbook_add_format(mut wb)
+    format_set_num_format(mut wb.formats[format_id_u64(d1)], "#,##0.00")
+    let _ = workbook_mark_format_used_dxf(mut wb, d1)
+
+    // d2: DXF con cadena nueva -> obtiene 165 pero NO incrementa num_format_count.
+    let d2 = workbook_add_format(mut wb)
+    format_set_num_format(mut wb.formats[format_id_u64(d2)], "0.000%")
+    let _ = workbook_mark_format_used_dxf(mut wb, d2)
+
+    workbook_prepare_format_properties(mut wb)
+
+    assert wb.formats[format_id_u64(f_builtin)].num_format_index == 14
+    assert wb.formats[format_id_u64(f1)].num_format_index == 164
+    assert wb.formats[format_id_u64(f2)].num_format_index == 164
+    assert wb.formats[format_id_u64(d1)].num_format_index == 164
+    assert wb.formats[format_id_u64(d2)].num_format_index == 165
+    assert wb.num_format_count == 1
+    assert wb.font_count == 2
+    assert wb.border_count == 1
+    assert wb.fill_count == 2
+}

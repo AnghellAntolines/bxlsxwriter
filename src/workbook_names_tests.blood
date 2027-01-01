@@ -1,0 +1,190 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/workbook_names.blood` (lote F2-02b).
+
+test "workbook_define_name almacena nombre global y local con scope_sheet_index correcto" {
+    let wb = workbook_new("names.xlsx")
+    let _id1 = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    let _id2 = workbook_add_worksheet(mut wb, .Some("Datos 2026")) catch { _ => { assert false; return } }
+
+    assert workbook_define_name(mut wb, "Tasa", "=0.21") == LxwErrorCode.NoError
+    assert workbook_define_name(mut wb, "Sheet1!MiNombre", r"=Sheet1!$A$1") == LxwErrorCode.NoError
+    assert workbook_define_name(mut wb, "'Datos 2026'!LocalDato", r"='Datos 2026'!$B$2:$C$4") == LxwErrorCode.NoError
+
+    assert wb.defined_names.len() == 3
+
+    // Orden alfabético por normalised_name: localdato < minombre < tasa
+    assert wb.defined_names[0].name == "LocalDato"
+    assert wb.defined_names[0].scope_sheet_index == .Some(1)
+    assert wb.defined_names[0].app_name == "'Datos 2026'!LocalDato"
+    assert wb.defined_names[0].formula == r"'Datos 2026'!$B$2:$C$4"
+    assert wb.defined_names[0].normalised_name == "localdato"
+    assert wb.defined_names[0].normalised_sheetname == "datos 2026"
+    assert !wb.defined_names[0].hidden
+
+    assert wb.defined_names[1].name == "MiNombre"
+    assert wb.defined_names[1].scope_sheet_index == .Some(0)
+    assert wb.defined_names[1].formula == r"Sheet1!$A$1"
+    assert wb.defined_names[1].normalised_name == "minombre"
+    assert wb.defined_names[1].normalised_sheetname == "sheet1"
+
+    assert wb.defined_names[2].name == "Tasa"
+    assert wb.defined_names[2].scope_sheet_index == .None
+    assert wb.defined_names[2].app_name == "Tasa"
+    assert wb.defined_names[2].formula == "0.21"
+    assert wb.defined_names[2].normalised_name == "tasa"
+    assert wb.defined_names[2].normalised_sheetname == ""
+}
+
+test "workbook_define_name ordena por nombre normalizado, quita _xlnm. y detecta duplicados" {
+    let wb = workbook_new("orden.xlsx")
+    let _id1 = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    let _id2 = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+
+    assert workbook_define_name(mut wb, "Zeta", "=1") == LxwErrorCode.NoError
+    assert workbook_define_name(mut wb, "_xlnm.Print_Area", r"=Sheet1!$A$1") == LxwErrorCode.NoError
+    assert workbook_define_name(mut wb, "Alfa", r"Sheet1!$B$2") == LxwErrorCode.NoError
+    assert workbook_define_name(mut wb, "Sheet2!Mismo", "=2") == LxwErrorCode.NoError
+    assert workbook_define_name(mut wb, "Sheet1!Mismo", "=3") == LxwErrorCode.NoError
+
+    // Duplicado exacto (case-insensitive en clave normalizada) devuelve MemoryMallocFailed como en C
+    assert workbook_define_name(mut wb, "alfa", "=99") == LxwErrorCode.MemoryMallocFailed
+    assert workbook_define_name(mut wb, "Sheet1!mismo", "=99") == LxwErrorCode.MemoryMallocFailed
+
+    assert wb.defined_names.len() == 5
+    assert wb.defined_names[0].normalised_name == "alfa"
+    assert wb.defined_names[0].formula == r"Sheet1!$B$2"
+    assert wb.defined_names[1].normalised_name == "mismo"
+    assert wb.defined_names[1].normalised_sheetname == "sheet1"
+    assert wb.defined_names[2].normalised_name == "mismo"
+    assert wb.defined_names[2].normalised_sheetname == "sheet2"
+    assert wb.defined_names[3].name == "_xlnm.Print_Area"
+    assert wb.defined_names[3].normalised_name == "print_area"
+    assert wb.defined_names[4].normalised_name == "zeta"
+
+    assert defined_names_equal(wb.defined_names[1], wb.defined_names[1])
+    assert !defined_names_equal(wb.defined_names[1], wb.defined_names[2])
+    assert defined_names_compare(wb.defined_names[1], wb.defined_names[2]) == Ordering.Less
+}
+
+test "workbook_define_name valida vacío, límite UTF-16 de 128 y hoja inexistente" {
+    let wb = workbook_new("valid.xlsx")
+    let _id = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+
+    assert workbook_define_name(mut wb, "", "=1") == LxwErrorCode.ParameterIsEmpty
+    assert workbook_define_name(mut wb, "Nombre", "") == LxwErrorCode.ParameterIsEmpty
+
+    // 128 caracteres OK, 129 falla, 127 + emoji (2 unidades UTF-16) = 129 falla
+    let ok_128 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let bad_129 = "${ok_128}a"
+    let bad_utf16 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀"
+    assert workbook_define_name(mut wb, ok_128, "=1") == LxwErrorCode.NoError
+    assert workbook_define_name(mut wb, bad_129, "=1") == LxwErrorCode.String128LengthExceeded
+    assert workbook_define_name(mut wb, bad_utf16, "=1") == LxwErrorCode.String128LengthExceeded
+    assert workbook_define_name(mut wb, "FormulaLarga", bad_129) == LxwErrorCode.String128LengthExceeded
+
+    // Hoja inexistente o partes vacías alrededor de `!`
+    assert workbook_define_name(mut wb, "NoExiste!Algo", "=1") == LxwErrorCode.MemoryMallocFailed
+    assert workbook_define_name(mut wb, "!Algo", "=1") == LxwErrorCode.MemoryMallocFailed
+    assert workbook_define_name(mut wb, "Sheet1!", "=1") == LxwErrorCode.MemoryMallocFailed
+}
+
+test "workbook_prepare_defined_names genera autofilter, print_area normal/límites y repeat rows/cols" {
+    let wb = workbook_new("prep.xlsx")
+    let id1 = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    let id2 = workbook_add_worksheet(mut wb, .Some("Hoja Dos")) catch { _ => { assert false; return } }
+    let id3 = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    let _cs = workbook_add_chartsheet(mut wb, .None) catch { _ => { assert false; return } }
+
+    // Sheet1: autofilter + print_area normal + repeat_rows y repeat_cols combinados
+    let _ = workbook_with_worksheet_mut(mut wb, id1) { ws =>
+        ws.autofilter = Autofilter {
+            in_use: true,
+            has_rules: false,
+            first_row: 0,
+            last_row: 9,
+            first_col: 0,
+            last_col: 3,
+        }
+        ws.print_area = PrintArea {
+            in_use: true,
+            first_row: 1,
+            last_row: 20,
+            first_col: 0,
+            last_col: 4,
+        }
+        ws.repeat_rows = RepeatRows { in_use: true, first_row: 0, last_row: 1 }
+        ws.repeat_cols = RepeatCols { in_use: true, first_col: 0, last_col: 2 }
+    }
+
+    // Hoja Dos: print_area de columnas completas (row 0..LXW_ROW_MAX-1) + solo repeat_rows
+    let _ = workbook_with_worksheet_mut(mut wb, id2) { ws =>
+        ws.print_area = PrintArea {
+            in_use: true,
+            first_row: 0,
+            last_row: LXW_ROW_MAX - 1,
+            first_col: 1,
+            last_col: 3,
+        }
+        ws.repeat_rows = RepeatRows { in_use: true, first_row: 2, last_row: 4 }
+    }
+
+    // Sheet3: print_area de filas completas (col 0..LXW_COL_MAX-1) + solo repeat_cols
+    let _ = workbook_with_worksheet_mut(mut wb, id3) { ws =>
+        ws.print_area = PrintArea {
+            in_use: true,
+            first_row: 0,
+            last_row: 5,
+            first_col: 0,
+            last_col: LXW_COL_MAX - 1,
+        }
+        ws.repeat_cols = RepeatCols { in_use: true, first_col: 0, last_col: 1 }
+    }
+
+    workbook_prepare_defined_names(mut wb)
+
+    // Total: 1 autofilter + 3 print_area + 3 print_titles = 7
+    assert wb.defined_names.len() == 7
+
+    // 0: _FilterDatabase (normalised_name = "_filterdatabase" < "print_area" < "print_titles")
+    assert wb.defined_names[0].name == "_xlnm._FilterDatabase"
+    assert wb.defined_names[0].app_name == "Sheet1!_FilterDatabase"
+    assert wb.defined_names[0].formula == r"Sheet1!$A$1:$D$10"
+    assert wb.defined_names[0].scope_sheet_index == .Some(0)
+    assert wb.defined_names[0].hidden
+
+    // 1..3: Print_Area ordenado por app_name en minúsculas:
+    // "'hoja dos'!print_area" < "sheet1!print_area" < "sheet3!print_area"
+    assert wb.defined_names[1].name == "_xlnm.Print_Area"
+    assert wb.defined_names[1].app_name == "'Hoja Dos'!Print_Area"
+    assert wb.defined_names[1].formula == r"'Hoja Dos'!$B:$D"
+    assert wb.defined_names[1].scope_sheet_index == .Some(1)
+    assert !wb.defined_names[1].hidden
+
+    assert wb.defined_names[2].name == "_xlnm.Print_Area"
+    assert wb.defined_names[2].app_name == "Sheet1!Print_Area"
+    assert wb.defined_names[2].formula == r"Sheet1!$A$2:$E$21"
+    assert wb.defined_names[2].scope_sheet_index == .Some(0)
+
+    assert wb.defined_names[3].name == "_xlnm.Print_Area"
+    assert wb.defined_names[3].app_name == "Sheet3!Print_Area"
+    assert wb.defined_names[3].formula == r"Sheet3!$1:$6"
+    assert wb.defined_names[3].scope_sheet_index == .Some(2)
+
+    // 4..6: Print_Titles ordenado por app_name en minúsculas:
+    // "'hoja dos'!print_titles" < "sheet1!print_titles" < "sheet3!print_titles"
+    assert wb.defined_names[4].name == "_xlnm.Print_Titles"
+    assert wb.defined_names[4].app_name == "'Hoja Dos'!Print_Titles"
+    assert wb.defined_names[4].formula == r"'Hoja Dos'!$3:$5"
+    assert wb.defined_names[4].scope_sheet_index == .Some(1)
+
+    assert wb.defined_names[5].name == "_xlnm.Print_Titles"
+    assert wb.defined_names[5].app_name == "Sheet1!Print_Titles"
+    assert wb.defined_names[5].formula == r"Sheet1!$A:$C,Sheet1!$1:$2"
+    assert wb.defined_names[5].scope_sheet_index == .Some(0)
+
+    assert wb.defined_names[6].name == "_xlnm.Print_Titles"
+    assert wb.defined_names[6].app_name == "Sheet3!Print_Titles"
+    assert wb.defined_names[6].formula == r"Sheet3!$A:$B"
+    assert wb.defined_names[6].scope_sheet_index == .Some(2)
+}

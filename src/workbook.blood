@@ -1,0 +1,381 @@
+namespace bxlsxwriter
+
+// Modelo de libro Excel (`workbook.h` y `workbook.c` líneas 1849-2220, 2698-2800).
+// Lote F2-01: estructura del libro, formatos por defecto, creación de hojas/chartsheets,
+// validación de nombres de hoja y búsqueda por nombre/ID.
+
+/// Nombre definido de rango o fórmula en el libro (`workbook.h: struct lxw_defined_name`).
+priv struct DefinedName {
+    priv scope_sheet_index: Option<u16>,
+    priv hidden: bool,
+    priv name: str,
+    priv app_name: str,
+    priv formula: str,
+    priv normalised_name: str,
+    priv normalised_sheetname: str,
+}
+
+/// Marcador mínimo para una hoja de gráfico (`chartsheet.h: struct lxw_chartsheet`).
+/// Se ampliará con su modelo completo en el lote correspondiente.
+priv struct ChartsheetData {
+    priv name: str,
+    priv quoted_name: str,
+    priv index: u16,
+    priv hidden: bool,
+}
+
+/// Referencia unificada a una hoja de cálculo o de gráfico (`workbook.h: struct lxw_sheet`).
+priv enum SheetRef {
+    Worksheet(WorksheetData),
+    Chartsheet(ChartsheetData),
+}
+
+/// Estado completo en memoria de un libro Excel (`workbook.h: struct lxw_workbook`).
+priv struct WorkbookData {
+    priv filename: Option<str>,
+    priv constant_memory: bool,
+    priv use_zip64: bool,
+
+    priv sheets: Vec<SheetRef>,
+    priv num_sheets: u16,
+    priv num_worksheets: u16,
+    priv num_chartsheets: u16,
+    priv first_sheet: u16,
+    priv active_sheet: u16,
+
+    priv formats: Vec<Format>,
+    priv default_url_format: Option<FormatId>,
+    priv defined_names: Vec<DefinedName>,
+    priv sst: Sst,
+    priv properties: DocProperties,
+    priv custom: Custom,
+
+    priv num_xf_formats: u16,
+    priv num_dxf_formats: u16,
+    priv num_format_count: u16,
+    priv drawing_count: u16,
+    priv comment_count: u16,
+    priv num_embedded_images: u32,
+    priv window_width: u16,
+    priv window_height: u16,
+
+    priv font_count: u16,
+    priv border_count: u16,
+    priv fill_count: u16,
+    priv optimize: bool,
+    priv max_url_length: u16,
+    priv read_only: u8,
+
+    priv has_png: bool,
+    priv has_jpeg: bool,
+    priv has_bmp: bool,
+    priv has_gif: bool,
+    priv has_vml: bool,
+    priv has_comments: bool,
+    priv has_metadata: bool,
+    priv has_embedded_images: bool,
+    priv has_dynamic_functions: bool,
+    priv has_embedded_image_descriptions: bool,
+    priv use_1904_epoch: bool,
+
+    priv used_xf_formats: Vec<FormatId>,
+    priv used_dxf_formats: Vec<FormatId>,
+
+    priv vba_project: Option<str>,
+    priv vba_project_signature: Option<str>,
+    priv vba_codename: Option<str>,
+}
+
+/// Crea un libro nuevo con opciones por defecto (`workbook.c: workbook_new`).
+priv fn workbook_new(filename: str) -> WorkbookData {
+    workbook_new_opt(filename, false, false)
+}
+
+/// Crea un libro nuevo con opciones explícitas (`workbook.c: workbook_new_opt`).
+/// Inicializa los dos formatos por defecto: índice 0 (normal con `xf_index = 0`)
+/// e índice 1 (hipervínculo con `format_set_hyperlink` y `default_url_format`).
+priv fn workbook_new_opt(
+    filename: str,
+    constant_memory: bool,
+    use_zip64: bool,
+) -> WorkbookData {
+    let fname: Option<str> = if filename.is_empty() {
+        .None
+    } else {
+        .Some(filename.clone())
+    }
+
+    let wb = WorkbookData {
+        filename: fname,
+        constant_memory: constant_memory,
+        use_zip64: use_zip64,
+
+        sheets: Vec.new<SheetRef>(),
+        num_sheets: 0,
+        num_worksheets: 0,
+        num_chartsheets: 0,
+        first_sheet: 0,
+        active_sheet: 0,
+
+        formats: Vec.new<Format>(),
+        default_url_format: .None,
+        defined_names: Vec.new<DefinedName>(),
+        sst: sst_new(),
+        properties: doc_properties_new(),
+        custom: custom_new(),
+
+        num_xf_formats: 0,
+        num_dxf_formats: 0,
+        num_format_count: 0,
+        drawing_count: 0,
+        comment_count: 0,
+        num_embedded_images: 0,
+        window_width: 16095,
+        window_height: 9660,
+
+        font_count: 0,
+        border_count: 0,
+        fill_count: 0,
+        optimize: constant_memory,
+        max_url_length: 2079,
+        read_only: 0,
+
+        has_png: false,
+        has_jpeg: false,
+        has_bmp: false,
+        has_gif: false,
+        has_vml: false,
+        has_comments: false,
+        has_metadata: false,
+        has_embedded_images: false,
+        has_dynamic_functions: false,
+        has_embedded_image_descriptions: false,
+        use_1904_epoch: false,
+
+        used_xf_formats: Vec.new<FormatId>(),
+        used_dxf_formats: Vec.new<FormatId>(),
+
+        vba_project: .None,
+        vba_project_signature: .None,
+        vba_codename: .None,
+    }
+
+    // Formato 0 por defecto: celda normal con xf_index = 0.
+    let normal_id = workbook_add_format(mut wb)
+    format_set_xf_index(mut wb.formats[format_id_u64(normal_id)], 0)
+    wb.used_xf_formats.push(normal_id)
+    wb.num_xf_formats = 1
+
+    // Formato 1 por defecto: estilo estándar de hipervínculo.
+    let url_id = workbook_add_format(mut wb)
+    format_set_hyperlink(mut wb.formats[format_id_u64(url_id)])
+    wb.default_url_format = .Some(url_id)
+
+    wb
+}
+
+/// Agrega un nuevo formato al libro y devuelve su `FormatId` (`workbook.c: workbook_add_format`).
+priv fn workbook_add_format(mut wb: WorkbookData) -> FormatId {
+    let idx = wb.formats.len()
+    wb.formats.push(format_new())
+    format_id_new(idx)
+}
+
+/// Valida un nombre de hoja según las 5 reglas de Excel (`workbook.c: workbook_validate_sheet_name`).
+priv fn workbook_validate_sheet_name(wb: WorkbookData, name: str) -> LxwErrorCode {
+    if name.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+
+    if utf16_strlen(name) > LXW_SHEETNAME_MAX {
+        return LxwErrorCode.SheetnameLengthExceeded
+    }
+
+    let len = name.len()
+    for i in 0..len {
+        let b = name.byte(i)
+        // Caracteres inválidos: '[', ']', ':', '*', '?', '/', '\'
+        if b == 91 || b == 93 || b == 58 || b == 42 || b == 63 || b == 47 || b == 92 {
+            return LxwErrorCode.InvalidSheetnameCharacter
+        }
+    }
+
+    // Apóstrofo al inicio o al final (byte 39 = '\'').
+    if name.byte(0) == 39 || name.byte(len - 1) == 39 {
+        return LxwErrorCode.SheetnameStartEndApostrophe
+    }
+
+    if workbook_get_worksheet_by_name(wb, name) is .Some(_) {
+        return LxwErrorCode.SheetnameAlreadyUsed
+    }
+
+    if workbook_get_chartsheet_by_name(wb, name) is .Some(_) {
+        return LxwErrorCode.SheetnameAlreadyUsed
+    }
+
+    LxwErrorCode.NoError
+}
+
+/// Agrega una nueva hoja de cálculo al libro (`workbook.c: workbook_add_worksheet`).
+/// Si `sheetname` es `.None`, genera `SheetN` según `num_worksheets + 1`.
+/// Si falla la validación del nombre, falla con `LxwErrorCode` sin alterar el libro.
+priv fn workbook_add_worksheet(
+    mut wb: WorkbookData,
+    sheetname: Option<str>,
+) -> SheetId fails { LxwErrorCode } {
+    let name = match sheetname {
+        .Some(s) => s.clone(),
+        .None => "Sheet${wb.num_worksheets + 1}",
+    }
+    let quoted_name = match sheetname {
+        .Some(s) => quote_sheetname(s),
+        .None => name.clone(),
+    }
+
+    let err = workbook_validate_sheet_name(wb, name)
+    if err != LxwErrorCode.NoError {
+        fail err
+    }
+
+    let ws = worksheet_data_new(wb.num_sheets, name, quoted_name)
+    ws.optimize = wb.constant_memory
+    ws.use_1904_epoch = wb.use_1904_epoch
+    ws.max_url_length = wb.max_url_length
+    ws.default_url_format = wb.default_url_format
+
+    let idx = wb.sheets.len()
+    wb.sheets.push(SheetRef.Worksheet(move ws))
+    wb.num_worksheets += 1
+    wb.num_sheets += 1
+
+    sheet_id_new(idx)
+}
+
+/// Agrega una nueva hoja de gráfico al libro (`workbook.c: workbook_add_chartsheet`).
+/// Si `sheetname` es `.None`, genera `ChartN` según `num_chartsheets + 1`.
+/// Si falla la validación del nombre, falla con `LxwErrorCode` sin alterar el libro.
+priv fn workbook_add_chartsheet(
+    mut wb: WorkbookData,
+    sheetname: Option<str>,
+) -> SheetId fails { LxwErrorCode } {
+    let name = match sheetname {
+        .Some(s) => s.clone(),
+        .None => "Chart${wb.num_chartsheets + 1}",
+    }
+    let quoted_name = match sheetname {
+        .Some(s) => quote_sheetname(s),
+        .None => name.clone(),
+    }
+
+    let err = workbook_validate_sheet_name(wb, name)
+    if err != LxwErrorCode.NoError {
+        fail err
+    }
+
+    let cs = ChartsheetData {
+        name: name,
+        quoted_name: quoted_name,
+        index: wb.num_sheets,
+        hidden: false,
+    }
+
+    let idx = wb.sheets.len()
+    wb.sheets.push(SheetRef.Chartsheet(move cs))
+    wb.num_chartsheets += 1
+    wb.num_sheets += 1
+
+    sheet_id_new(idx)
+}
+
+/// Busca una hoja de cálculo por nombre sin distinguir mayúsculas/minúsculas ASCII (`workbook.c: workbook_get_worksheet_by_name`).
+priv fn workbook_get_worksheet_by_name(wb: WorkbookData, name: str) -> Option<SheetId> {
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                if std.text.eq_ignore_ascii_case(ws.name, name) {
+                    return .Some(sheet_id_new(i))
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Busca una hoja de gráfico por nombre sin distinguir mayúsculas/minúsculas ASCII (`workbook.c: workbook_get_chartsheet_by_name`).
+priv fn workbook_get_chartsheet_by_name(wb: WorkbookData, name: str) -> Option<SheetId> {
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Chartsheet(cs) {
+                if std.text.eq_ignore_ascii_case(cs.name, name) {
+                    return .Some(sheet_id_new(i))
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Devuelve el identificador del formato por defecto para hipervínculos (`workbook.c: workbook_get_default_url_format`).
+priv fn workbook_get_default_url_format(wb: WorkbookData) -> Option<FormatId> {
+    wb.default_url_format
+}
+
+/// Restablece las propiedades del formato por defecto de hipervínculo a valores normales (`workbook.c: workbook_unset_default_url_format`).
+priv fn workbook_unset_default_url_format(mut wb: WorkbookData) {
+    let .Some(fmt_id) = wb.default_url_format else { return }
+    let idx = format_id_u64(fmt_id)
+    if idx >= wb.formats.len() {
+        return
+    }
+    wb.formats[idx].hyperlink = false
+    wb.formats[idx].xf_id = 0
+    wb.formats[idx].underline = LXW_UNDERLINE_NONE
+    wb.formats[idx].theme = 0
+}
+
+/// Devuelve el número total de hojas (cálculo + gráfico) en el libro.
+priv fn workbook_num_sheets(wb: WorkbookData) -> u16 {
+    wb.num_sheets
+}
+
+/// Devuelve una vista de solo lectura de la hoja de cálculo indicada por `SheetId`.
+priv fn workbook_worksheet(wb: WorkbookData, id: SheetId) -> Option<view WorksheetData> {
+    let idx = sheet_id_u64(id)
+    let .Some(sheet_ref) = wb.sheets.get_view(idx) else { return .None }
+    match sheet_ref {
+        SheetRef.Worksheet(ws) => .Some(ws),
+        SheetRef.Chartsheet(_) => .None,
+    }
+}
+
+/// Ejecuta una operación mutadora sobre la hoja de cálculo indicada por `SheetId`.
+priv fn workbook_with_worksheet_mut<T>(
+    mut wb: WorkbookData,
+    id: SheetId,
+    f: (mut WorksheetData) -> T,
+) -> Option<T> {
+    let idx = sheet_id_u64(id)
+    let .Some(sr) = wb.sheets.get_view(idx) else { return .None }
+    if sr is SheetRef.Chartsheet(_) {
+        return .None
+    }
+
+    let placeholder = SheetRef.Chartsheet(ChartsheetData {
+        name: "",
+        quoted_name: "",
+        index: 0,
+        hidden: false,
+    })
+    let old = wb.sheets.replace(idx, move placeholder) catch { NotFound {} => return .None }
+    match move old {
+        SheetRef.Worksheet(ws) => {
+            let res = f(mut ws)
+            let _ = wb.sheets.replace(idx, SheetRef.Worksheet(move ws)) catch { NotFound {} => return .None }
+            .Some(res)
+        },
+        SheetRef.Chartsheet(cs) => {
+            let _ = wb.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch { NotFound {} => return .None }
+            .None
+        },
+    }
+}

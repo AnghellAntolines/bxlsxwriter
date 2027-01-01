@@ -1,0 +1,252 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/worksheet_xml_assemble.blood` (lote F2-07b2).
+
+/// Convierte los bytes generados por `worksheet_assemble_xml_file` a `str` para aserciones.
+priv fn assemble_bytes_to_str(move b: std.bytes.Bytes) -> str fails { std.Malformed } {
+    b.into_str()?
+}
+
+test "worksheet_xml_assemble: hoja vacia completa" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let formats = Vec.new<Format>()
+
+    let got = assemble_bytes_to_str(worksheet_assemble_xml_file(mut ws, formats.view_of()))?
+
+    let expected = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    expected.push("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">")
+    expected.push("<dimension ref=\"A1\"/>")
+    expected.push("<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>")
+    expected.push("<sheetFormatPr defaultRowHeight=\"15\"/>")
+    expected.push("<sheetData/>")
+    expected.push("<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/>")
+    expected.push("</worksheet>")
+
+    assert got == expected
+}
+
+test "worksheet_xml_assemble: hoja con celdas, columnas y mergeCells" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let sst = sst_new()
+    let formats = Vec.new<Format>()
+
+    let _e1 = worksheet_set_column(mut ws, 0, 1, 20.0, .None)
+    let _e2 = worksheet_write_number(mut ws, 0, 0, 42.0, .None)
+    let _e3 = worksheet_merge_range_sst(mut ws, mut sst, 1, 0, 2, 1, "Combinado", .None)
+
+    let got = assemble_bytes_to_str(worksheet_assemble_xml_file(mut ws, formats.view_of()))?
+
+    let expected = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    expected.push("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">")
+    expected.push("<dimension ref=\"A1:B3\"/>")
+    expected.push("<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>")
+    expected.push("<sheetFormatPr defaultRowHeight=\"15\"/>")
+    expected.push("<cols><col min=\"1\" max=\"2\" width=\"20.7109375\" customWidth=\"1\"/></cols>")
+    expected.push("<sheetData>")
+    expected.push("<row r=\"1\" spans=\"1:1\"><c r=\"A1\"><v>42</v></c></row>")
+    expected.push("<row r=\"2\" spans=\"1:1\"><c r=\"A2\" t=\"s\"><v>0</v></c></row>")
+    expected.push("</sheetData>")
+    expected.push("<mergeCells count=\"1\"><mergeCell ref=\"A2:B3\"/></mergeCells>")
+    expected.push("<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/>")
+    expected.push("</worksheet>")
+
+    assert got == expected
+}
+
+test "worksheet_xml_assemble: hyperlinks externos e internos con rId secuencial" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let sst = sst_new()
+
+    let _e1 = worksheet_write_url_opt(
+        mut ws,
+        mut sst,
+        0,
+        0,
+        "https://ejemplo.com/ruta#ancla",
+        .None,
+        .Some("Web"),
+        .Some("Ir a web"),
+    )
+    let _e2 = worksheet_write_url_opt(
+        mut ws,
+        mut sst,
+        1,
+        0,
+        "internal:Hoja2!B3",
+        .None,
+        .Some("Ir a Hoja2"),
+        .Some("Salto interno"),
+    )
+    let _e3 = worksheet_write_url_opt(
+        mut ws,
+        mut sst,
+        2,
+        0,
+        "external:datos/otro.xlsx#Hoja1!A1",
+        .None,
+        .Some("Externo"),
+        .None,
+    )
+
+    assert ws.external_hyperlinks.len() == 2
+
+    let w = xml_writer_new()
+    write_hyperlinks(mut w, mut ws)
+    let got = xml_writer_str(w)
+
+    let expected = "<hyperlinks>"
+    expected.push("<hyperlink ref=\"A1\" r:id=\"rId1\" location=\"ancla\" tooltip=\"Ir a web\"/>")
+    expected.push("<hyperlink ref=\"A2\" location=\"Hoja2!B3\" tooltip=\"Salto interno\" display=\"Ir a Hoja2\"/>")
+    expected.push("<hyperlink ref=\"A3\" r:id=\"rId2\" location=\"Hoja1!A1\"/>")
+    expected.push("</hyperlinks>")
+
+    assert got == expected
+    assert ws.rel_count == 2
+}
+
+test "worksheet_xml_assemble: sheetProtection con password y todos los flags" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let opts = protection_options_default()
+    opts.no_content = true
+    opts.objects = false
+    opts.scenarios = false
+    opts.format_cells = true
+    opts.format_columns = true
+    opts.format_rows = true
+    opts.insert_columns = true
+    opts.insert_rows = true
+    opts.insert_hyperlinks = true
+    opts.delete_columns = true
+    opts.delete_rows = true
+    opts.no_select_locked_cells = true
+    opts.sort = true
+    opts.autofilter = true
+    opts.pivot_tables = true
+    opts.no_select_unlocked_cells = true
+    worksheet_protect(mut ws, .Some("secreto"), .Some(opts))
+
+    let w = xml_writer_new()
+    write_sheet_protection(mut w, ws.protection)
+    let got = xml_writer_str(w)
+
+    let expected = "<sheetProtection password=\""
+    expected.push(ws.protection.hash)
+    expected.push("\" sheet=\"1\" objects=\"1\" scenarios=\"1\" formatCells=\"0\" formatColumns=\"0\" formatRows=\"0\" insertColumns=\"0\" insertRows=\"0\" insertHyperlinks=\"0\" deleteColumns=\"0\" deleteRows=\"0\" selectLockedCells=\"1\" sort=\"0\" autoFilter=\"0\" pivotTables=\"0\" selectUnlockedCells=\"1\"/>")
+
+    assert got == expected
+}
+
+test "worksheet_xml_assemble: autofilter vacio y con filterColumn" {
+    let ws1 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws1.autofilter = Autofilter {
+        in_use: true,
+        has_rules: false,
+        first_row: 0,
+        last_row: 10,
+        first_col: 0,
+        last_col: 3,
+    }
+    let w1 = xml_writer_new()
+    write_auto_filter(mut w1, ws1)
+    assert xml_writer_str(w1) == "<autoFilter ref=\"A1:D11\"/>"
+
+    let ws2 = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws2.autofilter = Autofilter {
+        in_use: true,
+        has_rules: true,
+        first_row: 0,
+        last_row: 5,
+        first_col: 0,
+        last_col: 2,
+    }
+    ws2.filter_rules.push(FilterRuleRef { col: 0 })
+    ws2.filter_rules.push(FilterRuleRef { col: 2 })
+    let w2 = xml_writer_new()
+    write_auto_filter(mut w2, ws2)
+    assert xml_writer_str(w2) == "<autoFilter ref=\"A1:C6\"><filterColumn colId=\"0\"/><filterColumn colId=\"2\"/></autoFilter>"
+}
+
+test "worksheet_xml_assemble: ignoredErrors en orden canonico" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws.has_ignore_errors = true
+    ws.ignore_errors_map.insert(9, "C1:C5")
+    ws.ignore_errors_map.insert(1, "A1:A10")
+    ws.ignore_errors_map.insert(3, "B2")
+
+    let w = xml_writer_new()
+    write_ignored_errors(mut w, ws)
+    assert xml_writer_str(w) == "<ignoredErrors><ignoredError sqref=\"A1:A10\" numberStoredAsText=\"1\"/><ignoredError sqref=\"B2\" formula=\"1\"/><ignoredError sqref=\"C1:C5\" twoDigitTextYear=\"1\"/></ignoredErrors>"
+}
+
+test "worksheet_xml_assemble: orden exacto de elementos en ensamblado completo" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let sst = sst_new()
+    let formats = Vec.new<Format>()
+
+    ws.filter_on = true
+    let _e1 = worksheet_set_column(mut ws, 0, 0, 12.0, .None)
+    let _e2 = worksheet_write_number(mut ws, 0, 0, 1.0, .None)
+    worksheet_protect(mut ws, .None, .None)
+    ws.autofilter = Autofilter {
+        in_use: true,
+        has_rules: false,
+        first_row: 0,
+        last_row: 3,
+        first_col: 0,
+        last_col: 1,
+    }
+    let _e3 = worksheet_merge_range_sst(mut ws, mut sst, 1, 0, 1, 1, "M", .None)
+    let _e4 = worksheet_write_url_opt(mut ws, mut sst, 2, 0, "https://example.org", .None, .None, .None)
+    worksheet_center_horizontally(mut ws)
+    worksheet_set_landscape(mut ws)
+    let _e5 = worksheet_set_header(mut ws, "&CArchivo")
+    let _e6 = worksheet_set_h_pagebreaks(mut ws, [2])
+    let _e7 = worksheet_set_v_pagebreaks(mut ws, [1])
+    ws.has_ignore_errors = true
+    ws.ignore_errors_map.insert(1, "A1")
+    ws.drawing_rel_id = 1
+    ws.has_vml = true
+    ws.has_header_vml = true
+    ws.has_background_image = true
+    ws.table_objs.push(table_id_new(0))
+
+    let xml = assemble_bytes_to_str(worksheet_assemble_xml_file(mut ws, formats.view_of()))?
+
+    let tags = [
+        "<sheetPr",
+        "<dimension",
+        "<sheetViews>",
+        "<sheetFormatPr",
+        "<cols>",
+        "<sheetData>",
+        "<sheetProtection",
+        "<autoFilter",
+        "<mergeCells",
+        "<hyperlinks>",
+        "<printOptions",
+        "<pageMargins",
+        "<pageSetup",
+        "<headerFooter>",
+        "<rowBreaks",
+        "<colBreaks",
+        "<ignoredErrors>",
+        "<drawing r:id=\"rId2\"/>",
+        "<legacyDrawing r:id=\"rId3\"/>",
+        "<legacyDrawingHF r:id=\"rId4\"/>",
+        "<picture r:id=\"rId5\"/>",
+        "<tableParts count=\"1\"><tablePart r:id=\"rId6\"/></tableParts>",
+        "</worksheet>",
+    ]
+
+    let prev_pos: u64 = 0
+    for tag in tags {
+        let pos = xml.find_from(tag, prev_pos) catch {
+            NotFound => {
+                assert false
+                return
+            },
+        }
+        assert pos >= prev_pos
+        prev_pos = pos + tag.len()
+    }
+}

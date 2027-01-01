@@ -1,0 +1,200 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/worksheet_layout.blood` (lote F2-05a1).
+
+test "worksheet_set_column configura ancho, formato, col_options y rango invertido" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let fmt = format_id_new(3)
+
+    // Sin formato ni oculto no modifica dimensiones de columna
+    assert worksheet_set_column(mut ws, 1, 3, 20.0, .None) == LxwErrorCode.NoError
+    assert ws.col_size_changed
+    assert ws.dim_colmin == LXW_COL_MAX
+    assert ws.dim_colmax == 0
+    assert worksheet_get_col_size(ws, 1) == .Some(20.0)
+    assert worksheet_get_col_size(ws, 2) == .Some(20.0)
+    assert worksheet_get_col_size(ws, 3) == .Some(20.0)
+    assert worksheet_get_col_format(ws, 2).is_none()
+
+    // Rango invertido con formato sí actualiza dimensiones y col_formats
+    assert worksheet_set_column(mut ws, 6, 4, 14.5, .Some(fmt)) == LxwErrorCode.NoError
+    assert ws.dim_colmin == 4
+    assert ws.dim_colmax == 6
+    assert worksheet_get_col_size(ws, 4) == .Some(14.5)
+    assert worksheet_get_col_size(ws, 5) == .Some(14.5)
+    assert worksheet_get_col_size(ws, 6) == .Some(14.5)
+    assert worksheet_get_col_format(ws, 4) == .Some(fmt)
+    assert worksheet_get_col_format(ws, 6) == .Some(fmt)
+
+    let .Some(opt) = worksheet_find_col_option(ws, 5) else { assert false; return }
+    assert opt.firstcol == 4
+    assert opt.lastcol == 6
+    assert opt.width == 14.5
+    assert !opt.hidden
+    assert opt.level == 0
+}
+
+test "worksheet_set_column_opt oculta, agrupa, limita level a 7 y actualiza dimensiones" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let opts = RowColOptions { hidden: true, level: 12, collapsed: true }
+
+    // Ancho distinto de LXW_DEF_COL_WIDTH + oculto actualiza dim_colmin/dim_colmax
+    assert worksheet_set_column_opt(mut ws, 2, 4, 10.0, .None, .Some(opts)) == LxwErrorCode.NoError
+    assert ws.outline_col_level == 7
+    assert ws.dim_colmin == 2
+    assert ws.dim_colmax == 4
+
+    let .Some(opt) = worksheet_find_col_option(ws, 3) else { assert false; return }
+    assert opt.hidden
+    assert opt.level == 7
+    assert opt.collapsed
+
+    // Sobrescribir la misma columna inicial reemplaza el ColOption anterior y limpia formato
+    let fmt = format_id_new(9)
+    assert worksheet_set_column(mut ws, 2, 2, 12.0, .Some(fmt)) == LxwErrorCode.NoError
+    assert worksheet_get_col_format(ws, 2) == .Some(fmt)
+    assert worksheet_set_column(mut ws, 2, 2, 15.0, .None) == LxwErrorCode.NoError
+    assert worksheet_get_col_format(ws, 2).is_none()
+    assert ws.col_options.len() == 1
+}
+
+test "worksheet_set_column_pixels y _opt convierten píxeles a ancho" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+
+    // 64 px equivale exactamente a LXW_DEF_COL_WIDTH (8.43)
+    assert worksheet_set_column_pixels(mut ws, 0, 0, 64, .None) == LxwErrorCode.NoError
+    assert worksheet_get_col_size(ws, 0) == .Some(LXW_DEF_COL_WIDTH)
+
+    // <= 12 px: pixels / 12.0
+    assert worksheet_set_column_pixels(mut ws, 1, 1, 6, .None) == LxwErrorCode.NoError
+    assert worksheet_get_col_size(ws, 1) == .Some(0.5)
+
+    // > 12 px: (pixels - 5.0) / 7.0
+    let opts = RowColOptions { hidden: false, level: 2, collapsed: false }
+    assert worksheet_set_column_pixels_opt(mut ws, 2, 2, 40, .None, .Some(opts)) == LxwErrorCode.NoError
+    assert worksheet_get_col_size(ws, 2) == .Some(5.0)
+    assert ws.outline_col_level == 2
+}
+
+test "worksheet_set_row normal, formato, alto 0 oculto, opciones y píxeles" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let fmt = format_id_new(5)
+
+    assert worksheet_set_row(mut ws, 2, 24.0, .Some(fmt)) == LxwErrorCode.NoError
+    assert ws.dim_rowmin == 2
+    assert ws.dim_rowmax == 2
+    assert ws.dim_colmin == 0
+    assert ws.dim_colmax == 0
+
+    let .Some(idx2) = row_find(ws, 2) else { assert false; return }
+    assert ws.rows[idx2].height == 24.0
+    assert ws.rows[idx2].format == .Some(fmt)
+    assert !ws.rows[idx2].hidden
+    assert ws.rows[idx2].row_changed
+    assert ws.rows[idx2].height_changed
+
+    // Alto 0 oculta la fila y conserva default_row_height sin marcar height_changed
+    assert worksheet_set_row(mut ws, 4, 0.0, .None) == LxwErrorCode.NoError
+    let .Some(idx4) = row_find(ws, 4) else { assert false; return }
+    assert ws.rows[idx4].hidden
+    assert ws.rows[idx4].height == LXW_DEF_ROW_HEIGHT
+    assert ws.rows[idx4].row_changed
+    assert !ws.rows[idx4].height_changed
+
+    // Opciones con level > 7 se limitan a 7 y píxeles usan 0.75 (20 px => default)
+    let opts = RowColOptions { hidden: false, level: 10, collapsed: true }
+    assert worksheet_set_row_pixels(mut ws, 5, 20, .None) == LxwErrorCode.NoError
+    let .Some(idx5) = row_find(ws, 5) else { assert false; return }
+    assert ws.rows[idx5].height == LXW_DEF_ROW_HEIGHT
+    assert !ws.rows[idx5].height_changed
+
+    assert worksheet_set_row_pixels_opt(mut ws, 6, 40, .None, .Some(opts)) == LxwErrorCode.NoError
+    let .Some(idx6) = row_find(ws, 6) else { assert false; return }
+    assert ws.rows[idx6].height == 30.0
+    assert ws.rows[idx6].height_changed
+    assert ws.rows[idx6].level == 7
+    assert ws.rows[idx6].collapsed
+    assert ws.outline_row_level == 7
+}
+
+test "worksheet_merge_range con texto, rango invertido y blanks en resto de celdas" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let fmt = format_id_new(7)
+
+    assert worksheet_merge_range(mut ws, 3, 4, 1, 2, "Título", .Some(fmt)) == LxwErrorCode.NoError
+    assert ws.merged_ranges.len() == 1
+    assert ws.merged_ranges[0] == MergedRange {
+        first_row: 1,
+        last_row: 3,
+        first_col: 2,
+        last_col: 4,
+    }
+    assert ws.dim_rowmin == 1
+    assert ws.dim_rowmax == 3
+    assert ws.dim_colmin == 2
+    assert ws.dim_colmax == 4
+
+    // Primera celda contiene el texto y las demás son BlankCell con el formato
+    let .Some(c_first) = worksheet_find_cell(ws, 1, 2) else { assert false; return }
+    assert c_first.format == .Some(fmt)
+    match c_first.value {
+        CellValue.InlineString(s) => assert s == "Título",
+        _ => assert false,
+    }
+
+    let .Some(c_mid) = worksheet_find_cell(ws, 2, 3) else { assert false; return }
+    assert cell_type_of(c_mid.to_owned()) == CellType.BlankCell
+    assert c_mid.format == .Some(fmt)
+
+    let .Some(c_last) = worksheet_find_cell(ws, 3, 4) else { assert false; return }
+    assert cell_type_of(c_last.to_owned()) == CellType.BlankCell
+    assert c_last.format == .Some(fmt)
+}
+
+test "worksheet_merge_range_sst, _number, _blank y texto vacío sin formato" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let sst = sst_new()
+    let fmt = format_id_new(2)
+
+    assert worksheet_merge_range_sst(mut ws, mut sst, 0, 0, 0, 2, "Cabecera", .Some(fmt)) == LxwErrorCode.NoError
+    assert sst_string_count(sst) == 1
+    let .Some(c0) = worksheet_find_cell(ws, 0, 0) else { assert false; return }
+    match c0.value {
+        CellValue.StringIndex(idx) => assert idx == 0,
+        _ => assert false,
+    }
+
+    assert worksheet_merge_range_number(mut ws, 2, 0, 3, 1, 42.5, .Some(fmt)) == LxwErrorCode.NoError
+    let .Some(c_num) = worksheet_find_cell(ws, 2, 0) else { assert false; return }
+    match c_num.value {
+        CellValue.Number(v) => assert v == 42.5,
+        _ => assert false,
+    }
+    let .Some(c_num_pad) = worksheet_find_cell(ws, 3, 1) else { assert false; return }
+    assert cell_type_of(c_num_pad.to_owned()) == CellType.BlankCell
+
+    assert worksheet_merge_range_blank(mut ws, 5, 0, 5, 1, .Some(fmt)) == LxwErrorCode.NoError
+    let .Some(c_blk) = worksheet_find_cell(ws, 5, 0) else { assert false; return }
+    assert cell_type_of(c_blk.to_owned()) == CellType.BlankCell
+
+    // Texto vacío sin formato registra el MergedRange y actualiza dimensiones sin insertar celdas
+    assert worksheet_merge_range(mut ws, 7, 1, 8, 2, "", .None) == LxwErrorCode.NoError
+    assert ws.merged_ranges.len() == 4
+    assert worksheet_find_cell(ws, 7, 1).is_none()
+    assert ws.dim_rowmax == 8
+}
+
+test "worksheet_merge_range valida celda única y modo optimizado" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let fmt = format_id_new(1)
+
+    // Celda única devuelve ParameterValidation
+    assert worksheet_merge_range(mut ws, 2, 3, 2, 3, "Solo", .Some(fmt)) == LxwErrorCode.ParameterValidation
+    assert ws.merged_ranges.is_empty()
+
+    // En modo optimizado rechaza filas anteriores a optimize_row
+    ws.optimize = true
+    ws.optimize_row = .Some(row_data_new(5))
+    assert worksheet_merge_range(mut ws, 1, 0, 2, 1, "Atrás", .Some(fmt)) == LxwErrorCode.WorksheetIndexOutOfRange
+    assert worksheet_set_row(mut ws, 3, 18.0, .None) == LxwErrorCode.WorksheetIndexOutOfRange
+}

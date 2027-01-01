@@ -1,0 +1,270 @@
+namespace bxlsxwriter
+
+// Gestión de nombres definidos en el libro (`workbook.h` y `workbook.c` líneas 660-830, 1365-1510, 2384-2393).
+// Lote F2-02b: comparación, normalización, almacenamiento ordenado y preparación de nombres automáticos.
+
+/// Longitud máxima en unidades UTF-16 para nombres definidos y fórmulas (`workbook.h: LXW_DEFINED_NAME_LENGTH`).
+/// Se nombra `WORKBOOK_DEFINED_NAME_LENGTH` para evitar colisiones con `src/consts.blood`.
+priv const WORKBOOK_DEFINED_NAME_LENGTH: u64 = 128
+
+/// Compara dos cadenas byte a byte con orden lexicográfico equivalente a `strcmp` en C.
+priv fn cmp_str_bytes(a: str, b: str) -> Ordering {
+    let min_len = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..min_len {
+        let ba = a.byte(i)
+        let bb = b.byte(i)
+        if ba < bb {
+            return Ordering.Less
+        }
+        if ba > bb {
+            return Ordering.Greater
+        }
+    }
+    if a.len() < b.len() {
+        Ordering.Less
+    } else if a.len() > b.len() {
+        Ordering.Greater
+    } else {
+        Ordering.Equal
+    }
+}
+
+/// Compara dos nombres definidos por `(normalised_name, normalised_sheetname)` (`workbook.c: _compare_defined_names`).
+priv fn defined_names_compare(a: DefinedName, b: DefinedName) -> Ordering {
+    let primary = cmp_str_bytes(a.normalised_name, b.normalised_name)
+    if primary != Ordering.Equal {
+        return primary
+    }
+    cmp_str_bytes(a.normalised_sheetname, b.normalised_sheetname)
+}
+
+/// Indica si dos nombres definidos coinciden en `(normalised_name, normalised_sheetname)` (`workbook.c: _compare_defined_names`).
+priv fn defined_names_equal(a: DefinedName, b: DefinedName) -> bool {
+    defined_names_compare(a, b) == Ordering.Equal
+}
+
+/// Procesa, normaliza y almacena un nombre definido en orden alfabético (`workbook.c: _store_defined_name`).
+/// Replica exactamente el comportamiento de C:
+/// - Cadena vacía -> `ParameterIsEmpty`.
+/// - Longitud UTF-16 > 128 -> `String128LengthExceeded`.
+/// - Nombre local `Hoja!nombre` con parte vacía, hoja inexistente o duplicado exacto -> `MemoryMallocFailed`
+///   (equivalente a `goto mem_error` en `workbook.c`).
+priv fn workbook_store_defined_name(
+    mut wb: WorkbookData,
+    name: str,
+    app_name: Option<str>,
+    formula: str,
+    index: i16,
+    hidden: bool,
+) -> LxwErrorCode {
+    if str_is_empty(name) || str_is_empty(formula) {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+
+    if utf16_strlen(name) > WORKBOOK_DEFINED_NAME_LENGTH
+        || utf16_strlen(formula) > WORKBOOK_DEFINED_NAME_LENGTH
+    {
+        return LxwErrorCode.String128LengthExceeded
+    }
+
+    let scope_sheet_index: Option<u16> = if index >= 0 {
+        .Some(index.to_u16())
+    } else {
+        .None
+    }
+    let stored_name = ""
+    let norm_sheet = ""
+
+    let bang_opt: Option<u64> = try name.find("!")
+    match bang_opt {
+        .None => {
+            stored_name = name.clone()
+        },
+        .Some(bang_idx) => {
+            let raw_sheet = name[0..bang_idx]
+            let local_name = name[(bang_idx + 1)..name.len()]
+
+            if str_is_empty(local_name) || str_is_empty(raw_sheet) {
+                return LxwErrorCode.MemoryMallocFailed
+            }
+
+            // Quitar comillas simples envolventes si existen (réplica exacta de workbook.c).
+            let s_start: u64 = if raw_sheet.len() > 0 && raw_sheet.byte(0) == 39 { 1 } else { 0 }
+            let s_end: u64 = raw_sheet.len()
+            if s_end > s_start && raw_sheet.byte(s_end - 1) == 39 {
+                s_end -= 1
+            }
+            let sheet_name = raw_sheet[s_start..s_end]
+
+            let found_idx: Option<u16> = .None
+            for i in 0..wb.sheets.len() {
+                if wb.sheets.get_view(i) is .Some(sheet_ref) {
+                    if sheet_ref is SheetRef.Worksheet(ws) {
+                        if ws.name == sheet_name {
+                            found_idx = .Some(ws.index)
+                            norm_sheet = sheet_name.clone()
+                        }
+                    }
+                }
+            }
+
+            if found_idx is .Some(ws_idx) {
+                scope_sheet_index = .Some(ws_idx)
+            } else if scope_sheet_index is .None {
+                return LxwErrorCode.MemoryMallocFailed
+            }
+
+            stored_name = local_name.clone()
+        },
+    }
+
+    let stored_app_name = match app_name {
+        .Some(an) => {
+            norm_sheet = an.clone()
+            an.clone()
+        },
+        .None => name.clone(),
+    }
+
+    // Normalizar nombre eliminando prefijo `_xlnm.` y pasando a minúsculas ASCII.
+    let norm_name = if stored_name.starts_with("_xlnm.") {
+        str_tolower(stored_name[6..stored_name.len()].clone())
+    } else {
+        str_tolower(stored_name)
+    }
+    let norm_sheet_lower = str_tolower(norm_sheet)
+
+    // Quitar `=` inicial de la fórmula si está presente.
+    let stored_formula = if formula.starts_with("=") {
+        formula[1..formula.len()].clone()
+    } else {
+        formula.clone()
+    }
+
+    let entry = DefinedName {
+        scope_sheet_index: scope_sheet_index,
+        hidden: hidden,
+        name: stored_name,
+        app_name: stored_app_name,
+        formula: stored_formula,
+        normalised_name: norm_name,
+        normalised_sheetname: norm_sheet_lower,
+    }
+
+    let n = wb.defined_names.len()
+    for i in 0..n {
+        let .Some(existing) = wb.defined_names.get_view(i) else { continue }
+        let cmp = defined_names_compare(entry, existing)
+        if cmp == Ordering.Equal {
+            // En C (`goto mem_error`), un duplicado exacto no sobrescribe y devuelve `MemoryMallocFailed`.
+            return LxwErrorCode.MemoryMallocFailed
+        }
+        if cmp == Ordering.Less {
+            wb.defined_names.insert(i, move entry) catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            return LxwErrorCode.NoError
+        }
+    }
+
+    wb.defined_names.push(move entry)
+    LxwErrorCode.NoError
+}
+
+/// Define un nombre global o local de hoja en el libro (`workbook.c: workbook_define_name`).
+priv fn workbook_define_name(mut wb: WorkbookData, name: str, formula: str) -> LxwErrorCode {
+    workbook_store_defined_name(mut wb, name, .None, formula, -1, false)
+}
+
+/// Genera e inserta los nombres definidos internos de autofiltro, área de impresión y títulos repetidos
+/// para todas las hojas de cálculo del libro (`workbook.c: _prepare_defined_names`).
+priv fn workbook_prepare_defined_names(mut wb: WorkbookData) {
+    let sheet_count = wb.sheets.len()
+    for i in 0..sheet_count {
+        let is_ws = false
+        let ws_index: i16 = 0
+        let quoted_name = ""
+        let af = autofilter_default()
+        let pa = print_area_default()
+        let rr = repeat_rows_default()
+        let rc = repeat_cols_default()
+
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                is_ws = true
+                ws_index = ws.index.to_i16()
+                quoted_name = ws.quoted_name.clone()
+                af = ws.autofilter
+                pa = ws.print_area
+                rr = ws.repeat_rows
+                rc = ws.repeat_cols
+            }
+        }
+
+        if !is_ws {
+            continue
+        }
+
+        // 1. Autofiltro (`_xlnm._FilterDatabase`, único nombre definido con `hidden = true`).
+        if af.in_use {
+            let app_name = "${quoted_name}!_FilterDatabase"
+            let area = rowcol_to_range_abs(af.first_row, af.first_col, af.last_row, af.last_col)
+            let range = "${quoted_name}!${area}"
+            let _ = workbook_store_defined_name(
+                mut wb,
+                "_xlnm._FilterDatabase",
+                .Some(app_name),
+                range,
+                ws_index,
+                true,
+            )
+        }
+
+        // 2. Área de impresión (`_xlnm.Print_Area`).
+        if pa.in_use {
+            let app_name = "${quoted_name}!Print_Area"
+            let area = if pa.first_row == 0 && pa.last_row == LXW_ROW_MAX - 1 {
+                let first_col = col_to_name(pa.first_col, false)
+                let last_col = col_to_name(pa.last_col, false)
+                "$$${first_col}:$$${last_col}"
+            } else if pa.first_col == 0 && pa.last_col == LXW_COL_MAX - 1 {
+                "$$${pa.first_row + 1}:$$${pa.last_row + 1}"
+            } else {
+                rowcol_to_range_abs(pa.first_row, pa.first_col, pa.last_row, pa.last_col)
+            }
+            let range = "${quoted_name}!${area}"
+            let _ = workbook_store_defined_name(
+                mut wb,
+                "_xlnm.Print_Area",
+                .Some(app_name),
+                range,
+                ws_index,
+                false,
+            )
+        }
+
+        // 3. Filas y/o columnas repetidas (`_xlnm.Print_Titles`).
+        if rr.in_use || rc.in_use {
+            let app_name = "${quoted_name}!Print_Titles"
+            let range = if rr.in_use && rc.in_use {
+                let first_col = col_to_name(rc.first_col, false)
+                let last_col = col_to_name(rc.last_col, false)
+                "${quoted_name}!$$${first_col}:$$${last_col},${quoted_name}!$$${rr.first_row + 1}:$$${rr.last_row + 1}"
+            } else if rr.in_use {
+                "${quoted_name}!$$${rr.first_row + 1}:$$${rr.last_row + 1}"
+            } else {
+                let first_col = col_to_name(rc.first_col, false)
+                let last_col = col_to_name(rc.last_col, false)
+                "${quoted_name}!$$${first_col}:$$${last_col}"
+            }
+            let _ = workbook_store_defined_name(
+                mut wb,
+                "_xlnm.Print_Titles",
+                .Some(app_name),
+                range,
+                ws_index,
+                false,
+            )
+        }
+    }
+}

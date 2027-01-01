@@ -1,0 +1,595 @@
+namespace bxlsxwriter
+
+// Estado de vista, selección, paneles, configuración de página, saltos, protección y fila por defecto.
+// Portado directo desde `upstream/libxlsxwriter/src/worksheet.c`
+// (líneas 9600-9880 y 10030-10530) y `worksheet.h` (`struct lxw_protection`).
+// Nota: `worksheet_set_header_opt` y `worksheet_set_footer_opt` con imágenes quedan diferidos para F2-05b2.
+
+/// Opciones de protección de hoja configurables por el usuario (`worksheet.h: struct lxw_protection`).
+@derive(Copy, Eq)
+priv struct ProtectionOptions {
+    priv no_select_locked_cells: bool,
+    priv no_select_unlocked_cells: bool,
+    priv format_cells: bool,
+    priv format_columns: bool,
+    priv format_rows: bool,
+    priv insert_columns: bool,
+    priv insert_rows: bool,
+    priv insert_hyperlinks: bool,
+    priv delete_columns: bool,
+    priv delete_rows: bool,
+    priv sort: bool,
+    priv autofilter: bool,
+    priv pivot_tables: bool,
+    priv scenarios: bool,
+    priv objects: bool,
+    priv no_content: bool,
+    priv no_objects: bool,
+}
+
+/// Crea unas opciones de protección por defecto con todos los flags desactivados.
+priv fn protection_options_default() -> ProtectionOptions {
+    ProtectionOptions {
+        no_select_locked_cells: false,
+        no_select_unlocked_cells: false,
+        format_cells: false,
+        format_columns: false,
+        format_rows: false,
+        insert_columns: false,
+        insert_rows: false,
+        insert_hyperlinks: false,
+        delete_columns: false,
+        delete_rows: false,
+        sort: false,
+        autofilter: false,
+        pivot_tables: false,
+        scenarios: false,
+        objects: false,
+        no_content: false,
+        no_objects: false,
+    }
+}
+
+/// Convierte un entero `u16` a hexadecimal en mayúsculas sin ceros a la izquierda (`%X`).
+priv fn u16_to_upper_hex(val: u16) -> str {
+    if val == 0 {
+        return "0"
+    }
+    let buf = std.bytes.Bytes.with_capacity(4)
+    let started = false
+    let shift: u16 = 12
+    for _step in 0..4 {
+        let nibble = ((val >> shift) & 0x0F).to_u8()
+        if nibble != 0 || started {
+            started = true
+            let ch = if nibble < 10 { 48 + nibble } else { 55 + nibble }
+            buf.push_byte(ch)
+        }
+        if shift >= 4 {
+            shift -= 4
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Marca la hoja como seleccionada y visible (`worksheet.c: worksheet_select`).
+priv fn worksheet_select(mut ws: WorksheetData) {
+    ws.selected = true
+    ws.hidden = false
+}
+
+/// Marca la hoja como activa y seleccionada, actualizando `active_sheet` (`worksheet.c: worksheet_activate`).
+priv fn worksheet_activate(mut ws: WorksheetData, mut active_sheet: u16) {
+    ws.selected = true
+    ws.active = true
+    ws.hidden = false
+    active_sheet = ws.index
+}
+
+/// Fija la hoja como primera pestaña visible en el libro (`worksheet.c: worksheet_set_first_sheet`).
+priv fn worksheet_set_first_sheet(mut ws: WorksheetData, mut first_sheet: u16) {
+    ws.hidden = false
+    first_sheet = ws.index
+}
+
+/// Oculta la hoja y restablece `first_sheet` / `active_sheet` si apuntaban a ella (`worksheet.c: worksheet_hide`).
+priv fn worksheet_hide(mut ws: WorksheetData, mut active_sheet: u16, mut first_sheet: u16) {
+    ws.hidden = true
+    ws.selected = false
+    if first_sheet == ws.index {
+        first_sheet = 0
+    }
+    if active_sheet == ws.index {
+        active_sheet = 0
+    }
+}
+
+/// Establece la celda o rango seleccionado en la hoja (`worksheet.c: worksheet_set_selection`).
+priv fn worksheet_set_selection(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+) -> LxwErrorCode {
+    if !ws.selections.is_empty() {
+        return LxwErrorCode.ParameterValidation
+    }
+
+    if first_row == 0 && first_col == 0 && last_row == 0 && last_col == 0 {
+        return LxwErrorCode.NoError
+    }
+
+    let err1 = update_dimensions(mut ws, first_row, first_col, true, true)
+    if err1 != LxwErrorCode.NoError {
+        return err1
+    }
+
+    let err2 = update_dimensions(mut ws, last_row, last_col, true, true)
+    if err2 != LxwErrorCode.NoError {
+        return err2
+    }
+
+    // Guardar `active_cell` antes de intercambiar para preservar la dirección de selección.
+    let active_cell = rowcol_to_cell(first_row, first_col)
+
+    let r1 = first_row
+    let r2 = last_row
+    if r1 > r2 {
+        let tmp = r1
+        r1 = r2
+        r2 = tmp
+    }
+
+    let c1 = first_col
+    let c2 = last_col
+    if c1 > c2 {
+        let tmp = c1
+        c1 = c2
+        c2 = tmp
+    }
+
+    let sqref = if r1 == r2 && c1 == c2 {
+        rowcol_to_cell(r1, c1)
+    } else {
+        rowcol_to_range(r1, c1, r2, c2)
+    }
+
+    ws.selections.push(Selection {
+        pane: "",
+        active_cell: active_cell,
+        sqref: sqref,
+    })
+
+    LxwErrorCode.NoError
+}
+
+/// Fija la primera celda visible en la esquina superior izquierda (`worksheet.c: worksheet_set_top_left_cell`).
+priv fn worksheet_set_top_left_cell(mut ws: WorksheetData, row: Row, col: Col) {
+    if row == 0 && col == 0 {
+        return
+    }
+    ws.top_left_cell = rowcol_to_cell(row, col)
+}
+
+/// Configura paneles congelados con opciones de desplazamiento inicial (`worksheet.c: worksheet_freeze_panes_opt`).
+priv fn worksheet_freeze_panes_opt(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    top_row: Row,
+    left_col: Col,
+    pane_type: u8,
+) {
+    ws.panes.first_row = first_row
+    ws.panes.first_col = first_col
+    ws.panes.top_row = top_row
+    ws.panes.left_col = left_col
+    ws.panes.x_split = 0.0
+    ws.panes.y_split = 0.0
+    ws.panes.pane_type = if pane_type != 0 {
+        PaneType.FreezeSplitPanes
+    } else {
+        PaneType.FreezePanes
+    }
+}
+
+/// Congela paneles en `(first_row, first_col)` (`worksheet.c: worksheet_freeze_panes`).
+priv fn worksheet_freeze_panes(mut ws: WorksheetData, first_row: Row, first_col: Col) {
+    worksheet_freeze_panes_opt(mut ws, first_row, first_col, first_row, first_col, 0)
+}
+
+/// Configura paneles divididos con desplazamiento inicial (`worksheet.c: worksheet_split_panes_opt`).
+priv fn worksheet_split_panes_opt(
+    mut ws: WorksheetData,
+    y_split: f64,
+    x_split: f64,
+    top_row: Row,
+    left_col: Col,
+) {
+    let zero_row: Row = 0
+    let zero_col: Col = 0
+    ws.panes.first_row = zero_row
+    ws.panes.first_col = zero_col
+    ws.panes.top_row = top_row
+    ws.panes.left_col = left_col
+    ws.panes.x_split = x_split
+    ws.panes.y_split = y_split
+    ws.panes.pane_type = PaneType.SplitPanes
+}
+
+/// Divide los paneles de la vista en `y_split` y `x_split` (`worksheet.c: worksheet_split_panes`).
+priv fn worksheet_split_panes(mut ws: WorksheetData, y_split: f64, x_split: f64) {
+    worksheet_split_panes_opt(mut ws, y_split, x_split, 0, 0)
+}
+
+/// Establece orientación vertical de página (`worksheet.c: worksheet_set_portrait`).
+priv fn worksheet_set_portrait(mut ws: WorksheetData) {
+    ws.orientation = true
+    ws.page_setup_changed = true
+}
+
+/// Establece orientación horizontal de página (`worksheet.c: worksheet_set_landscape`).
+priv fn worksheet_set_landscape(mut ws: WorksheetData) {
+    ws.orientation = false
+    ws.page_setup_changed = true
+}
+
+/// Activa el modo de vista de diseño de página (`worksheet.c: worksheet_set_page_view`).
+priv fn worksheet_set_page_view(mut ws: WorksheetData) {
+    ws.page_view = true
+}
+
+/// Establece el tipo de papel de impresión dentro del rango válido 0..=118 (`worksheet.c: worksheet_set_paper`).
+priv fn worksheet_set_paper(mut ws: WorksheetData, paper_size: u8) {
+    if paper_size > 118 {
+        return
+    }
+    ws.paper_size = paper_size
+    ws.page_setup_changed = true
+}
+
+/// Configura el orden de impresión horizontal por páginas (`worksheet.c: worksheet_print_across`).
+priv fn worksheet_print_across(mut ws: WorksheetData) {
+    ws.page_order = true
+    ws.page_setup_changed = true
+}
+
+/// Establece los márgenes de página en pulgadas; valores negativos mantienen el margen actual (`worksheet.c: worksheet_set_margins`).
+priv fn worksheet_set_margins(mut ws: WorksheetData, left: f64, right: f64, top: f64, bottom: f64) {
+    if left >= 0.0 {
+        ws.margin_left = left
+    }
+    if right >= 0.0 {
+        ws.margin_right = right
+    }
+    if top >= 0.0 {
+        ws.margin_top = top
+    }
+    if bottom >= 0.0 {
+        ws.margin_bottom = bottom
+    }
+}
+
+/// Valida y normaliza una cadena simple de encabezado o pie sin imágenes (`worksheet.c: worksheet_set_header_opt/footer_opt`).
+priv fn prepare_simple_header_footer(text: str) -> Result<str, LxwErrorCode> {
+    if utf16_strlen(text) > LXW_HEADER_FOOTER_MAX {
+        return .Err(LxwErrorCode.String255LengthExceeded)
+    }
+
+    let normalized = text.replace("&[Picture]", "&G")
+    let len = normalized.len()
+    let i: u64 = 0
+    while i + 1 < len {
+        if normalized.byte(i) == 38 && normalized.byte(i + 1) == 71 {
+            return .Err(LxwErrorCode.ParameterValidation)
+        }
+        i += 1
+    }
+
+    .Ok(normalized)
+}
+
+/// Establece el texto simple del encabezado de página sin imágenes (`worksheet.c: worksheet_set_header`).
+priv fn worksheet_set_header(mut ws: WorksheetData, text: str) -> LxwErrorCode {
+    match prepare_simple_header_footer(text) {
+        .Err(err) => err,
+        .Ok(normalized) => {
+            ws.header = .Some(normalized)
+            ws.header_footer_changed = true
+            LxwErrorCode.NoError
+        },
+    }
+}
+
+/// Establece el texto simple del pie de página sin imágenes (`worksheet.c: worksheet_set_footer`).
+priv fn worksheet_set_footer(mut ws: WorksheetData, text: str) -> LxwErrorCode {
+    match prepare_simple_header_footer(text) {
+        .Err(err) => err,
+        .Ok(normalized) => {
+            ws.footer = .Some(normalized)
+            ws.header_footer_changed = true
+            LxwErrorCode.NoError
+        },
+    }
+}
+
+/// Configura la visibilidad de las líneas de cuadrícula en pantalla e impresión (`worksheet.c: worksheet_gridlines`).
+priv fn worksheet_gridlines(mut ws: WorksheetData, option: Gridlines) {
+    match option {
+        Gridlines.HideAllGridlines => {
+            ws.print_gridlines = false
+            ws.screen_gridlines = false
+        },
+        Gridlines.ShowScreenGridlines => {
+            ws.screen_gridlines = true
+        },
+        Gridlines.ShowPrintGridlines => {
+            ws.print_gridlines = true
+            ws.print_options_changed = true
+        },
+        Gridlines.ShowAllGridlines => {
+            ws.screen_gridlines = true
+            ws.print_gridlines = true
+            ws.print_options_changed = true
+        },
+    }
+}
+
+/// Centra la página horizontalmente al imprimir (`worksheet.c: worksheet_center_horizontally`).
+priv fn worksheet_center_horizontally(mut ws: WorksheetData) {
+    ws.print_options_changed = true
+    ws.hcenter = true
+}
+
+/// Centra la página verticalmente al imprimir (`worksheet.c: worksheet_center_vertically`).
+priv fn worksheet_center_vertically(mut ws: WorksheetData) {
+    ws.print_options_changed = true
+    ws.vcenter = true
+}
+
+/// Imprime los encabezados de filas y columnas (`worksheet.c: worksheet_print_row_col_headers`).
+priv fn worksheet_print_row_col_headers(mut ws: WorksheetData) {
+    ws.print_headers = true
+    ws.print_options_changed = true
+}
+
+/// Configura las filas que se repiten en la parte superior de cada página impresa (`worksheet.c: worksheet_repeat_rows`).
+priv fn worksheet_repeat_rows(mut ws: WorksheetData, first_row: Row, last_row: Row) -> LxwErrorCode {
+    let r1 = first_row
+    let r2 = last_row
+    if r1 > r2 {
+        let tmp = r2
+        r2 = r1
+        r1 = tmp
+    }
+
+    let err = update_dimensions(mut ws, r2, 0, true, true)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    ws.repeat_rows = RepeatRows {
+        in_use: true,
+        first_row: r1,
+        last_row: r2,
+    }
+    LxwErrorCode.NoError
+}
+
+/// Configura las columnas que se repiten a la izquierda de cada página impresa (`worksheet.c: worksheet_repeat_columns`).
+priv fn worksheet_repeat_columns(mut ws: WorksheetData, first_col: Col, last_col: Col) -> LxwErrorCode {
+    let c1 = first_col
+    let c2 = last_col
+    if c1 > c2 {
+        let tmp = c2
+        c2 = c1
+        c1 = tmp
+    }
+
+    let err = update_dimensions(mut ws, 0, c2, true, true)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    ws.repeat_cols = RepeatCols {
+        in_use: true,
+        first_col: c1,
+        last_col: c2,
+    }
+    LxwErrorCode.NoError
+}
+
+/// Define el área de impresión de la hoja (`worksheet.c: worksheet_print_area`).
+priv fn worksheet_print_area(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+) -> LxwErrorCode {
+    let r1 = first_row
+    let r2 = last_row
+    if r1 > r2 {
+        let tmp = r2
+        r2 = r1
+        r1 = tmp
+    }
+
+    let c1 = first_col
+    let c2 = last_col
+    if c1 > c2 {
+        let tmp = c2
+        c2 = c1
+        c1 = tmp
+    }
+
+    let err = update_dimensions(mut ws, r2, c2, true, true)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    // Ignorar el área completa de la hoja ya que equivale a no definir área de impresión en Excel.
+    if r1 == 0 && c1 == 0 && r2 == LXW_ROW_MAX - 1 && c2 == LXW_COL_MAX - 1 {
+        return LxwErrorCode.NoError
+    }
+
+    ws.print_area = PrintArea {
+        in_use: true,
+        first_row: r1,
+        last_row: r2,
+        first_col: c1,
+        last_col: c2,
+    }
+    LxwErrorCode.NoError
+}
+
+/// Ajusta la impresión al número de páginas de ancho y alto indicado (`worksheet.c: worksheet_fit_to_pages`).
+priv fn worksheet_fit_to_pages(mut ws: WorksheetData, width: u16, height: u16) {
+    ws.fit_page = true
+    ws.fit_width = width
+    ws.fit_height = height
+    ws.page_setup_changed = true
+}
+
+/// Establece el número de página inicial al imprimir (`worksheet.c: worksheet_set_start_page`).
+priv fn worksheet_set_start_page(mut ws: WorksheetData, start_page: u16) {
+    ws.page_start = start_page
+    ws.page_setup_changed = true
+}
+
+/// Fija la escala de impresión dentro del rango 10..=400 y desactiva `fit_page` (`worksheet.c: worksheet_set_print_scale`).
+priv fn worksheet_set_print_scale(mut ws: WorksheetData, scale: u16) {
+    if scale < 10 || scale > 400 {
+        return
+    }
+    ws.fit_page = false
+    ws.print_scale = scale
+    ws.page_setup_changed = true
+}
+
+/// Activa la impresión en blanco y negro (`worksheet.c: worksheet_print_black_and_white`).
+priv fn worksheet_print_black_and_white(mut ws: WorksheetData) {
+    ws.black_white = true
+    ws.page_setup_changed = true
+}
+
+/// Almacena los saltos de página horizontales respetando el límite `LXW_BREAKS_MAX` (`worksheet.c: worksheet_set_h_pagebreaks`).
+priv fn worksheet_set_h_pagebreaks(mut ws: WorksheetData, hbreaks: [Row]) -> LxwErrorCode {
+    ws.hbreaks.clear()
+    let len = hbreaks.len()
+    let i: u64 = 0
+    while i < len && ws.hbreaks.len() < LXW_BREAKS_MAX {
+        let brk = hbreaks[i]
+        if brk == 0 {
+            break
+        }
+        ws.hbreaks.push(brk)
+        i += 1
+    }
+    LxwErrorCode.NoError
+}
+
+/// Almacena los saltos de página verticales respetando el límite `LXW_BREAKS_MAX` (`worksheet.c: worksheet_set_v_pagebreaks`).
+priv fn worksheet_set_v_pagebreaks(mut ws: WorksheetData, vbreaks: [Col]) -> LxwErrorCode {
+    ws.vbreaks.clear()
+    let len = vbreaks.len()
+    let i: u64 = 0
+    while i < len && ws.vbreaks.len() < LXW_BREAKS_MAX {
+        let brk = vbreaks[i]
+        if brk == 0 {
+            break
+        }
+        ws.vbreaks.push(brk)
+        i += 1
+    }
+    LxwErrorCode.NoError
+}
+
+/// Establece el factor de zoom de la hoja dentro del rango 10..=400 (`worksheet.c: worksheet_set_zoom`).
+priv fn worksheet_set_zoom(mut ws: WorksheetData, scale: u16) {
+    if scale < 10 || scale > 400 {
+        return
+    }
+    ws.zoom = scale
+}
+
+/// Oculta los valores cero en las celdas de la hoja (`worksheet.c: worksheet_hide_zero`).
+priv fn worksheet_hide_zero(mut ws: WorksheetData) {
+    ws.show_zeros = false
+}
+
+/// Muestra la hoja de derecha a izquierda (`worksheet.c: worksheet_right_to_left`).
+priv fn worksheet_right_to_left(mut ws: WorksheetData) {
+    ws.right_to_left = true
+}
+
+/// Asigna el color de la pestaña de la hoja (`worksheet.c: worksheet_set_tab_color`).
+priv fn worksheet_set_tab_color(mut ws: WorksheetData, color: ColorRgb) {
+    ws.tab_color = color
+}
+
+/// Activa la protección de la hoja con contraseña opcional y permisos (`worksheet.c: worksheet_protect`).
+priv fn worksheet_protect(
+    mut ws: WorksheetData,
+    password: Option<str>,
+    options: Option<ProtectionOptions>,
+) {
+    if options is .Some(opts) {
+        ws.protection.no_select_locked_cells = opts.no_select_locked_cells
+        ws.protection.no_select_unlocked_cells = opts.no_select_unlocked_cells
+        ws.protection.format_cells = opts.format_cells
+        ws.protection.format_columns = opts.format_columns
+        ws.protection.format_rows = opts.format_rows
+        ws.protection.insert_columns = opts.insert_columns
+        ws.protection.insert_rows = opts.insert_rows
+        ws.protection.insert_hyperlinks = opts.insert_hyperlinks
+        ws.protection.delete_columns = opts.delete_columns
+        ws.protection.delete_rows = opts.delete_rows
+        ws.protection.sort = opts.sort
+        ws.protection.autofilter = opts.autofilter
+        ws.protection.pivot_tables = opts.pivot_tables
+        ws.protection.scenarios = opts.scenarios
+        ws.protection.objects = opts.objects
+    }
+
+    if password is .Some(pw) {
+        let hash = hash_password(pw)
+        ws.protection.hash = u16_to_upper_hex(hash)
+    }
+
+    ws.protection.no_sheet = false
+    ws.protection.no_content = true
+    ws.protection.is_configured = true
+}
+
+/// Configura las propiedades de esquema y agrupación de la hoja (`worksheet.c: worksheet_outline_settings`).
+priv fn worksheet_outline_settings(
+    mut ws: WorksheetData,
+    visible: bool,
+    symbols_below: bool,
+    symbols_right: bool,
+    auto_style: bool,
+) {
+    ws.outline_on = visible
+    ws.outline_below = symbols_below
+    ws.outline_right = symbols_right
+    ws.outline_style = auto_style
+    ws.outline_changed = true
+}
+
+/// Configura la altura por defecto de las filas y el ocultamiento de filas no usadas (`worksheet.c: worksheet_set_default_row`).
+priv fn worksheet_set_default_row(mut ws: WorksheetData, height: f64, hide_unused_rows: bool) {
+    let h = if height < 0.0 { ws.default_row_height } else { height }
+
+    if h != ws.default_row_height {
+        ws.default_row_height = h
+        ws.row_size_changed = true
+    }
+
+    if hide_unused_rows {
+        ws.default_row_zeroed = true
+    }
+
+    ws.default_row_set = true
+}

@@ -1,0 +1,481 @@
+namespace bxlsxwriter
+
+// Escritura básica de celdas en hoja de cálculo.
+// Portado directo desde `upstream/libxlsxwriter/src/worksheet.c`
+// (líneas 1284-1317 `_check_dimensions` y 7955-8402 `worksheet_write_*`).
+
+/// Longitud máxima en unidades UTF-16 permitida por Excel en una celda de texto (`worksheet.c: LXW_STR_MAX`).
+priv const LXW_STR_MAX: u64 = 32767
+
+/// Valida los límites de fila/columna y actualiza las dimensiones de la hoja (`worksheet.c: _check_dimensions`).
+priv fn worksheet_check_dimensions(
+    mut ws: WorksheetData,
+    row_num: Row,
+    col_num: Col,
+    ignore_row: bool,
+    ignore_col: bool,
+) -> LxwErrorCode {
+    let r: u32 = row_num
+    let c: u16 = col_num
+    if r > LXW_ROW_MAX - 1 || c > LXW_COL_MAX - 1 {
+        return LxwErrorCode.WorksheetIndexOutOfRange
+    }
+
+    // En modo optimizado no se permiten escrituras en filas anteriores a la fila actual.
+    if !ignore_row && !ignore_col && ws.optimize {
+        if ws.optimize_row is .Some(opt_row) {
+            if row_num < opt_row.row_num {
+                return LxwErrorCode.WorksheetIndexOutOfRange
+            }
+        }
+    }
+
+    update_dimensions(mut ws, row_num, col_num, ignore_row, ignore_col)
+}
+
+/// Elimina el prefijo `'='` inicial de una fórmula si está presente (`utility.c: lxw_strdup_formula`).
+priv fn strip_leading_equals(formula: str) -> str {
+    let len = formula.len()
+    if len > 0 && formula.byte(0) == 61 {
+        formula[1..len].clone()
+    } else {
+        formula.clone()
+    }
+}
+
+/// Escribe un número de punto flotante en `(row, col)` (`worksheet.c: worksheet_write_number`).
+priv fn worksheet_write_number(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    value: f64,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let cell = cell_data_new(row, col, CellValue.Number(value), format)
+    worksheet_insert_cell(mut ws, move cell)
+
+    LxwErrorCode.NoError
+}
+
+/// Escribe una cadena de texto en `(row, col)` usando SST o `InlineString` si `optimize` está activo
+/// (`worksheet.c: worksheet_write_string`).
+priv fn worksheet_write_string(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    row: Row,
+    col: Col,
+    text: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    if text.is_empty() {
+        // Cadena vacía con formato se registra como celda en blanco; sin formato se ignora.
+        if format.is_some() {
+            return worksheet_write_blank(mut ws, row, col, format)
+        }
+        return LxwErrorCode.NoError
+    }
+
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    if utf16_strlen(text) > LXW_STR_MAX {
+        return LxwErrorCode.MaxStringLengthExceeded
+    }
+
+    if !ws.optimize {
+        let string_id = sst_get_index(mut sst, text, false)
+        let cell = cell_data_new(row, col, CellValue.StringIndex(string_id.to_u32()), format)
+        worksheet_insert_cell(mut ws, move cell)
+    } else {
+        let text_copy = if has_control_characters(text) {
+            escape_control_characters(text)
+        } else {
+            text.clone()
+        }
+        let cell = cell_data_new(row, col, CellValue.InlineString(text_copy), format)
+        worksheet_insert_cell(mut ws, move cell)
+    }
+
+    LxwErrorCode.NoError
+}
+
+/// Escribe una fórmula con resultado numérico en `(row, col)` (`worksheet.c: worksheet_write_formula_num`).
+priv fn worksheet_write_formula_num(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    formula: str,
+    format: Option<FormatId>,
+    result: f64,
+) -> LxwErrorCode {
+    if formula.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let formula_copy = strip_leading_equals(formula)
+    let cell = cell_data_new(
+        row,
+        col,
+        CellValue.Formula { formula: formula_copy, result: result },
+        format,
+    )
+    worksheet_insert_cell(mut ws, move cell)
+
+    LxwErrorCode.NoError
+}
+
+/// Escribe una fórmula con resultado de texto en `(row, col)` (`worksheet.c: worksheet_write_formula_str`).
+priv fn worksheet_write_formula_str(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    formula: str,
+    format: Option<FormatId>,
+    result: str,
+) -> LxwErrorCode {
+    if formula.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let formula_copy = strip_leading_equals(formula)
+    let cell = cell_data_new(
+        row,
+        col,
+        CellValue.FormulaStr { formula: formula_copy, result: result.clone() },
+        format,
+    )
+    worksheet_insert_cell(mut ws, move cell)
+
+    LxwErrorCode.NoError
+}
+
+/// Escribe una fórmula con resultado por defecto `0.0` en `(row, col)` (`worksheet.c: worksheet_write_formula`).
+priv fn worksheet_write_formula(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    formula: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    worksheet_write_formula_num(mut ws, row, col, formula, format, 0.0)
+}
+
+/// Almacena una fórmula matricial o dinámica en el rango dado (`worksheet.c: _store_array_formula`).
+priv fn store_array_formula(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    formula: str,
+    format: Option<FormatId>,
+    result: f64,
+    is_dynamic: bool,
+) -> LxwErrorCode {
+    let r1 = if first_row > last_row { last_row } else { first_row }
+    let r2 = if first_row > last_row { first_row } else { last_row }
+    let c1 = if first_col > last_col { last_col } else { first_col }
+    let c2 = if first_col > last_col { first_col } else { last_col }
+
+    if formula.is_empty() {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+
+    let err1 = worksheet_check_dimensions(mut ws, r1, c1, false, false)
+    if err1 != LxwErrorCode.NoError {
+        return err1
+    }
+
+    let err2 = worksheet_check_dimensions(mut ws, r2, c2, false, false)
+    if err2 != LxwErrorCode.NoError {
+        return err2
+    }
+
+    // Celda única guarda `None`; rango multi-celda guarda el texto A1:C5.
+    let range: Option<str> = if r1 == r2 && c1 == c2 {
+        .None
+    } else {
+        .Some(rowcol_to_range(r1, c1, r2, c2))
+    }
+
+    // Quitar prefijo `{=`, `{` o `=` y sufijo `}`.
+    let len = formula.len()
+    let start: u64 = if len > 0 && formula.byte(0) == 123 {
+        if len >= 2 && formula.byte(1) == 61 { 2 } else { 1 }
+    } else if len > 0 && formula.byte(0) == 61 {
+        1
+    } else {
+        0
+    }
+    let end: u64 = if len > start && formula.byte(len - 1) == 125 {
+        len - 1
+    } else {
+        len
+    }
+    if start >= end {
+        return LxwErrorCode.ParameterIsEmpty
+    }
+    let formula_copy = formula[start..end].clone()
+
+    let cell = cell_data_new(
+        r1,
+        c1,
+        CellValue.ArrayFormula {
+            formula: formula_copy,
+            range: range,
+            result: result,
+            is_dynamic: is_dynamic,
+        },
+        format,
+    )
+    worksheet_insert_cell(mut ws, move cell)
+
+    if is_dynamic {
+        ws.has_dynamic_functions = true
+    }
+
+    // Rellenar el resto del área con ceros formateados cuando no está en modo optimizado.
+    if !ws.optimize {
+        let r: u32 = r1
+        while r <= r2 {
+            let c: u16 = c1
+            while c <= c2 {
+                if !(r == r1 && c == c1) {
+                    let .Some(row_val) = Row.check(r) else { break }
+                    let .Some(col_val) = Col.check(c) else { break }
+                    let _err = worksheet_write_number(mut ws, row_val, col_val, 0.0, format)
+                }
+                c += 1
+            }
+            r += 1
+        }
+    }
+
+    LxwErrorCode.NoError
+}
+
+/// Escribe una fórmula matricial con resultado numérico (`worksheet.c: worksheet_write_array_formula_num`).
+priv fn worksheet_write_array_formula_num(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    formula: str,
+    format: Option<FormatId>,
+    result: f64,
+) -> LxwErrorCode {
+    store_array_formula(
+        mut ws,
+        first_row,
+        first_col,
+        last_row,
+        last_col,
+        formula,
+        format,
+        result,
+        false,
+    )
+}
+
+/// Escribe una fórmula matricial con resultado por defecto `0.0` (`worksheet.c: worksheet_write_array_formula`).
+priv fn worksheet_write_array_formula(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    formula: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    store_array_formula(
+        mut ws,
+        first_row,
+        first_col,
+        last_row,
+        last_col,
+        formula,
+        format,
+        0.0,
+        false,
+    )
+}
+
+/// Escribe una fórmula dinámica de celda única con resultado por defecto `0.0`
+/// (`worksheet.c: worksheet_write_dynamic_formula`).
+priv fn worksheet_write_dynamic_formula(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    formula: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    store_array_formula(mut ws, row, col, row, col, formula, format, 0.0, true)
+}
+
+/// Escribe una fórmula dinámica de celda única con resultado numérico
+/// (`worksheet.c: worksheet_write_dynamic_formula_num`).
+priv fn worksheet_write_dynamic_formula_num(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    formula: str,
+    format: Option<FormatId>,
+    result: f64,
+) -> LxwErrorCode {
+    store_array_formula(mut ws, row, col, row, col, formula, format, result, true)
+}
+
+/// Escribe una fórmula matricial dinámica con resultado numérico
+/// (`worksheet.c: worksheet_write_dynamic_array_formula_num`).
+priv fn worksheet_write_dynamic_array_formula_num(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    formula: str,
+    format: Option<FormatId>,
+    result: f64,
+) -> LxwErrorCode {
+    store_array_formula(
+        mut ws,
+        first_row,
+        first_col,
+        last_row,
+        last_col,
+        formula,
+        format,
+        result,
+        true,
+    )
+}
+
+/// Escribe una fórmula matricial dinámica con resultado por defecto `0.0`
+/// (`worksheet.c: worksheet_write_dynamic_array_formula`).
+priv fn worksheet_write_dynamic_array_formula(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    formula: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    store_array_formula(
+        mut ws,
+        first_row,
+        first_col,
+        last_row,
+        last_col,
+        formula,
+        format,
+        0.0,
+        true,
+    )
+}
+
+/// Escribe una celda en blanco con formato; sin formato se ignora (`worksheet.c: worksheet_write_blank`).
+priv fn worksheet_write_blank(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    if format.is_none() {
+        return LxwErrorCode.NoError
+    }
+
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let cell = cell_data_new(row, col, CellValue.Blank, format)
+    worksheet_insert_cell(mut ws, move cell)
+
+    LxwErrorCode.NoError
+}
+
+/// Escribe un valor booleano en `(row, col)` (`worksheet.c: worksheet_write_boolean`).
+priv fn worksheet_write_boolean(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    value: bool,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let cell = cell_data_new(row, col, CellValue.Boolean(value), format)
+    worksheet_insert_cell(mut ws, move cell)
+
+    LxwErrorCode.NoError
+}
+
+/// Valida y escribe un `DateTime` como serial Excel según la época 1900/1904 de la hoja
+/// (`worksheet.c: worksheet_write_datetime`).
+priv fn worksheet_write_datetime(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    dt: DateTime,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let dt_err = datetime_validate(dt)
+    if dt_err != LxwErrorCode.NoError {
+        return dt_err
+    }
+
+    let excel_date = datetime_to_excel_date_with_epoch(dt, ws.use_1904_epoch)
+    let cell = cell_data_new(row, col, CellValue.Number(excel_date), format)
+    worksheet_insert_cell(mut ws, move cell)
+
+    LxwErrorCode.NoError
+}
+
+/// Escribe un timestamp Unix como serial Excel según la época 1900/1904 de la hoja
+/// (`worksheet.c: worksheet_write_unixtime`).
+priv fn worksheet_write_unixtime(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    unixtime: i64,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let excel_date = unixtime_to_excel_date_with_epoch(unixtime, ws.use_1904_epoch)
+    let cell = cell_data_new(row, col, CellValue.Number(excel_date), format)
+    worksheet_insert_cell(mut ws, move cell)
+
+    LxwErrorCode.NoError
+}

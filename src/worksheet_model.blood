@@ -1,0 +1,887 @@
+namespace bxlsxwriter
+
+// Modelo base de hoja de cálculo (`worksheet.h` structs/enums y `worksheet.c` líneas 1-96, 840-1350).
+// Lote F2-00: sustituye árboles RB y listas enlazadas de C por `Vec<T>` planos ordenados
+// y `Map<K, V>` de `std`, referenciando formatos mediante `Option<FormatId>`.
+
+/// Tipo de división de paneles de vista (`worksheet.h: enum pane_types`).
+@derive(Copy, Eq)
+priv enum PaneType {
+    NoPanes,
+    FreezePanes,
+    SplitPanes,
+    FreezeSplitPanes,
+}
+
+/// Opciones de líneas de cuadrícula en pantalla e impresión (`worksheet.h: enum lxw_gridlines`).
+@derive(Copy, Eq)
+priv enum Gridlines {
+    HideAllGridlines,
+    ShowScreenGridlines,
+    ShowPrintGridlines,
+    ShowAllGridlines,
+}
+
+/// Modo de visualización por defecto para comentarios (`worksheet.h: enum lxw_comment_display_types`).
+@derive(Copy, Eq)
+priv enum CommentDisplayType {
+    Default,
+    Hidden,
+    Visible,
+}
+
+/// Posicionamiento de objetos flotantes respecto a las celdas (`worksheet.h: enum lxw_object_position`).
+@derive(Copy, Eq)
+priv enum ObjectPosition {
+    Default,
+    MoveAndSize,
+    MoveDontSize,
+    DontMoveDontSize,
+    MoveAndSizeAfter,
+}
+
+/// Tipos de advertencias de error de Excel ignorables por rango (`worksheet.h: enum lxw_ignore_errors`).
+@derive(Copy, Eq)
+priv enum IgnoreError {
+    NumberStoredAsText,
+    EvalError,
+    FormulaDiffers,
+    FormulaRange,
+    FormulaUnlocked,
+    EmptyCellReference,
+    ListDataValidation,
+    CalculatedColumn,
+    TwoDigitTextYear,
+}
+
+/// Posición de imágenes en encabezado o pie de página (`worksheet.h: enum lxw_image_position`).
+@derive(Copy, Eq)
+priv enum ImagePosition {
+    HeaderLeft,
+    HeaderCenter,
+    HeaderRight,
+    FooterLeft,
+    FooterCenter,
+    FooterRight,
+}
+
+/// Valor tipado almacenado en una celda de hoja (`worksheet.h: struct lxw_cell` + `enum cell_types`).
+priv enum CellValue {
+    Blank,
+    Number(f64),
+    StringIndex(u32),
+    InlineString(str),
+    InlineRichString(str),
+    Formula { formula: str, result: f64 },
+    FormulaStr { formula: str, result: str },
+    ArrayFormula { formula: str, range: Option<str>, result: f64, is_dynamic: bool },
+    Boolean(bool),
+    Error(u8),
+    HyperlinkUrl { url: str, display: Option<str>, tooltip: Option<str> },
+    HyperlinkInternal { url: str, display: Option<str>, tooltip: Option<str> },
+    HyperlinkExternal { url: str, display: Option<str>, tooltip: Option<str> },
+    Comment { text: str, author: Option<str> },
+}
+
+/// Celda individual dentro de una fila (`worksheet.h: struct lxw_cell`).
+priv struct CellData {
+    priv row_num: Row,
+    priv col_num: Col,
+    priv format: Option<FormatId>,
+    priv value: CellValue,
+}
+
+/// Fila de hoja con sus celdas ordenadas por `col_num` (`worksheet.h: struct lxw_row`).
+priv struct RowData {
+    priv row_num: Row,
+    priv height: f64,
+    priv format: Option<FormatId>,
+    priv hidden: bool,
+    priv level: u8,
+    priv collapsed: bool,
+    priv row_changed: bool,
+    priv data_changed: bool,
+    priv height_changed: bool,
+    priv cells: Vec<CellData>,
+}
+
+/// Opciones de esquema y visibilidad para filas o columnas (`worksheet.h: struct lxw_row_col_options`).
+@derive(Copy, Eq)
+priv struct RowColOptions {
+    priv hidden: bool,
+    priv level: u8,
+    priv collapsed: bool,
+}
+
+/// Configuración de un rango de columnas (`worksheet.h: struct lxw_col_options`).
+@derive(Copy)
+priv struct ColOption {
+    priv firstcol: Col,
+    priv lastcol: Col,
+    priv width: f64,
+    priv format: Option<FormatId>,
+    priv hidden: bool,
+    priv level: u8,
+    priv collapsed: bool,
+}
+
+/// Metadatos indexados de una columna individual (`col_sizes` y `col_formats`).
+@derive(Copy)
+priv struct ColData {
+    priv width: Option<f64>,
+    priv format: Option<FormatId>,
+}
+
+/// Rango de celdas combinadas (`worksheet.h: struct lxw_merged_range`).
+@derive(Copy, Eq)
+priv struct MergedRange {
+    priv first_row: Row,
+    priv last_row: Row,
+    priv first_col: Col,
+    priv last_col: Col,
+}
+
+/// Selección de celdas o paneles en la vista (`worksheet.h: struct lxw_selection`).
+priv struct Selection {
+    priv pane: str,
+    priv active_cell: str,
+    priv sqref: str,
+}
+
+/// Configuración de paneles congelados o divididos (`worksheet.h: struct lxw_panes`).
+@derive(Copy)
+priv struct Panes {
+    priv pane_type: PaneType,
+    priv first_row: Row,
+    priv first_col: Col,
+    priv top_row: Row,
+    priv left_col: Col,
+    priv x_split: f64,
+    priv y_split: f64,
+}
+
+/// Opciones de protección de hoja (`worksheet.h: struct lxw_protection_obj`).
+priv struct Protection {
+    priv no_select_locked_cells: bool,
+    priv no_select_unlocked_cells: bool,
+    priv format_cells: bool,
+    priv format_columns: bool,
+    priv format_rows: bool,
+    priv insert_columns: bool,
+    priv insert_rows: bool,
+    priv insert_hyperlinks: bool,
+    priv delete_columns: bool,
+    priv delete_rows: bool,
+    priv sort: bool,
+    priv autofilter: bool,
+    priv pivot_tables: bool,
+    priv scenarios: bool,
+    priv objects: bool,
+    priv no_content: bool,
+    priv no_objects: bool,
+    priv no_sheet: bool,
+    priv is_configured: bool,
+    priv hash: str,
+}
+
+/// Filas repetidas en cada página impresa (`worksheet.h: struct lxw_repeat_rows`).
+@derive(Copy, Eq)
+priv struct RepeatRows {
+    priv in_use: bool,
+    priv first_row: Row,
+    priv last_row: Row,
+}
+
+/// Columnas repetidas en cada página impresa (`worksheet.h: struct lxw_repeat_cols`).
+@derive(Copy, Eq)
+priv struct RepeatCols {
+    priv in_use: bool,
+    priv first_col: Col,
+    priv last_col: Col,
+}
+
+/// Área de impresión de la hoja (`worksheet.h: struct lxw_print_area`).
+@derive(Copy, Eq)
+priv struct PrintArea {
+    priv in_use: bool,
+    priv first_row: Row,
+    priv last_row: Row,
+    priv first_col: Col,
+    priv last_col: Col,
+}
+
+/// Rango de autofiltro activo en la hoja (`worksheet.h: struct lxw_autofilter`).
+@derive(Copy, Eq)
+priv struct Autofilter {
+    priv in_use: bool,
+    priv has_rules: bool,
+    priv first_row: Row,
+    priv last_row: Row,
+    priv first_col: Col,
+    priv last_col: Col,
+}
+
+/// Referencia diferida mínima a validación de datos (se expandirá en su lote).
+priv struct DataValidationRef {
+    priv sqref: str,
+}
+
+/// Referencia diferida mínima a formato condicional (se expandirá en su lote).
+priv struct ConditionalFormatRef {
+    priv sqref: str,
+}
+
+/// Referencia diferida mínima a objeto gráfico o imagen en hoja.
+priv struct WorksheetObjectRef {
+    priv row: Row,
+    priv col: Col,
+    priv name: str,
+}
+
+/// Referencia diferida mínima a objeto de comentario VML.
+priv struct CommentObjRef {
+    priv row: Row,
+    priv col: Col,
+    priv text: str,
+}
+
+/// Referencia diferida mínima a regla de filtro por columna.
+@derive(Copy, Eq)
+priv struct FilterRuleRef {
+    priv col: Col,
+}
+
+/// Estado completo en memoria de una hoja de cálculo (`worksheet.h: struct lxw_worksheet`).
+priv struct WorksheetData {
+    priv name: str,
+    priv quoted_name: str,
+    priv index: u16,
+    priv active: bool,
+    priv selected: bool,
+    priv hidden: bool,
+    priv is_chartsheet: bool,
+
+    priv dim_rowmin: u32,
+    priv dim_rowmax: u32,
+    priv dim_colmin: u16,
+    priv dim_colmax: u16,
+
+    priv rows: Vec<RowData>,
+    priv hyperlinks: Vec<RowData>,
+    priv comments: Vec<RowData>,
+
+    priv merged_ranges: Vec<MergedRange>,
+    priv selections: Vec<Selection>,
+    priv data_validations: Vec<DataValidationRef>,
+    priv conditional_formats: Vec<ConditionalFormatRef>,
+    priv image_props: Vec<WorksheetObjectRef>,
+    priv embedded_image_props: Vec<WorksheetObjectRef>,
+    priv chart_data: Vec<WorksheetObjectRef>,
+    priv table_objs: Vec<TableId>,
+    priv comment_objs: Vec<CommentObjRef>,
+    priv filter_rules: Vec<FilterRuleRef>,
+
+    priv drawing_rel_ids: Map<str, u32>,
+    priv vml_drawing_rel_ids: Map<str, u32>,
+    priv external_hyperlinks: Vec<RelTuple>,
+    priv external_drawing_links: Vec<RelTuple>,
+    priv drawing_links: Vec<RelTuple>,
+    priv vml_drawing_links: Vec<RelTuple>,
+    priv external_table_links: Vec<RelTuple>,
+
+    priv col_options: Vec<ColOption>,
+    priv col_sizes: Vec<Option<f64>>,
+    priv col_formats: Vec<Option<FormatId>>,
+
+    priv col_size_changed: bool,
+    priv row_size_changed: bool,
+    priv optimize: bool,
+    priv optimize_row: Option<RowData>,
+
+    priv fit_height: u16,
+    priv fit_width: u16,
+    priv horizontal_dpi: u16,
+    priv hlink_count: u16,
+    priv page_start: u16,
+    priv print_scale: u16,
+    priv rel_count: u16,
+    priv vertical_dpi: u16,
+    priv zoom: u16,
+
+    priv filter_on: bool,
+    priv fit_page: bool,
+    priv hcenter: bool,
+    priv orientation: bool,
+    priv outline_changed: bool,
+    priv outline_on: bool,
+    priv outline_style: bool,
+    priv outline_below: bool,
+    priv outline_right: bool,
+    priv page_order: bool,
+    priv page_setup_changed: bool,
+    priv page_view: bool,
+    priv paper_size: u8,
+    priv print_gridlines: bool,
+    priv print_headers: bool,
+    priv print_options_changed: bool,
+    priv right_to_left: bool,
+    priv screen_gridlines: bool,
+    priv show_zeros: bool,
+    priv vcenter: bool,
+    priv zoom_scale_normal: bool,
+    priv black_white: bool,
+    priv num_validations: u8,
+    priv has_dynamic_functions: bool,
+    priv vba_codename: Option<str>,
+    priv num_buttons: u16,
+
+    priv tab_color: ColorRgb,
+
+    priv margin_left: f64,
+    priv margin_right: f64,
+    priv margin_top: f64,
+    priv margin_bottom: f64,
+    priv margin_header: f64,
+    priv margin_footer: f64,
+
+    priv default_row_height: f64,
+    priv default_row_pixels: u32,
+    priv default_col_pixels: u32,
+    priv default_row_zeroed: bool,
+    priv default_row_set: bool,
+    priv outline_row_level: u8,
+    priv outline_col_level: u8,
+
+    priv header_footer_changed: bool,
+    priv header: Option<str>,
+    priv footer: Option<str>,
+
+    priv repeat_rows: RepeatRows,
+    priv repeat_cols: RepeatCols,
+    priv print_area: PrintArea,
+    priv autofilter: Autofilter,
+
+    priv max_url_length: u16,
+    priv hbreaks: Vec<Row>,
+    priv vbreaks: Vec<Col>,
+
+    priv drawing_rel_id: u32,
+    priv vml_drawing_rel_id: u32,
+    priv panes: Panes,
+    priv top_left_cell: str,
+    priv protection: Protection,
+    priv default_url_format: Option<FormatId>,
+
+    priv has_vml: bool,
+    priv has_comments: bool,
+    priv has_header_vml: bool,
+    priv has_background_image: bool,
+    priv has_buttons: bool,
+    priv storing_embedded_image: bool,
+    priv comment_author: Option<str>,
+    priv vml_data_id_str: Option<str>,
+    priv vml_header_id_str: Option<str>,
+    priv vml_shape_id: u32,
+    priv vml_header_id: u32,
+    priv dxf_priority: u32,
+    priv comment_display_default: CommentDisplayType,
+    priv data_bar_2010_index: u32,
+
+    priv has_ignore_errors: bool,
+    priv ignore_errors_map: Map<u8, str>,
+    priv use_1904_epoch: bool,
+    priv excel_version: u16,
+}
+
+/// Crea unos paneles por defecto sin división (`worksheet.c: lxw_worksheet_new`).
+priv fn panes_default() -> Panes {
+    Panes {
+        pane_type: PaneType.NoPanes,
+        first_row: 0,
+        first_col: 0,
+        top_row: 0,
+        left_col: 0,
+        x_split: 0.0,
+        y_split: 0.0,
+    }
+}
+
+/// Crea la configuración de protección desactivada por defecto (`worksheet.c: lxw_worksheet_new`).
+priv fn protection_default() -> Protection {
+    Protection {
+        no_select_locked_cells: false,
+        no_select_unlocked_cells: false,
+        format_cells: false,
+        format_columns: false,
+        format_rows: false,
+        insert_columns: false,
+        insert_rows: false,
+        insert_hyperlinks: false,
+        delete_columns: false,
+        delete_rows: false,
+        sort: false,
+        autofilter: false,
+        pivot_tables: false,
+        scenarios: false,
+        objects: false,
+        no_content: false,
+        no_objects: false,
+        no_sheet: false,
+        is_configured: false,
+        hash: "",
+    }
+}
+
+/// Crea un descriptor `RepeatRows` vacío (`worksheet.c: lxw_worksheet_new`).
+priv fn repeat_rows_default() -> RepeatRows {
+    RepeatRows { in_use: false, first_row: 0, last_row: 0 }
+}
+
+/// Crea un descriptor `RepeatCols` vacío (`worksheet.c: lxw_worksheet_new`).
+priv fn repeat_cols_default() -> RepeatCols {
+    RepeatCols { in_use: false, first_col: 0, last_col: 0 }
+}
+
+/// Crea un descriptor `PrintArea` vacío (`worksheet.c: lxw_worksheet_new`).
+priv fn print_area_default() -> PrintArea {
+    PrintArea {
+        in_use: false,
+        first_row: 0,
+        last_row: 0,
+        first_col: 0,
+        last_col: 0,
+    }
+}
+
+/// Crea un descriptor `Autofilter` vacío (`worksheet.c: lxw_worksheet_new`).
+priv fn autofilter_default() -> Autofilter {
+    Autofilter {
+        in_use: false,
+        has_rules: false,
+        first_row: 0,
+        last_row: 0,
+        first_col: 0,
+        last_col: 0,
+    }
+}
+
+/// Crea una fila nueva vacía con la altura por defecto (`worksheet.c: _new_row`).
+priv fn row_data_new(row_num: Row) -> RowData {
+    RowData {
+        row_num: row_num,
+        height: LXW_DEF_ROW_HEIGHT,
+        format: .None,
+        hidden: false,
+        level: 0,
+        collapsed: false,
+        row_changed: false,
+        data_changed: false,
+        height_changed: false,
+        cells: Vec.new<CellData>(),
+    }
+}
+
+/// Crea una celda nueva (`worksheet.c: _new_*_cell`).
+priv fn cell_data_new(
+    row_num: Row,
+    col_num: Col,
+    move value: CellValue,
+    format: Option<FormatId>,
+) -> CellData {
+    CellData {
+        row_num: row_num,
+        col_num: col_num,
+        format: format,
+        value: value,
+    }
+}
+
+/// Devuelve el discriminante `CellType` correspondiente al `CellValue` de una celda.
+priv fn cell_type_of(cell: CellData) -> CellType {
+    match cell.value {
+        CellValue.Blank => CellType.BlankCell,
+        CellValue.Number(_) => CellType.NumberCell,
+        CellValue.StringIndex(_) => CellType.StringCell,
+        CellValue.InlineString(_) => CellType.InlineStringCell,
+        CellValue.InlineRichString(_) => CellType.InlineRichStringCell,
+        CellValue.Formula { .. } => CellType.FormulaCell,
+        CellValue.FormulaStr { .. } => CellType.FormulaCell,
+        CellValue.ArrayFormula { is_dynamic, .. } => {
+            if is_dynamic {
+                CellType.DynamicArrayFormulaCell
+            } else {
+                CellType.ArrayFormulaCell
+            }
+        },
+        CellValue.Boolean(_) => CellType.BooleanCell,
+        CellValue.Error(_) => CellType.ErrorCell,
+        CellValue.HyperlinkUrl { .. } => CellType.HyperlinkUrl,
+        CellValue.HyperlinkInternal { .. } => CellType.HyperlinkInternal,
+        CellValue.HyperlinkExternal { .. } => CellType.HyperlinkExternal,
+        CellValue.Comment { .. } => CellType.Comment,
+    }
+}
+
+/// Crea un `WorksheetData` con los valores iniciales equivalentes a `lxw_worksheet_new` (`worksheet.c: lxw_worksheet_new`).
+priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> WorksheetData {
+    WorksheetData {
+        name: name.clone(),
+        quoted_name: quoted_name.clone(),
+        index: index,
+        active: false,
+        selected: false,
+        hidden: false,
+        is_chartsheet: false,
+
+        dim_rowmin: LXW_ROW_MAX,
+        dim_rowmax: 0,
+        dim_colmin: LXW_COL_MAX,
+        dim_colmax: 0,
+
+        rows: Vec.new<RowData>(),
+        hyperlinks: Vec.new<RowData>(),
+        comments: Vec.new<RowData>(),
+
+        merged_ranges: Vec.new<MergedRange>(),
+        selections: Vec.new<Selection>(),
+        data_validations: Vec.new<DataValidationRef>(),
+        conditional_formats: Vec.new<ConditionalFormatRef>(),
+        image_props: Vec.new<WorksheetObjectRef>(),
+        embedded_image_props: Vec.new<WorksheetObjectRef>(),
+        chart_data: Vec.new<WorksheetObjectRef>(),
+        table_objs: Vec.new<TableId>(),
+        comment_objs: Vec.new<CommentObjRef>(),
+        filter_rules: Vec.new<FilterRuleRef>(),
+
+        drawing_rel_ids: Map.new<str, u32>(),
+        vml_drawing_rel_ids: Map.new<str, u32>(),
+        external_hyperlinks: Vec.new<RelTuple>(),
+        external_drawing_links: Vec.new<RelTuple>(),
+        drawing_links: Vec.new<RelTuple>(),
+        vml_drawing_links: Vec.new<RelTuple>(),
+        external_table_links: Vec.new<RelTuple>(),
+
+        col_options: Vec.new<ColOption>(),
+        col_sizes: Vec.new<Option<f64>>(),
+        col_formats: Vec.new<Option<FormatId>>(),
+
+        col_size_changed: false,
+        row_size_changed: false,
+        optimize: false,
+        optimize_row: .None,
+
+        fit_height: 0,
+        fit_width: 0,
+        horizontal_dpi: 0,
+        hlink_count: 0,
+        page_start: 0,
+        print_scale: 100,
+        rel_count: 0,
+        vertical_dpi: 0,
+        zoom: 100,
+
+        filter_on: false,
+        fit_page: false,
+        hcenter: false,
+        orientation: true,
+        outline_changed: false,
+        outline_on: true,
+        outline_style: true,
+        outline_below: true,
+        outline_right: false,
+        page_order: false,
+        page_setup_changed: false,
+        page_view: false,
+        paper_size: 0,
+        print_gridlines: false,
+        print_headers: false,
+        print_options_changed: false,
+        right_to_left: false,
+        screen_gridlines: true,
+        show_zeros: true,
+        vcenter: false,
+        zoom_scale_normal: true,
+        black_white: false,
+        num_validations: 0,
+        has_dynamic_functions: false,
+        vba_codename: .None,
+        num_buttons: 0,
+
+        tab_color: LXW_COLOR_UNSET,
+
+        margin_left: 0.7,
+        margin_right: 0.7,
+        margin_top: 0.75,
+        margin_bottom: 0.75,
+        margin_header: 0.3,
+        margin_footer: 0.3,
+
+        default_row_height: LXW_DEF_ROW_HEIGHT,
+        default_row_pixels: LXW_DEF_ROW_HEIGHT_PIXELS,
+        default_col_pixels: LXW_DEF_COL_WIDTH_PIXELS,
+        default_row_zeroed: false,
+        default_row_set: false,
+        outline_row_level: 0,
+        outline_col_level: 0,
+
+        header_footer_changed: false,
+        header: .None,
+        footer: .None,
+
+        repeat_rows: repeat_rows_default(),
+        repeat_cols: repeat_cols_default(),
+        print_area: print_area_default(),
+        autofilter: autofilter_default(),
+
+        max_url_length: 2079,
+        hbreaks: Vec.new<Row>(),
+        vbreaks: Vec.new<Col>(),
+
+        drawing_rel_id: 0,
+        vml_drawing_rel_id: 0,
+        panes: panes_default(),
+        top_left_cell: "",
+        protection: protection_default(),
+        default_url_format: .None,
+
+        has_vml: false,
+        has_comments: false,
+        has_header_vml: false,
+        has_background_image: false,
+        has_buttons: false,
+        storing_embedded_image: false,
+        comment_author: .None,
+        vml_data_id_str: .None,
+        vml_header_id_str: .None,
+        vml_shape_id: 0,
+        vml_header_id: 0,
+        dxf_priority: 0,
+        comment_display_default: CommentDisplayType.Hidden,
+        data_bar_2010_index: 0,
+
+        has_ignore_errors: false,
+        ignore_errors_map: Map.new<u8, str>(),
+        use_1904_epoch: false,
+        excel_version: 2007,
+    }
+}
+
+/// Busca el punto de inserción de `row_num` en un slice ordenado de filas;
+/// devuelve `(encontrado, índice)`.
+priv fn row_lower_bound(rows: [RowData], row_num: Row) -> (bool, u64) {
+    let lo: u64 = 0
+    let hi: u64 = rows.len()
+    while (lo < hi) {
+        let mid = lo + (hi - lo) / 2
+        let cur = rows[mid].row_num
+        if (cur < row_num) {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    if (lo < rows.len() && rows[lo].row_num == row_num) {
+        return (true, lo)
+    }
+    (false, lo)
+}
+
+/// Busca una fila por `row_num` en un slice ordenado (`worksheet.c: lxw_worksheet_find_row`).
+priv fn row_find_in(rows: [RowData], row_num: Row) -> Option<u64> {
+    let (found, idx) = row_lower_bound(rows, row_num)
+    if found {
+        .Some(idx)
+    } else {
+        .None
+    }
+}
+
+/// Busca una fila por `row_num` dentro de `WorksheetData.rows` (`worksheet.c: lxw_worksheet_find_row`).
+priv fn row_find(ws: WorksheetData, row_num: Row) -> Option<u64> {
+    row_find_in(ws.rows.view_of(), row_num)
+}
+
+/// Obtiene el índice de la fila `row_num` en `rows` o la crea manteniendo el orden (`worksheet.c: _get_row_list`).
+priv fn row_get_or_create_in(mut rows: Vec<RowData>, row_num: Row) -> u64 {
+    let (found, idx) = row_lower_bound(rows.view_of(), row_num)
+    if found {
+        return idx
+    }
+    let new_row = row_data_new(row_num)
+    if (idx == rows.len()) {
+        rows.push(move new_row)
+    } else {
+        rows.insert(idx, move new_row) catch { NotFound {} => return rows.len() }
+    }
+    idx
+}
+
+/// Obtiene el índice de la fila `row_num` en `ws.rows` o la crea manteniendo el orden (`worksheet.c: _get_row`).
+priv fn row_get_or_create(mut ws: WorksheetData, row_num: Row) -> u64 {
+    row_get_or_create_in(mut ws.rows, row_num)
+}
+
+/// Busca el punto de inserción de `col_num` en un slice ordenado de celdas;
+/// devuelve `(encontrado, índice)`.
+priv fn cell_lower_bound(cells: [CellData], col_num: Col) -> (bool, u64) {
+    let lo: u64 = 0
+    let hi: u64 = cells.len()
+    while (lo < hi) {
+        let mid = lo + (hi - lo) / 2
+        let cur = cells[mid].col_num
+        if (cur < col_num) {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    if (lo < cells.len() && cells[lo].col_num == col_num) {
+        return (true, lo)
+    }
+    (false, lo)
+}
+
+/// Busca una celda por `col_num` dentro de `RowData.cells` (`worksheet.c: lxw_worksheet_find_cell_in_row`).
+priv fn cell_find(row: RowData, col_num: Col) -> Option<u64> {
+    let (found, idx) = cell_lower_bound(row.cells.view_of(), col_num)
+    if found {
+        .Some(idx)
+    } else {
+        .None
+    }
+}
+
+/// Inserta o reemplaza una celda en `row.cells` manteniendo orden por `col_num` (`worksheet.c: _insert_cell_list`).
+priv fn row_insert_cell(mut row: RowData, move cell: CellData) {
+    let col_num = cell.col_num
+    let (found, idx) = cell_lower_bound(row.cells.view_of(), col_num)
+    row.data_changed = true
+    if found {
+        let _old = row.cells.replace(idx, move cell) catch { NotFound {} => return }
+        return
+    }
+    if (idx == row.cells.len()) {
+        row.cells.push(move cell)
+    } else {
+        row.cells.insert(idx, move cell) catch { NotFound {} => return }
+    }
+}
+
+/// Inserta o reemplaza una celda en `ws.rows` creando la fila si no existe (`worksheet.c: _insert_cell`).
+priv fn worksheet_insert_cell(mut ws: WorksheetData, move cell: CellData) {
+    let row_idx = row_get_or_create(mut ws, cell.row_num)
+    row_insert_cell(mut ws.rows[row_idx], move cell)
+}
+
+/// Busca una celda por `(row_num, col_num)` en `ws.rows` y devuelve su vista si existe.
+priv fn worksheet_find_cell(ws: WorksheetData, row_num: Row, col_num: Col) -> Option<view CellData> {
+    let .Some(row_idx) = row_find(ws, row_num) else { return .None }
+    let .Some(cell_idx) = cell_find(ws.rows[row_idx], col_num) else { return .None }
+    ws.rows[row_idx].cells.get_view(cell_idx)
+}
+
+/// Actualiza las dimensiones mínimas y máximas de la hoja (`worksheet.c: _check_dimensions`).
+priv fn update_dimensions(
+    mut ws: WorksheetData,
+    row_num: Row,
+    col_num: Col,
+    ignore_row: bool,
+    ignore_col: bool,
+) -> LxwErrorCode {
+    let r: u32 = row_num
+    let c: u16 = col_num
+    if (r >= LXW_ROW_MAX || c >= LXW_COL_MAX) {
+        return LxwErrorCode.WorksheetIndexOutOfRange
+    }
+    if (!ignore_row) {
+        if (r < ws.dim_rowmin) {
+            ws.dim_rowmin = r
+        }
+        if (r > ws.dim_rowmax) {
+            ws.dim_rowmax = r
+        }
+    }
+    if (!ignore_col) {
+        if (c < ws.dim_colmin) {
+            ws.dim_colmin = c
+        }
+        if (c > ws.dim_colmax) {
+            ws.dim_colmax = c
+        }
+    }
+    LxwErrorCode.NoError
+}
+
+/// Asigna el ancho personalizado de una columna en `ws.col_sizes`.
+priv fn worksheet_set_col_size(mut ws: WorksheetData, col: Col, width: f64) {
+    let idx: u64 = col.to_u64()
+    let need = idx + 1
+    if (ws.col_sizes.len() < need) {
+        ws.col_sizes.reserve(need - ws.col_sizes.len())
+        while (ws.col_sizes.len() < need) {
+            ws.col_sizes.push(.None)
+        }
+    }
+    let _old = ws.col_sizes.replace(idx, .Some(width)) catch { NotFound {} => return }
+    ws.col_size_changed = true
+}
+
+/// Obtiene el ancho personalizado de una columna si fue configurado.
+priv fn worksheet_get_col_size(ws: WorksheetData, col: Col) -> Option<f64> {
+    let idx: u64 = col.to_u64()
+    if (idx >= ws.col_sizes.len()) {
+        return .None
+    }
+    ws.col_sizes[idx]
+}
+
+/// Asigna el formato por defecto de una columna en `ws.col_formats`.
+priv fn worksheet_set_col_format(mut ws: WorksheetData, col: Col, format: FormatId) {
+    let idx: u64 = col.to_u64()
+    let need = idx + 1
+    if (ws.col_formats.len() < need) {
+        ws.col_formats.reserve(need - ws.col_formats.len())
+        while (ws.col_formats.len() < need) {
+            ws.col_formats.push(.None)
+        }
+    }
+    let _old = ws.col_formats.replace(idx, .Some(format)) catch { NotFound {} => return }
+}
+
+/// Obtiene el formato por defecto de una columna si fue configurado.
+priv fn worksheet_get_col_format(ws: WorksheetData, col: Col) -> Option<FormatId> {
+    let idx: u64 = col.to_u64()
+    if (idx >= ws.col_formats.len()) {
+        return .None
+    }
+    ws.col_formats[idx]
+}
+
+/// Registra un bloque `ColOption` en `ws.col_options` y actualiza `col_sizes` y `col_formats`.
+priv fn worksheet_add_col_option(mut ws: WorksheetData, opt: ColOption) {
+    ws.col_options.push(opt)
+    let first: u64 = opt.firstcol.to_u64()
+    let last: u64 = opt.lastcol.to_u64()
+    let c: u64 = first
+    while (c <= last) {
+        let .Some(col_u16) = Col.check(c.to_u16()) else { break }
+        worksheet_set_col_size(mut ws, col_u16, opt.width)
+        if (opt.format is .Some(fmt)) {
+            worksheet_set_col_format(mut ws, col_u16, fmt)
+        }
+        c += 1
+    }
+}
+
+/// Busca el último `ColOption` que cubre la columna `col`.
+priv fn worksheet_find_col_option(ws: WorksheetData, col: Col) -> Option<view ColOption> {
+    let i: u64 = ws.col_options.len()
+    while (i > 0) {
+        i -= 1
+        let opt = ws.col_options[i]
+        if (col >= opt.firstcol && col <= opt.lastcol) {
+            return ws.col_options.get_view(i)
+        }
+    }
+    .None
+}

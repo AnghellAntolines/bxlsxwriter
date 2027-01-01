@@ -1,0 +1,238 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/worksheet_write_links.blood` (lote F2-04b).
+
+/// Busca una celda en `ws.hyperlinks` por `(row_num, col_num)`.
+priv fn find_hyperlink_cell(ws: WorksheetData, row_num: Row, col_num: Col) -> Option<view CellData> {
+    let .Some(row_idx) = row_find_in(ws.hyperlinks.view_of(), row_num) else { return .None }
+    let .Some(cell_idx) = cell_find(ws.hyperlinks[row_idx], col_num) else { return .None }
+    ws.hyperlinks[row_idx].cells.get_view(cell_idx)
+}
+
+/// Busca una celda en `ws.comments` por `(row_num, col_num)`.
+priv fn find_comment_cell(ws: WorksheetData, row_num: Row, col_num: Col) -> Option<view CellData> {
+    let .Some(row_idx) = row_find_in(ws.comments.view_of(), row_num) else { return .None }
+    let .Some(cell_idx) = cell_find(ws.comments[row_idx], col_num) else { return .None }
+    ws.comments[row_idx].cells.get_view(cell_idx)
+}
+
+test "worksheet_write_url escribe enlace http y registra relación externa" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let sst = sst_new()
+    let fmt = format_id_new(3)
+    ws.default_url_format = .Some(fmt)
+
+    assert worksheet_write_url(mut ws, mut sst, 1, 2, "http://www.ejemplo.com/", .None) == LxwErrorCode.NoError
+    assert ws.hlink_count == 1
+    assert ws.dim_rowmin == 1
+    assert ws.dim_colmin == 2
+    assert ws.external_hyperlinks.len() == 1
+    assert ws.external_hyperlinks[0].rel_type == "/hyperlink"
+    assert ws.external_hyperlinks[0].target == "http://www.ejemplo.com/"
+    assert ws.external_hyperlinks[0].target_mode == "External"
+
+    // Celda de texto visible usa formato por defecto de URL
+    let .Some(row_cell) = worksheet_find_cell(ws, 1, 2) else { assert false; return }
+    assert row_cell.format == .Some(fmt)
+    match row_cell.value {
+        CellValue.StringIndex(idx) => assert idx == 0,
+        _ => assert false,
+    }
+    assert sst.elements[0].text == "http://www.ejemplo.com/"
+
+    let .Some(link_cell) = find_hyperlink_cell(ws, 1, 2) else { assert false; return }
+    match link_cell.value {
+        CellValue.HyperlinkUrl { url, display, tooltip } => {
+            assert url == "http://www.ejemplo.com/"
+            assert display.is_none()
+            assert tooltip.is_none()
+        },
+        _ => assert false,
+    }
+}
+
+test "worksheet_write_url_opt con https, display, tooltip, ancla y escape" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let sst = sst_new()
+    let fmt = format_id_new(7)
+
+    assert worksheet_write_url_opt(
+        mut ws,
+        mut sst,
+        0,
+        0,
+        "https://ejemplo.com/ruta con espacios#seccion 1",
+        .Some(fmt),
+        .Some("Ir al sitio"),
+        .Some("Abrir enlace"),
+    ) == LxwErrorCode.NoError
+
+    assert ws.hlink_count == 1
+    assert sst.elements[0].text == "Ir al sitio"
+    assert ws.external_hyperlinks.len() == 1
+    assert ws.external_hyperlinks[0].target == "https://ejemplo.com/ruta%20con%20espacios"
+
+    let .Some(link_cell) = find_hyperlink_cell(ws, 0, 0) else { assert false; return }
+    match link_cell.value {
+        CellValue.HyperlinkUrl { url, display, tooltip } => {
+            assert url == "https://ejemplo.com/ruta%20con%20espacios"
+            assert display == .Some("seccion 1")
+            assert tooltip == .Some("Abrir enlace")
+        },
+        _ => assert false,
+    }
+}
+
+test "worksheet_write_url elimina esquema mailto: del texto mostrado" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let sst = sst_new()
+
+    assert worksheet_write_url(mut ws, mut sst, 2, 0, "mailto:usuario@ejemplo.com", .None) == LxwErrorCode.NoError
+    assert sst.elements[0].text == "usuario@ejemplo.com"
+    assert ws.external_hyperlinks.len() == 1
+    assert ws.external_hyperlinks[0].target == "mailto:usuario@ejemplo.com"
+}
+
+test "worksheet_write_url_opt maneja enlaces internal: sin relación externa" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let sst = sst_new()
+
+    assert worksheet_write_url(mut ws, mut sst, 0, 0, "internal:Hoja2!A1", .None) == LxwErrorCode.NoError
+    assert worksheet_write_url_opt(
+        mut ws,
+        mut sst,
+        1,
+        0,
+        "internal:Hoja2!B2#ancla",
+        .None,
+        .Some("Ir a B2"),
+        .Some("Salto interno"),
+    ) == LxwErrorCode.NoError
+
+    assert ws.hlink_count == 2
+    assert ws.external_hyperlinks.is_empty()
+    assert sst.elements[0].text == "Hoja2!A1"
+    assert sst.elements[1].text == "Ir a B2"
+
+    let .Some(c0) = find_hyperlink_cell(ws, 0, 0) else { assert false; return }
+    match c0.value {
+        CellValue.HyperlinkInternal { url, display, tooltip } => {
+            assert url == "Hoja2!A1"
+            assert display == .Some("Hoja2!A1")
+            assert tooltip.is_none()
+        },
+        _ => assert false,
+    }
+
+    let .Some(c1) = find_hyperlink_cell(ws, 1, 0) else { assert false; return }
+    match c1.value {
+        CellValue.HyperlinkInternal { url, display, tooltip } => {
+            assert url == "Hoja2!B2"
+            assert display == .Some("ancla")
+            assert tooltip == .Some("Salto interno")
+        },
+        _ => assert false,
+    }
+}
+
+test "worksheet_write_url_opt normaliza enlaces external: locales y con unidad" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let sst = sst_new()
+
+    assert worksheet_write_url(mut ws, mut sst, 0, 0, "external:./dir/archivo.xlsx", .None) == LxwErrorCode.NoError
+    assert worksheet_write_url(mut ws, mut sst, 1, 0, "external:c:/temp/datos.xlsx#Hoja1!A1", .None) == LxwErrorCode.NoError
+
+    assert ws.external_hyperlinks.len() == 2
+    assert ws.external_hyperlinks[0].target == "dir\\archivo.xlsx"
+    assert ws.external_hyperlinks[1].target == "file:///c:\\temp\\datos.xlsx"
+    assert sst.elements[0].text == ".\\dir\\archivo.xlsx"
+    assert sst.elements[1].text == "c:\\temp\\datos.xlsx#Hoja1!A1"
+
+    let .Some(c1) = find_hyperlink_cell(ws, 1, 0) else { assert false; return }
+    match c1.value {
+        CellValue.HyperlinkExternal { url, display, tooltip } => {
+            assert url == "file:///c:\\temp\\datos.xlsx"
+            assert display == .Some("Hoja1!A1")
+            assert tooltip.is_none()
+        },
+        _ => assert false,
+    }
+}
+
+test "worksheet_write_url_opt valida URL vacía, longitud máxima y límite de URLs" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    let sst = sst_new()
+
+    assert worksheet_write_url(mut ws, mut sst, 0, 0, "", .None) == LxwErrorCode.NullParameterIgnored
+
+    ws.max_url_length = 10
+    assert worksheet_write_url(mut ws, mut sst, 0, 0, "https://muy-larga.com", .None) == LxwErrorCode.WorksheetMaxUrlLengthExceeded
+
+    ws.max_url_length = 2079
+    ws.hlink_count = 65531
+    assert worksheet_write_url(mut ws, mut sst, 0, 0, "https://ok.com", .None) == LxwErrorCode.WorksheetMaxNumberUrlsExceeded
+}
+
+test "worksheet_write_comment y _opt crean comentarios, placeholder y actualizan flags" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    ws.comment_author = .Some("AutorHoja")
+
+    // Comentario sin autor explícito hereda ws.comment_author y crea BlankCell placeholder en ws.rows
+    assert worksheet_write_comment(mut ws, 2, 3, "Nota en D3") == LxwErrorCode.NoError
+    assert ws.has_comments
+    assert ws.has_vml
+    assert ws.dim_rowmin == 2
+    assert ws.dim_colmin == 3
+
+    let .Some(row_placeholder) = worksheet_find_cell(ws, 2, 3) else { assert false; return }
+    assert cell_type_of(row_placeholder.to_owned()) == CellType.BlankCell
+
+    let .Some(c1) = find_comment_cell(ws, 2, 3) else { assert false; return }
+    match c1.value {
+        CellValue.Comment { text, author } => {
+            assert text == "Nota en D3"
+            assert author == .Some("AutorHoja")
+        },
+        _ => assert false,
+    }
+
+    // Si ya existe una celda con valor, no la sobrescribe el placeholder
+    assert worksheet_write_number(mut ws, 4, 1, 99.5, .None) == LxwErrorCode.NoError
+    assert worksheet_write_comment_opt(mut ws, 4, 1, "Nota con autor", .Some("María")) == LxwErrorCode.NoError
+
+    let .Some(num_cell) = worksheet_find_cell(ws, 4, 1) else { assert false; return }
+    match num_cell.value {
+        CellValue.Number(v) => assert v == 99.5,
+        _ => assert false,
+    }
+
+    let .Some(c2) = find_comment_cell(ws, 4, 1) else { assert false; return }
+    match c2.value {
+        CellValue.Comment { text, author } => {
+            assert text == "Nota con autor"
+            assert author == .Some("María")
+        },
+        _ => assert false,
+    }
+}
+
+test "worksheet_write_comment_opt valida texto vacío, longitud y modo optimize" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    ws.optimize = true
+
+    assert worksheet_write_comment(mut ws, 0, 0, "") == LxwErrorCode.ParameterIsEmpty
+
+    let largo = ""
+    let i: u64 = 0
+    while i < 32768 {
+        largo.push("a")
+        i += 1
+    }
+    assert worksheet_write_comment(mut ws, 0, 0, largo) == LxwErrorCode.MaxStringLengthExceeded
+
+    // En modo optimize no se inserta placeholder en ws.rows
+    assert worksheet_write_comment(mut ws, 1, 1, "En modo streaming") == LxwErrorCode.NoError
+    assert ws.has_comments
+    assert worksheet_find_cell(ws, 1, 1).is_none()
+    assert find_comment_cell(ws, 1, 1).is_some()
+}

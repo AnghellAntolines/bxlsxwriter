@@ -70,3 +70,59 @@ Motivo: mejor localidad de caché, cero nodos enlazados y una sola implementaci�
 - `src/xmlwriter.blood`: `XmlWriter`, `XmlAttr`, funciones `xml_*`, escapes y `xml_attr_*`.
 - `src/zip_writer.blood`: `ZipWriter`, `zip_writer_new/new_zip64`, `zip_add_entry`, `zip_add_entry_stored`, `zip_add_entry_auto`, `zip_writer_finish`, `crc32`; rechaza nombres duplicados o con NUL.
 - `src/shared_strings.blood`: `Sst`, `sst_new`, `sst_get_index`, `sst_string_count`, `sst_unique_count`, `sst_element_index`, `sst_assemble_xml_file`.
+
+---
+
+## 6. Modelo base de hoja de cálculo (`src/worksheet_model.blood`, lote F2-00)
+
+Sustituye los árboles RB y listas enlazadas (`STAILQ`) de `worksheet.h` por `Vec<T>` planos ordenados y `Map<K, V>` de `std`, referenciando formatos mediante `Option<FormatId>`.
+
+- **Enums congelados (`worksheet.h`):**
+  - `priv enum PaneType`: `NoPanes`, `FreezePanes`, `SplitPanes`, `FreezeSplitPanes`
+  - `priv enum Gridlines`: `HideAllGridlines`, `ShowScreenGridlines`, `ShowPrintGridlines`, `ShowAllGridlines`
+  - `priv enum CommentDisplayType`: `Default`, `Hidden`, `Visible`
+  - `priv enum ObjectPosition`: `Default`, `MoveAndSize`, `MoveDontSize`, `DontMoveDontSize`, `MoveAndSizeAfter`
+  - `priv enum IgnoreError`: `NumberStoredAsText`, `EvalError`, `FormulaDiffers`, `FormulaRange`, `FormulaUnlocked`, `EmptyCellReference`, `ListDataValidation`, `CalculatedColumn`, `TwoDigitTextYear`
+  - `priv enum ImagePosition`: `HeaderLeft`, `HeaderCenter`, `HeaderRight`, `FooterLeft`, `FooterCenter`, `FooterRight`
+- **Celdas y filas:**
+  - `priv enum CellValue`: `Blank`, `Number(f64)`, `StringIndex(u32)`, `InlineString(str)`, `InlineRichString(str)`, `Formula { formula: str, result: f64 }`, `ArrayFormula { formula: str, range: Option<str>, result: f64, is_dynamic: bool }`, `Boolean(bool)`, `Error(u8)`, `HyperlinkUrl { url: str, display: Option<str>, tooltip: Option<str> }`, `HyperlinkInternal { url: str, display: Option<str>, tooltip: Option<str> }`, `HyperlinkExternal { url: str, display: Option<str>, tooltip: Option<str> }`, `Comment { text: str, author: Option<str> }`
+  - `priv struct CellData`: `row_num: Row`, `col_num: Col`, `format: Option<FormatId>`, `value: CellValue`
+  - `priv struct RowData`: `row_num: Row`, `height: f64`, `format: Option<FormatId>`, `hidden: bool`, `level: u8`, `collapsed: bool`, `row_changed: bool`, `data_changed: bool`, `height_changed: bool`, `cells: Vec<CellData>` (ordenadas por `col_num` ascendente)
+- **Estructuras auxiliares y diferidas:**
+  - `priv struct RowColOptions`: `hidden: bool`, `level: u8`, `collapsed: bool`
+  - `priv struct ColOption`: `firstcol: Col`, `lastcol: Col`, `width: f64`, `format: Option<FormatId>`, `hidden: bool`, `level: u8`, `collapsed: bool`
+  - `priv struct ColData`: `width: Option<f64>`, `format: Option<FormatId>`
+  - `priv struct MergedRange`: `first_row: Row`, `last_row: Row`, `first_col: Col`, `last_col: Col`
+  - `priv struct Selection`: `pane: str`, `active_cell: str`, `sqref: str`
+  - `priv struct Panes`: `pane_type: PaneType`, `first_row: Row`, `first_col: Col`, `top_row: Row`, `left_col: Col`, `x_split: f64`, `y_split: f64`
+  - `priv struct Protection`: flags booleanos de `lxw_protection_obj`, `is_configured: bool`, `hash: str`
+  - `priv struct RepeatRows` (`in_use`, `first_row`, `last_row`), `priv struct RepeatCols` (`in_use`, `first_col`, `last_col`), `priv struct PrintArea` (`in_use`, `first_row`, `last_row`, `first_col`, `last_col`), `priv struct Autofilter` (`in_use`, `has_rules`, `first_row`, `last_row`, `first_col`, `last_col`)
+  - Referencias diferidas mínimas: `DataValidationRef`, `ConditionalFormatRef`, `WorksheetObjectRef`, `CommentObjRef`, `FilterRuleRef`
+- **Contenedor principal `priv struct WorksheetData`:**
+  - Identidad y estado: `name`, `quoted_name`, `index`, `active`, `selected`, `hidden`, `is_chartsheet`
+  - Dimensiones: `dim_rowmin: u32` (`LXW_ROW_MAX`), `dim_rowmax: u32` (`0`), `dim_colmin: u16` (`LXW_COL_MAX`), `dim_colmax: u16` (`0`)
+  - Tablas ordenadas: `rows: Vec<RowData>`, `hyperlinks: Vec<RowData>`, `comments: Vec<RowData>`
+  - Metadatos de columna: `col_options: Vec<ColOption>`, `col_sizes: Vec<Option<f64>>`, `col_formats: Vec<Option<FormatId>>`, `col_size_changed`, `row_size_changed`
+  - Colecciones y enlaces: `merged_ranges`, `selections`, `data_validations`, `conditional_formats`, `image_props`, `embedded_image_props`, `chart_data`, `table_objs`, `comment_objs`, `filter_rules`, `drawing_rel_ids`, `vml_drawing_rel_ids`, `external_*`, `hbreaks`, `vbreaks`
+  - Página, vista, márgenes, paneles, protección, autofiltro, impresión y comentarios: equivalentes 1:1 a `lxw_worksheet` con defaults de `lxw_worksheet_new`
+- **Helpers congelados:**
+  - `priv fn panes_default() -> Panes`, `protection_default() -> Protection`, `repeat_rows_default() -> RepeatRows`, `repeat_cols_default() -> RepeatCols`, `print_area_default() -> PrintArea`, `autofilter_default() -> Autofilter`
+  - `priv fn row_data_new(row_num: Row) -> RowData`
+  - `priv fn cell_data_new(row_num: Row, col_num: Col, move value: CellValue, format: Option<FormatId>) -> CellData`
+  - `priv fn cell_type_of(cell: CellData) -> CellType`
+  - `priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> WorksheetData`
+  - `priv fn row_find_in(rows: [RowData], row_num: Row) -> Option<u64>`
+  - `priv fn row_find(ws: WorksheetData, row_num: Row) -> Option<u64>`
+  - `priv fn row_get_or_create_in(mut rows: Vec<RowData>, row_num: Row) -> u64`
+  - `priv fn row_get_or_create(mut ws: WorksheetData, row_num: Row) -> u64`
+  - `priv fn cell_find(row: RowData, col_num: Col) -> Option<u64>`
+  - `priv fn row_insert_cell(mut row: RowData, move cell: CellData)`
+  - `priv fn worksheet_insert_cell(mut ws: WorksheetData, move cell: CellData)`
+  - `priv fn worksheet_find_cell(ws: WorksheetData, row_num: Row, col_num: Col) -> Option<view CellData>`
+  - `priv fn update_dimensions(mut ws: WorksheetData, row_num: Row, col_num: Col, ignore_row: bool, ignore_col: bool) -> LxwErrorCode`
+  - `priv fn worksheet_set_col_size(mut ws: WorksheetData, col: Col, width: f64)`
+  - `priv fn worksheet_get_col_size(ws: WorksheetData, col: Col) -> Option<f64>`
+  - `priv fn worksheet_set_col_format(mut ws: WorksheetData, col: Col, format: FormatId)`
+  - `priv fn worksheet_get_col_format(ws: WorksheetData, col: Col) -> Option<FormatId>`
+  - `priv fn worksheet_add_col_option(mut ws: WorksheetData, opt: ColOption)`
+  - `priv fn worksheet_find_col_option(ws: WorksheetData, col: Col) -> Option<view ColOption>`

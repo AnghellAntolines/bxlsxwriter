@@ -1,0 +1,428 @@
+namespace bxlsxwriter
+
+// Empaquetado OOXML básico y cierre lógico del libro (`packager.c` y `workbook.c: workbook_close`).
+// Lote F2-15a: camino completo para libros sin dibujos, gráficos, tablas, comentarios, VML ni rich values.
+
+/// Registra una entrada en el `ZipWriter` propagando cualquier error como `LxwErrorCode`.
+priv fn zip_add_or_fail(
+    mut z: ZipWriter,
+    filename: str,
+    data: [u8],
+) fails { LxwErrorCode } {
+    let err = zip_add_entry(mut z, filename, data)
+    if err != LxwErrorCode.NoError {
+        fail err
+    }
+}
+
+/// Recolecta todos los `FormatId` referenciados en columnas, filas y celdas de una hoja.
+priv fn collect_worksheet_format_ids(ws: WorksheetData, mut ids: Vec<FormatId>) {
+    for i in 0..ws.col_options.len() {
+        if ws.col_options[i].format is .Some(fid) {
+            ids.push(fid)
+        }
+    }
+
+    for i in 0..ws.col_formats.len() {
+        if ws.col_formats[i] is .Some(fid) {
+            ids.push(fid)
+        }
+    }
+
+    for i in 0..ws.rows.len() {
+        if ws.rows[i].format is .Some(fid) {
+            ids.push(fid)
+        }
+        for j in 0..ws.rows[i].cells.len() {
+            if ws.rows[i].cells[j].format is .Some(fid) {
+                ids.push(fid)
+            }
+        }
+    }
+}
+
+/// Prepara el estado del libro antes de empaquetarlo (`workbook.c: workbook_close`):
+/// 1. Garantiza al menos una hoja (`Sheet1`) si el libro está vacío.
+/// 2. Sincroniza `selected`, `hidden` y `active` de las hojas.
+/// 3. Registra los `FormatId` usados en celdas, filas y columnas como XF.
+/// 4. Prepara las propiedades de formato (`fonts`, `num_formats`, `borders`, `fills`)
+///    y los nombres definidos automáticos.
+priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
+    if wb.num_sheets == 0 {
+        let _id = workbook_add_worksheet(mut wb, .None) catch {
+            err => return err,
+        }
+    }
+
+    let active_sheet = wb.active_sheet
+    if active_sheet == 0 && !wb.sheets.is_empty() {
+        let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(0), { ws =>
+            ws.selected = true
+            ws.hidden = false
+        })
+    }
+
+    let used_ids = Vec.new<FormatId>()
+
+    for i in 0..wb.sheets.len() {
+        let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>
+            if ws.index == active_sheet {
+                ws.active = true
+            }
+        })
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                collect_worksheet_format_ids(ws, mut used_ids)
+            }
+        }
+    }
+
+    for i in 0..used_ids.len() {
+        let fid = used_ids[i]
+        let xf_idx = workbook_mark_format_used_xf(mut wb, fid)
+        let fmt_u64 = format_id_u64(fid)
+        if fmt_u64 < wb.formats.len() && wb.formats[fmt_u64].xf_index == LXW_PROPERTY_UNSET {
+            format_set_xf_index(mut wb.formats[fmt_u64], xf_idx)
+        }
+    }
+
+    workbook_prepare_format_properties(mut wb)
+    workbook_prepare_defined_names(mut wb)
+
+    LxwErrorCode.NoError
+}
+
+/// Genera y agrega `[Content_Types].xml` al paquete ZIP (`packager.c: _write_content_types_file`).
+priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let ct = content_types_new()
+
+    if wb.vba_project is .Some(_) {
+        content_types_add_override(
+            mut ct,
+            "/xl/workbook.xml",
+            "${LXW_APP_MSEXCEL}sheet.macroEnabled.main+xml",
+        )
+    } else {
+        content_types_add_override(
+            mut ct,
+            "/xl/workbook.xml",
+            "${LXW_APP_DOCUMENT}spreadsheetml.sheet.main+xml",
+        )
+    }
+
+    let worksheet_index: u32 = 1
+    let chartsheet_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            match sheet_ref {
+                SheetRef.Worksheet(_) => {
+                    content_types_add_worksheet_name(
+                        mut ct,
+                        "/xl/worksheets/sheet${worksheet_index}.xml",
+                    )
+                    worksheet_index += 1
+                },
+                SheetRef.Chartsheet(_) => {
+                    content_types_add_chartsheet_name(
+                        mut ct,
+                        "/xl/chartsheets/sheet${chartsheet_index}.xml",
+                    )
+                    chartsheet_index += 1
+                },
+            }
+        }
+    }
+
+    if sst_string_count(wb.sst) > 0 {
+        content_types_add_shared_strings(mut ct)
+    }
+
+    if !wb.custom.properties.is_empty() {
+        content_types_add_custom_properties(mut ct)
+    }
+
+    let bytes = content_types_assemble_xml_file(ct)
+    zip_add_or_fail(mut z, "[Content_Types].xml", bytes.view_of())?
+}
+
+/// Genera y agrega `_rels/.rels` al paquete ZIP (`packager.c: _write_root_rels_file`).
+priv fn write_root_rels_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let rels = relationships_new()
+
+    relationships_add_document(mut rels, "/officeDocument", "xl/workbook.xml")
+    relationships_add_package(mut rels, "/metadata/core-properties", "docProps/core.xml")
+    relationships_add_document(mut rels, "/extended-properties", "docProps/app.xml")
+
+    if !wb.custom.properties.is_empty() {
+        relationships_add_document(mut rels, "/custom-properties", "docProps/custom.xml")
+    }
+
+    let bytes = relationships_assemble_xml_file(rels)
+    zip_add_or_fail(mut z, "_rels/.rels", bytes.view_of())?
+}
+
+/// Genera y agrega `xl/_rels/workbook.xml.rels` al paquete ZIP (`packager.c: _write_workbook_rels_file`).
+priv fn write_workbook_rels_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let rels = relationships_new()
+    let worksheet_index: u32 = 1
+    let chartsheet_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            match sheet_ref {
+                SheetRef.Worksheet(_) => {
+                    relationships_add_document(
+                        mut rels,
+                        "/worksheet",
+                        "worksheets/sheet${worksheet_index}.xml",
+                    )
+                    worksheet_index += 1
+                },
+                SheetRef.Chartsheet(_) => {
+                    relationships_add_document(
+                        mut rels,
+                        "/chartsheet",
+                        "chartsheets/sheet${chartsheet_index}.xml",
+                    )
+                    chartsheet_index += 1
+                },
+            }
+        }
+    }
+
+    relationships_add_document(mut rels, "/theme", "theme/theme1.xml")
+    relationships_add_document(mut rels, "/styles", "styles.xml")
+
+    if sst_string_count(wb.sst) > 0 {
+        relationships_add_document(mut rels, "/sharedStrings", "sharedStrings.xml")
+    }
+
+    let bytes = relationships_assemble_xml_file(rels)
+    zip_add_or_fail(mut z, "xl/_rels/workbook.xml.rels", bytes.view_of())?
+}
+
+/// Genera y agrega los archivos `xl/worksheets/sheetN.xml` (`packager.c: _write_worksheet_files`).
+priv fn write_worksheet_files(mut z: ZipWriter, mut wb: WorkbookData) fails { LxwErrorCode } {
+    let formats = wb.formats.view_of().to_vec()
+    let ws_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        let .Some(sr) = wb.sheets.get_view(i) else { continue }
+        if sr is SheetRef.Chartsheet(_) {
+            continue
+        }
+
+        let placeholder = SheetRef.Chartsheet(ChartsheetData {
+            name: "",
+            quoted_name: "",
+            index: 0,
+            hidden: false,
+        })
+        let old = wb.sheets.replace(i, move placeholder) catch {
+            NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
+        }
+        match move old {
+            SheetRef.Worksheet(ws) => {
+                let bytes = worksheet_assemble_xml_file(mut ws, formats.view_of())
+                let _ = wb.sheets.replace(i, SheetRef.Worksheet(move ws)) catch {
+                    NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
+                }
+                zip_add_or_fail(
+                    mut z,
+                    "xl/worksheets/sheet${ws_index}.xml",
+                    bytes.view_of(),
+                )?
+                ws_index += 1
+            },
+            SheetRef.Chartsheet(cs) => {
+                let _ = wb.sheets.replace(i, SheetRef.Chartsheet(move cs)) catch {
+                    NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
+                }
+            },
+        }
+    }
+}
+
+/// Genera y agrega `xl/workbook.xml` al paquete ZIP (`packager.c: _write_workbook_file`).
+priv fn write_workbook_file(mut z: ZipWriter, mut wb: WorkbookData) fails { LxwErrorCode } {
+    let bytes = workbook_assemble_xml_file(mut wb)
+    zip_add_or_fail(mut z, "xl/workbook.xml", bytes.view_of())?
+}
+
+/// Genera y agrega `xl/sharedStrings.xml` si el libro tiene cadenas compartidas (`packager.c: _write_shared_strings_file`).
+priv fn write_shared_strings_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    if sst_string_count(wb.sst) == 0 {
+        return
+    }
+
+    let bytes = sst_assemble_xml_file(wb.sst)
+    zip_add_or_fail(mut z, "xl/sharedStrings.xml", bytes.view_of())?
+}
+
+/// Genera y agrega `docProps/custom.xml` si existen propiedades personalizadas (`packager.c: _write_custom_file`).
+priv fn write_custom_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    if wb.custom.properties.is_empty() {
+        return
+    }
+
+    let bytes = custom_assemble_xml_file(wb.custom)
+    zip_add_or_fail(mut z, "docProps/custom.xml", bytes.view_of())?
+}
+
+/// Genera y agrega `xl/theme/theme1.xml` al paquete ZIP (`packager.c: _write_theme_file`).
+priv fn write_theme_file(mut z: ZipWriter) fails { LxwErrorCode } {
+    let theme = theme_new()
+    let bytes = theme_assemble_xml_file(theme)
+    zip_add_or_fail(mut z, "xl/theme/theme1.xml", bytes.view_of())?
+}
+
+/// Genera y agrega `xl/styles.xml` con los formatos XF y DXF usados (`packager.c: _write_styles_file`).
+priv fn write_styles_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let styles = styles_new()
+
+    for i in 0..wb.used_xf_formats.len() {
+        let idx = format_id_u64(wb.used_xf_formats[i])
+        if wb.formats.get_cloned(idx) is .Some(fmt) {
+            styles.xf_formats.push(move fmt)
+        }
+    }
+
+    for i in 0..wb.used_dxf_formats.len() {
+        let idx = format_id_u64(wb.used_dxf_formats[i])
+        if wb.formats.get_cloned(idx) is .Some(fmt) {
+            styles.dxf_formats.push(move fmt)
+        }
+    }
+
+    styles.font_count = wb.font_count.to_u32()
+    styles.border_count = wb.border_count.to_u32()
+    styles.fill_count = wb.fill_count.to_u32()
+    styles.num_format_count = wb.num_format_count.to_u32()
+    styles.xf_count = wb.used_xf_formats.len().to_u32()
+    styles.dxf_count = wb.used_dxf_formats.len().to_u32()
+    styles.has_comments = wb.has_comments
+
+    let bytes = styles_assemble_xml_file(styles)
+    zip_add_or_fail(mut z, "xl/styles.xml", bytes.view_of())?
+}
+
+/// Genera y agrega `xl/worksheets/_rels/sheetN.xml.rels` para hojas con hipervínculos externos
+/// (`packager.c: _write_worksheet_rels_file`).
+priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let ws_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            match sheet_ref {
+                SheetRef.Worksheet(ws) => {
+                    if !ws.external_hyperlinks.is_empty() {
+                        let rels = relationships_new()
+                        for j in 0..ws.external_hyperlinks.len() {
+                            let rel = ws.external_hyperlinks[j]
+                            relationships_add_worksheet(
+                                mut rels,
+                                rel.rel_type,
+                                rel.target,
+                                rel.target_mode,
+                            )
+                        }
+                        let bytes = relationships_assemble_xml_file(rels)
+                        zip_add_or_fail(
+                            mut z,
+                            "xl/worksheets/_rels/sheet${ws_index}.xml.rels",
+                            bytes.view_of(),
+                        )?
+                    }
+                    ws_index += 1
+                },
+                SheetRef.Chartsheet(_) => {},
+            }
+        }
+    }
+}
+
+/// Genera y agrega `docProps/core.xml` al paquete ZIP (`packager.c: _write_core_file`).
+priv fn write_core_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let core = core_new()
+    core_set_properties(mut core, wb.properties)
+    let bytes = core_assemble_xml_file(core)
+    zip_add_or_fail(mut z, "docProps/core.xml", bytes.view_of())?
+}
+
+/// Genera y agrega `docProps/app.xml` al paquete ZIP (`packager.c: _write_app_file`).
+priv fn write_app_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let app = app_new()
+
+    if wb.num_worksheets > 0 {
+        app_add_heading_pair(mut app, "Worksheets", "${wb.num_worksheets}")
+    }
+
+    if wb.num_chartsheets > 0 {
+        app_add_heading_pair(mut app, "Charts", "${wb.num_chartsheets}")
+    }
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                app_add_part_name(mut app, ws.name)
+            }
+        }
+    }
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Chartsheet(cs) {
+                app_add_part_name(mut app, cs.name)
+            }
+        }
+    }
+
+    let named_range_count: u32 = 0
+    for i in 0..wb.defined_names.len() {
+        if wb.defined_names.get_view(i) is .Some(dn) {
+            let has_range = dn.formula.contains("!")
+            let is_autofilter = dn.app_name.contains("_FilterDatabase")
+            if has_range && !is_autofilter {
+                app_add_part_name(mut app, dn.app_name)
+                named_range_count += 1
+            }
+        }
+    }
+
+    if named_range_count > 0 {
+        app_add_heading_pair(mut app, "Named Ranges", "${named_range_count}")
+    }
+
+    app_set_properties(mut app, wb.properties)
+    app_set_doc_security(mut app, wb.read_only)
+
+    let bytes = app_assemble_xml_file(app)
+    zip_add_or_fail(mut z, "docProps/app.xml", bytes.view_of())?
+}
+
+/// Prepara y empaqueta el libro completo como un archivo `.xlsx` (ZIP OOXML) en memoria
+/// (`packager.c: lxw_create_package`).
+priv fn workbook_package(mut wb: WorkbookData) -> std.bytes.Bytes fails { LxwErrorCode } {
+    let err = workbook_prepare_for_close(mut wb)
+    if err != LxwErrorCode.NoError {
+        fail err
+    }
+
+    let z = zip_writer_new_zip64(wb.use_zip64)
+
+    write_content_types_file(mut z, wb)?
+    write_root_rels_file(mut z, wb)?
+    write_workbook_rels_file(mut z, wb)?
+    write_worksheet_files(mut z, mut wb)?
+    write_workbook_file(mut z, mut wb)?
+    write_shared_strings_file(mut z, wb)?
+    write_custom_file(mut z, wb)?
+    write_theme_file(mut z)?
+    write_styles_file(mut z, wb)?
+    write_worksheet_rels_files(mut z, wb)?
+    write_core_file(mut z, wb)?
+    write_app_file(mut z, wb)?
+
+    zip_writer_finish(move z)
+}

@@ -1,0 +1,155 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/workbook.blood` (lote F2-01).
+
+test "workbook_new inicializa defaults equivalentes a C" {
+    let wb = workbook_new("salida.xlsx")
+
+    assert wb.filename == .Some("salida.xlsx")
+    assert !wb.constant_memory
+    assert !wb.use_zip64
+    assert wb.window_width == 16095
+    assert wb.window_height == 9660
+    assert wb.max_url_length == 2079
+    assert wb.num_sheets == 0
+    assert wb.num_worksheets == 0
+    assert wb.num_chartsheets == 0
+    assert wb.sheets.is_empty()
+
+    // Dos formatos por defecto: normal (xf_index = 0) y hyperlink (default_url_format = Some(1)).
+    assert wb.formats.len() == 2
+    assert wb.num_xf_formats == 1
+    assert format_xf_index(wb.formats[0]) == 0
+    assert !wb.formats[0].hyperlink
+
+    let .Some(url_id) = workbook_get_default_url_format(wb) else {
+        assert false
+        return
+    }
+    assert format_id_u64(url_id) == 1
+    assert wb.formats[1].hyperlink
+    assert format_xf_id(wb.formats[1]) == 1
+    assert wb.formats[1].underline == LXW_UNDERLINE_SINGLE
+    assert wb.formats[1].theme == 10
+
+    let wb_opt = workbook_new_opt("", true, true)
+    assert wb_opt.filename == .None
+    assert wb_opt.constant_memory
+    assert wb_opt.optimize
+    assert wb_opt.use_zip64
+}
+
+test "workbook_add_worksheet genera Sheet1 y Sheet2 y respeta opciones del libro" {
+    let wb = workbook_new_opt("opt.xlsx", true, false)
+
+    let id1 = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    let id2 = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    let id3 = workbook_add_worksheet(mut wb, .Some("Datos 2026")) catch { _ => { assert false; return } }
+
+    assert workbook_num_sheets(wb) == 3
+    assert wb.num_worksheets == 3
+    assert wb.num_chartsheets == 0
+    assert sheet_id_u64(id1) == 0
+    assert sheet_id_u64(id2) == 1
+    assert sheet_id_u64(id3) == 2
+
+    let .Some(ws1) = workbook_worksheet(wb, id1) else { assert false; return }
+    assert ws1.name == "Sheet1"
+    assert ws1.quoted_name == "Sheet1"
+    assert ws1.index == 0
+    assert ws1.optimize
+    assert ws1.max_url_length == 2079
+
+    let .Some(ws2) = workbook_worksheet(wb, id2) else { assert false; return }
+    assert ws2.name == "Sheet2"
+    assert ws2.index == 1
+
+    let .Some(ws3) = workbook_worksheet(wb, id3) else { assert false; return }
+    assert ws3.name == "Datos 2026"
+    assert ws3.quoted_name == "'Datos 2026'"
+    assert ws3.index == 2
+}
+
+test "workbook_validate_sheet_name cubre las 5 reglas C" {
+    let wb = workbook_new("val.xlsx")
+    let _id = workbook_add_worksheet(mut wb, .Some("Ventas")) catch { _ => { assert false; return } }
+    let _cid = workbook_add_chartsheet(mut wb, .Some("Resumen")) catch { _ => { assert false; return } }
+
+    // 1. Vacío
+    assert workbook_validate_sheet_name(wb, "") == LxwErrorCode.ParameterIsEmpty
+
+    // 2. Longitud UTF-16 > 31
+    assert workbook_validate_sheet_name(wb, "1234567890123456789012345678901") == LxwErrorCode.NoError
+    assert workbook_validate_sheet_name(wb, "12345678901234567890123456789012") == LxwErrorCode.SheetnameLengthExceeded
+    // Carácter fuera de BMP (emoji) cuenta como 2 unidades UTF-16: 30 'a' + 1 emoji = 32 > 31
+    assert workbook_validate_sheet_name(wb, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀") == LxwErrorCode.SheetnameLengthExceeded
+
+    // 3. Caracteres inválidos: []:*?/\
+    assert workbook_validate_sheet_name(wb, "A[B") == LxwErrorCode.InvalidSheetnameCharacter
+    assert workbook_validate_sheet_name(wb, "A]B") == LxwErrorCode.InvalidSheetnameCharacter
+    assert workbook_validate_sheet_name(wb, "A:B") == LxwErrorCode.InvalidSheetnameCharacter
+    assert workbook_validate_sheet_name(wb, "A*B") == LxwErrorCode.InvalidSheetnameCharacter
+    assert workbook_validate_sheet_name(wb, "A?B") == LxwErrorCode.InvalidSheetnameCharacter
+    assert workbook_validate_sheet_name(wb, "A/B") == LxwErrorCode.InvalidSheetnameCharacter
+    assert workbook_validate_sheet_name(wb, "A\\B") == LxwErrorCode.InvalidSheetnameCharacter
+
+    // 4. Apóstrofo inicial o final
+    assert workbook_validate_sheet_name(wb, "'Hoja") == LxwErrorCode.SheetnameStartEndApostrophe
+    assert workbook_validate_sheet_name(wb, "Hoja'") == LxwErrorCode.SheetnameStartEndApostrophe
+    assert workbook_validate_sheet_name(wb, "Hoja'1") == LxwErrorCode.NoError
+
+    // 5. Duplicado case-insensitive con worksheet y chartsheet
+    assert workbook_validate_sheet_name(wb, "ventas") == LxwErrorCode.SheetnameAlreadyUsed
+    assert workbook_validate_sheet_name(wb, "VENTAS") == LxwErrorCode.SheetnameAlreadyUsed
+    assert workbook_validate_sheet_name(wb, "resumen") == LxwErrorCode.SheetnameAlreadyUsed
+    assert workbook_validate_sheet_name(wb, "RESUMEN") == LxwErrorCode.SheetnameAlreadyUsed
+}
+
+test "workbook_add_worksheet y chartsheet no mutan el libro al fallar validación" {
+    let wb = workbook_new("err.xlsx")
+    let _id = workbook_add_worksheet(mut wb, .Some("Base")) catch { _ => { assert false; return } }
+
+    let res_ws: Result<SheetId, LxwErrorCode> = try workbook_add_worksheet(mut wb, .Some("base"))
+    assert res_ws == .Err(LxwErrorCode.SheetnameAlreadyUsed)
+
+    let res_cs: Result<SheetId, LxwErrorCode> = try workbook_add_chartsheet(mut wb, .Some("Invalid:Name"))
+    assert res_cs == .Err(LxwErrorCode.InvalidSheetnameCharacter)
+
+    assert workbook_num_sheets(wb) == 1
+    assert wb.num_worksheets == 1
+    assert wb.num_chartsheets == 0
+    assert wb.sheets.len() == 1
+}
+
+test "workbook_add_chartsheet, getters por nombre, helper mut y unset_default_url_format" {
+    let wb = workbook_new("mix.xlsx")
+
+    let ws_id = workbook_add_worksheet(mut wb, .Some("Hoja1")) catch { _ => { assert false; return } }
+    let cs_id = workbook_add_chartsheet(mut wb, .None) catch { _ => { assert false; return } }
+
+    assert workbook_num_sheets(wb) == 2
+    assert wb.num_worksheets == 1
+    assert wb.num_chartsheets == 1
+
+    assert workbook_get_worksheet_by_name(wb, "hoja1") == .Some(ws_id)
+    assert workbook_get_worksheet_by_name(wb, "Chart1") == .None
+    assert workbook_get_chartsheet_by_name(wb, "chart1") == .Some(cs_id)
+    assert workbook_get_chartsheet_by_name(wb, "Hoja1") == .None
+    assert workbook_worksheet(wb, cs_id) is .None
+
+    // Mutación de WorksheetData mediante helper
+    let mutated = workbook_with_worksheet_mut(mut wb, ws_id) { ws =>
+        ws.active = true
+        ws.name.clone()
+    }
+    assert mutated == .Some("Hoja1")
+    let .Some(ws_view) = workbook_worksheet(wb, ws_id) else { assert false; return }
+    assert ws_view.active
+
+    // unset_default_url_format limpia atributos de hipervínculo en el formato 1
+    workbook_unset_default_url_format(mut wb)
+    assert !wb.formats[1].hyperlink
+    assert format_xf_id(wb.formats[1]) == 0
+    assert wb.formats[1].underline == LXW_UNDERLINE_NONE
+    assert wb.formats[1].theme == 0
+}
