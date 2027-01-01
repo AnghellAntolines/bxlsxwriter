@@ -56,7 +56,7 @@ Este documento congela los tipos, códigos de error, constantes y firmas compart
 
 No se porta `src/hash_table.c` como archivo propio. El núcleo usa directamente las colecciones de `std` (`Map<K, V>`, `Set<K>`, `Vec<T>`) con índices planos `u64`:
 
-- Deduplicación de cadenas compartidas: `Map<str, u64>` (`src/shared_strings.blood`).
+- Deduplicación de cadenas compartidas: tabla hash abierta sobre índices + arena contigua de bytes (`src/shared_strings.blood`), preservando la API congelada de `Sst`.
 - Nombres de entradas ZIP: `Set<str>` (`src/zip_writer.blood`).
 - Los mapas/índices de hojas, formatos, tablas y gráficos usarán `Vec<T>` + `Map` cuando el acceso sea por clave.
 

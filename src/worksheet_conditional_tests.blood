@@ -374,3 +374,13 @@ test "condicional: validaciones de parametros" {
     bad_top.value = 0.0
     assert worksheet_conditional_format_cell(mut ws, 0, 0, bad_top) == LxwErrorCode.ParameterValidation
 }
+
+test "condicional: agrupa por sqref conservando orden de primera aparicion" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    assert cond_tests_cell(mut ws, 0, 0, ConditionalCriteria.GreaterThan, 1.0) == LxwErrorCode.NoError
+    assert cond_tests_cell(mut ws, 0, 1, ConditionalCriteria.GreaterThan, 2.0) == LxwErrorCode.NoError
+    assert cond_tests_cell(mut ws, 0, 0, ConditionalCriteria.LessThan, 3.0) == LxwErrorCode.NoError
+    let xml = cond_tests_xml(ws)
+    assert xml.starts_with("<conditionalFormatting sqref=\"A1\"><cfRule type=\"cellIs\" priority=\"1\" operator=\"greaterThan\"><formula>1</formula></cfRule><cfRule type=\"cellIs\" priority=\"3\" operator=\"lessThan\"><formula>3</formula></cfRule></conditionalFormatting><conditionalFormatting sqref=\"B1\">")
+    assert(xml.ends_with("</conditionalFormatting>"))
+}

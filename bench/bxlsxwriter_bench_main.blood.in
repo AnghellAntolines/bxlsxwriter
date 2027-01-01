@@ -26,47 +26,125 @@ pub fn main() -> u8 fails { XlsxError, std.sys.IoError, std.Malformed, std.Overf
                 .font_color(Color.white()),
         )
         let num_fmt = wb.add_format(FormatSpec.new().num_format("#,##0.00"))
+        let bold_fmt = wb.add_format(FormatSpec.new().bold())
+        let italic_fmt = wb.add_format(FormatSpec.new().italic())
 
-        for c in 0..cols {
-            let hdr = "Col_${c + 1}"
-            wb.write_str(ws, 0, c, hdr, .Some(hdr_fmt))?
-        }
-
-        for r in 1..=rows {
-            for c in 0..cols {
-                if mode == "strings" {
-                    let buf = "Fila ${r} Col ${c} texto de prueba"
-                    wb.write_str(ws, r, c, buf, .None)?
-                } else if mode == "numbers" {
-                    wb.write_number(ws, r, c, r.to_f64() * 1.25 + c.to_f64(), .None)?
-                } else if mode == "formulas" {
-                    if c == cols - 1 && cols >= 2 {
-                        wb.write_formula(ws, r, c, "=SUM(A2:B2)", .None)?
-                    } else {
-                        wb.write_number(ws, r, c, (r + c).to_f64(), .None)?
-                    }
-                } else if mode == "styles" {
-                    wb.write_number(ws, r, c, r.to_f64() * 3.14159, .Some(num_fmt))?
+        if mode == "images" {
+            let n = rows / 50
+            for i in 0..n {
+                let path = if (i % 2) == 0 {
+                    "examples/assets/logo.png"
                 } else {
-                    if (c % 3) == 0 {
-                        let buf = "Item-${r}-${c}"
+                    "examples/assets/logo_small.png"
+                }
+                wb.insert_image(ws, i * 10, 0, path, ImageSpec.new())?
+            }
+        } else if mode == "comments" {
+            for r in 0..rows {
+                wb.write_comment(ws, r, 0, "Comentario de prueba")?
+            }
+        } else if mode == "urls" {
+            for r in 0..rows {
+                let url = "https://example.com/hoja/${r}"
+                wb.write_url(ws, r, 0, url, .None)?
+            }
+        } else if mode == "rich" {
+            for r in 0..rows {
+                let rich = RichString.new()
+                    .text("Este es ")
+                    .styled("negrita", bold_fmt)
+                    .text(" y ")
+                    .styled("cursiva", italic_fmt)
+                wb.write_rich_string(ws, r, 0, rich, .None)?
+            }
+        } else if mode == "conditional" {
+            for r in 0..rows {
+                wb.write_number(ws, r, 0, r.to_f64(), .None)?
+                wb.add_conditional_format(
+                    ws,
+                    r,
+                    0,
+                    r,
+                    0,
+                    CondFormatSpec.cell_greater_than((rows / 2).to_f64(), .Some(num_fmt)),
+                )?
+            }
+        } else if mode == "validation" {
+            for r in 0..rows {
+                wb.write_number(ws, r, 0, r.to_f64(), .None)?
+                wb.add_validation(ws, r, 0, r, 0, ValidationSpec.integer_between(1.0, 10.0))?
+            }
+        } else if mode == "tables" {
+            let n_tables = rows / 500
+            for t in 0..n_tables {
+                let first_row = t * 60
+                let last_row = first_row + 50
+                wb.add_table(ws, first_row, 0, last_row, 4, TableSpec.new())?
+                for rr in 0..50 {
+                    for cc in 0..5 {
+                        let val = ((t + 1) * (rr + 1) * (cc + 1)).to_f64()
+                        wb.write_number(ws, first_row + 1 + rr, cc, val, .None)?
+                    }
+                }
+            }
+        } else if mode == "charts" {
+            for r in 0..100 {
+                wb.write_number(ws, r, 0, r.to_f64(), .None)?
+                wb.write_number(ws, r, 1, (r * r).to_f64(), .None)?
+            }
+            let n_charts = rows / 100
+            for i in 0..n_charts {
+                let title = "Gráfico ${i + 1}"
+                let series = ChartSeriesSpec.new()
+                    .categories("=Datos!$$A$$1:$$A$$100")
+                    .values("=Datos!$$B$$1:$$B$$100")
+                let chart = wb.add_chart(
+                    ChartSpec.new(ChartKind.Column).title(title).series(move series),
+                )
+                wb.insert_chart(ws, chart, i * 20, 4)?
+            }
+        } else {
+            for c in 0..cols {
+                let hdr = "Col_${c + 1}"
+                wb.write_str(ws, 0, c, hdr, .Some(hdr_fmt))?
+            }
+
+            for r in 1..=rows {
+                for c in 0..cols {
+                    if mode == "strings" {
+                        let buf = "Fila ${r} Col ${c} texto de prueba"
                         wb.write_str(ws, r, c, buf, .None)?
-                    } else if (c % 3) == 1 {
-                        wb.write_number(
-                            ws,
-                            r,
-                            c,
-                            r.to_f64() * 10.5 + c.to_f64(),
-                            .Some(num_fmt),
-                        )?
+                    } else if mode == "numbers" {
+                        wb.write_number(ws, r, c, r.to_f64() * 1.25 + c.to_f64(), .None)?
+                    } else if mode == "formulas" {
+                        if c == cols - 1 && cols >= 2 {
+                            wb.write_formula(ws, r, c, "=SUM(A2:B2)", .None)?
+                        } else {
+                            wb.write_number(ws, r, c, (r + c).to_f64(), .None)?
+                        }
+                    } else if mode == "styles" {
+                        wb.write_number(ws, r, c, r.to_f64() * 3.14159, .Some(num_fmt))?
                     } else {
-                        wb.write_number(
-                            ws,
-                            r,
-                            c,
-                            (r * (c + 1)).to_f64(),
-                            .None,
-                        )?
+                        if (c % 3) == 0 {
+                            let buf = "Item-${r}-${c}"
+                            wb.write_str(ws, r, c, buf, .None)?
+                        } else if (c % 3) == 1 {
+                            wb.write_number(
+                                ws,
+                                r,
+                                c,
+                                r.to_f64() * 10.5 + c.to_f64(),
+                                .Some(num_fmt),
+                            )?
+                        } else {
+                            wb.write_number(
+                                ws,
+                                r,
+                                c,
+                                (r * (c + 1)).to_f64(),
+                                .None,
+                            )?
+                        }
                     }
                 }
             }

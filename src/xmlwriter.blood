@@ -119,10 +119,11 @@ priv fn xml_attr_dbl(key: str, value: f64) -> XmlAttr {
 /// Escapa caracteres especiales XML en contenido de texto (`&`, `<`, `>`) (`xmlwriter.c: lxw_escape_data`).
 priv fn escape_data(s: str) -> str {
     let len = s.len()
+    let bytes: [u8] = s
     let has_special = false
     let i: u64 = 0
     while i < len {
-        let b = s.byte(i)
+        let b = bytes[i]
         if b == 38 || b == 60 || b == 62 {
             has_special = true
             break
@@ -142,9 +143,10 @@ priv fn escape_data(s: str) -> str {
 /// Indica si la cadena contiene caracteres de control (`< 0x20`, excluyendo `\t` y `\n`) (`xmlwriter.c: lxw_has_control_characters`).
 priv fn has_control_characters(s: str) -> bool {
     let len = s.len()
+    let bytes: [u8] = s
     let i: u64 = 0
     while i < len {
-        let b = s.byte(i)
+        let b = bytes[i]
         if b < 32 && b != 10 && b != 9 {
             return true
         }
@@ -158,12 +160,18 @@ priv fn escape_control_characters(s: str) -> str {
     if !has_control_characters(s) {
         return s.clone()
     }
+    escape_control_characters_known(s)
+}
+
+/// Variante interna que asume que la cadena ya fue verificada con `has_control_characters`.
+priv fn escape_control_characters_known(s: str) -> str {
     let len = s.len()
+    let bytes: [u8] = s
     let buf = std.bytes.Bytes.with_capacity(len + 16)
     let start: u64 = 0
     let i: u64 = 0
     while i < len {
-        let b = s.byte(i)
+        let b = bytes[i]
         if b >= 1 && b <= 31 && b != 9 && b != 10 {
             if i > start {
                 buf.push_str_range(s, start, i - start)
@@ -186,11 +194,12 @@ priv fn escape_control_characters(s: str) -> str {
 /// Escapa caracteres especiales en URLs con `%xx` en minúsculas (`xmlwriter.c: lxw_escape_url_characters`).
 priv fn escape_url_characters(s: str, escape_hash: bool) -> str {
     let len = s.len()
+    let bytes: [u8] = s
     let buf = std.bytes.Bytes.with_capacity(len + 16)
     let start: u64 = 0
     let i: u64 = 0
     while i < len {
-        let b = s.byte(i)
+        let b = bytes[i]
         let should_escape = match b {
             32 | 34 | 60 | 62 | 91 | 93 | 94 | 96 | 123 | 125 => true,
             35 => escape_hash,
@@ -243,10 +252,11 @@ priv fn push_escaped_attributes(mut buf: std.bytes.Bytes, attrs: Vec<XmlAttr>) {
 /// Escapa el valor de un atributo directamente en `buf` sin asignaciones intermedias (`xmlwriter.c: _escape_attributes`).
 priv fn push_escaped_attr_value(mut buf: std.bytes.Bytes, value: str) {
     let len = value.len()
+    let bytes: [u8] = value
     let start: u64 = 0
     let i: u64 = 0
     while i < len {
-        let b = value.byte(i)
+        let b = bytes[i]
         if b == 38 || b == 60 || b == 62 || b == 34 || b == 10 {
             if i > start {
                 buf.push_str_range(value, start, i - start)
@@ -274,10 +284,11 @@ priv fn push_escaped_attr_value(mut buf: std.bytes.Bytes, value: str) {
 /// Escapa texto XML (`&`, `<`, `>`) directamente en `buf` sin asignaciones intermedias (`xmlwriter.c: _fprint_escaped_data`).
 priv fn push_escaped_data(mut buf: std.bytes.Bytes, data: str) {
     let len = data.len()
+    let bytes: [u8] = data
     let start: u64 = 0
     let i: u64 = 0
     while i < len {
-        let b = data.byte(i)
+        let b = bytes[i]
         if b == 38 || b == 60 || b == 62 {
             if i > start {
                 buf.push_str_range(data, start, i - start)
@@ -298,8 +309,66 @@ priv fn push_escaped_data(mut buf: std.bytes.Bytes, data: str) {
     }
 }
 
+/// Escribe un `f64` formateado directamente en `buf` (mismo resultado que `format_dbl`),
+/// evitando crear una cadena intermedia y copiarla.
+priv fn push_dbl(mut buf: std.bytes.Bytes, value: f64) {
+    if value != 0.0 && value > -9007199254740992.0 && value < 9007199254740992.0 {
+        let iv = value.to_i64()
+        if iv.to_f64() == value {
+            buf.push_i64(iv)
+            return
+        }
+    }
+
+    let raw = ""
+    std.text.push_f64_shortest_compact(mut raw, value)
+    let len = raw.len()
+    let bytes: [u8] = raw
+    let e_pos: Option<u64> = .None
+    let i: u64 = 0
+    while i < len {
+        if bytes[i] == 101 {
+            e_pos = .Some(i)
+            break
+        }
+        i += 1
+    }
+
+    let .Some(idx) = e_pos else {
+        buf.push_str(raw)
+        return
+    }
+
+    buf.push_str_range(raw, 0, idx)
+    buf.push_byte(69)
+    let mut_exp = idx + 1
+    if mut_exp < len && bytes[mut_exp] == 45 {
+        buf.push_byte(45)
+        mut_exp += 1
+    } else {
+        buf.push_byte(43)
+        if mut_exp < len && bytes[mut_exp] == 43 {
+            mut_exp += 1
+        }
+    }
+    if len - mut_exp == 1 {
+        buf.push_byte(48)
+    }
+    buf.push_str_range(raw, mut_exp, len - mut_exp)
+}
+
 /// Formatea un `f64` equivalente a `%.16G` de C sin depender del locale (`utility.c: lxw_sprintf_dbl`).
 priv fn format_dbl(value: f64) -> str {
+    // Camino rápido para enteros exactos representables en i64 (muy común en números y fórmulas).
+    if value != 0.0 && value > -9007199254740992.0 && value < 9007199254740992.0 {
+        let iv = value.to_i64()
+        if iv.to_f64() == value {
+            let s = ""
+            std.text.push_i64(mut s, iv)
+            return s
+        }
+    }
+
     let raw = ""
     std.text.push_f64_shortest_compact(mut raw, value)
 

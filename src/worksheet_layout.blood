@@ -362,7 +362,7 @@ priv fn worksheet_merge_range(
             return dim_err
         }
         let text_copy = if has_control_characters(text) {
-            escape_control_characters(text)
+            escape_control_characters_known(text)
         } else {
             text.clone()
         }

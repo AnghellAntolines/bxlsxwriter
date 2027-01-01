@@ -415,8 +415,7 @@ priv fn write_sheet_data(mut w: XmlWriter, ws: WorksheetData, formats: [Format])
         }
         xml_start_tag(mut w, "sheetData", Vec.new<XmlAttr>())
         if ws.optimize_has_markers {
-            let resolved = optimize_resolve_rows_xml(ws.optimize_rows_xml.view_of(), formats)
-            w.buf.push_bytes(resolved.view_of())
+            push_resolved_rows_xml(mut w.buf, ws.optimize_rows_xml.view_of(), formats)
         } else {
             w.buf.push_bytes(ws.optimize_rows_xml.view_of())
         }
@@ -434,6 +433,43 @@ priv fn write_sheet_data(mut w: XmlWriter, ws: WorksheetData, formats: [Format])
     xml_end_tag(mut w, "sheetData")
 }
 
+/// Estima los bytes XML que ocupará una celda para predimensionar el buffer de la hoja.
+@inline
+priv fn cell_xml_capacity(cell: CellData) -> u64 {
+    match cell.value {
+        CellValue.InlineString(s) => 50 + s.len(),
+        CellValue.InlineRichString(s) => 28 + s.len(),
+        CellValue.Formula { formula, .. } => 45 + formula.len(),
+        CellValue.FormulaStr { formula, result } => 55 + formula.len() + result.len(),
+        CellValue.ArrayFormula(_) => 160,
+        CellValue.Blank => 20,
+        CellValue.Boolean(_) => 35,
+        CellValue.Error(_) => 50,
+        CellValue.Number(_) => 32,
+        CellValue.StringIndex(_) => 38,
+        CellValue.HyperlinkUrl(_)
+        | CellValue.HyperlinkInternal(_)
+        | CellValue.HyperlinkExternal(_)
+        | CellValue.Comment(_) => 0,
+    }
+}
+
+/// Calcula una capacidad inicial ajustada del XML de la hoja para evitar reg crecimientos.
+priv fn worksheet_xml_capacity_hint(ws: WorksheetData) -> u64 {
+    let cap: u64 = 1024
+    let rows = ws.rows.view_of()
+    for i in 0..rows.len() {
+        cap += 48
+        if rows[i].data_changed {
+            let cells = rows[i].cells.view_of()
+            for j in 0..cells.len() {
+                cap += cell_xml_capacity(cells[j]) + 8
+            }
+        }
+    }
+    cap
+}
+
 /// Ensambla el archivo XML completo de la hoja en el orden exacto de OOXML y `libxlsxwriter`
 /// (`worksheet.c: lxw_worksheet_assemble_xml_file`).
 priv fn worksheet_assemble_xml_file(mut ws: WorksheetData, formats: [Format]) -> std.bytes.Bytes {
@@ -441,7 +477,7 @@ priv fn worksheet_assemble_xml_file(mut ws: WorksheetData, formats: [Format]) ->
     let cap: u64 = if ws.optimize {
         1024 + ws.optimize_rows_xml.len()
     } else {
-        1024 + (ws.rows.len() * 128)
+        worksheet_xml_capacity_hint(ws)
     }
     let w = xml_writer_with_capacity(cap)
 

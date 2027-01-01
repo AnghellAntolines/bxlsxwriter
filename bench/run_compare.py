@@ -3,6 +3,10 @@
 
 Uso:
     python3 bench/run_compare.py [DIR_BENCH] [filas=5000] [cols=10] [corridas=7] [modos]
+
+`modos` por defecto: strings,numbers,formulas,styles,mixed.
+Modos de características: images,comments,urls,rich,conditional,validation,tables,charts.
+`tables` solo se ejecuta con constant_memory=0 porque las tablas no están soportadas en ese modo.
 """
 import subprocess, re, statistics, sys, os, random
 
@@ -15,7 +19,7 @@ impls = {
 modes = ["strings", "numbers", "formulas", "styles", "mixed"]
 if len(sys.argv) > 5:
     modes = [m for m in sys.argv[5].split(",") if m]
-cases = [(m, cm) for m in modes for cm in (0, 1)]
+cases = [(m, cm) for m in modes for cm in ((0,) if m == "tables" else (0, 1))]
 rows = int(sys.argv[2]) if len(sys.argv) > 2 else 5000
 cols = int(sys.argv[3]) if len(sys.argv) > 3 else 10
 runs = int(sys.argv[4]) if len(sys.argv) > 4 else 7

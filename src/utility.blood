@@ -39,9 +39,21 @@ priv fn strerror(err: LxwErrorCode) -> str {
 }
 
 /// Escribe el nombre de columna (A..XFD) con `$` opcional directamente en `buf` (`utility.c: lxw_col_to_name`).
+@inline
 priv fn push_col_name(mut buf: std.bytes.Bytes, col: Col, absolute: bool) {
     if absolute {
         buf.push_byte(36)
+    }
+
+    let c: u64 = col.to_u64()
+    if c < 702 {
+        if c < 26 {
+            buf.push_byte((65 + c).to_u8())
+        } else {
+            buf.push_byte((64 + c / 26).to_u8())
+            buf.push_byte((65 + c % 26).to_u8())
+        }
+        return
     }
 
     let start = buf.len()

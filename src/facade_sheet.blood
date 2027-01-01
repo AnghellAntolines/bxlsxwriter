@@ -240,7 +240,9 @@ pub fn Workbook.ignore_errors(
     }
     let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_ignore_errors(mut wb.inner.sheets[ws_idx], internal, range)
-    check_lxw_error(err, "Error al ignorar advertencia en '${range}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al ignorar advertencia en '${range}'")?
+    }
 }
 
 /// Protege una hoja con contraseña y opciones granulares.
@@ -439,7 +441,9 @@ pub fn Workbook.set_selection_a1(
     let (r1, c1, r2, c2) = parse_range_a1(range)?
     let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_set_selection(mut wb.inner.sheets[ws_idx], r1, c1, r2, c2)
-    check_lxw_error(err, "Error al seleccionar rango '${range}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al seleccionar rango '${range}'")?
+    }
 }
 
 /// Fija la celda superior izquierda visible.
@@ -566,7 +570,9 @@ pub fn Workbook.set_row_opt(
     }
     let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_set_row_opt(mut wb.inner.sheets[ws_idx], r, height, format, .Some(opts))
-    check_lxw_error(err, "Error al configurar fila ${row} con opciones")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al configurar fila ${row} con opciones")?
+    }
 }
 
 /// Configura una columna o rango de columnas con ancho, formato y opciones de esquema.
@@ -588,7 +594,9 @@ pub fn Workbook.set_column_opt(
     }
     let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_set_column_opt(mut wb.inner.sheets[ws_idx], c1, c2, width, format, .Some(opts))
-    check_lxw_error(err, "Error al configurar columna ${first_col} con opciones")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al configurar columna ${first_col} con opciones")?
+    }
 }
 
 /// Establece la altura por defecto de filas y si se ocultan las no usadas.

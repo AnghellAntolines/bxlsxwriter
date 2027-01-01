@@ -70,9 +70,9 @@ test "sst deduplica por texto ignorando is_rich y mantiene orden de insercion" {
     assert sst_element_index(sst.elements[0]) == 0
     assert sst_element_index(sst.elements[1]) == 1
     assert sst_element_index(sst.elements[2]) == 2
-    assert sst.elements[0].text == "alfa"
-    assert sst.elements[1].text == "beta"
-    assert sst.elements[2].text == "gamma"
+    assert sst_text_at(sst, 0) == "alfa"
+    assert sst_text_at(sst, 1) == "beta"
+    assert sst_text_at(sst, 2) == "gamma"
 }
 
 test "sst escribe strings ricos sin escapar dentro de si" {

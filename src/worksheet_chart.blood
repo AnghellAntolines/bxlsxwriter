@@ -130,7 +130,7 @@ priv fn workbook_insert_chart_opt(
 priv fn sst_text_by_index(wb: WorkbookData, index: u32) -> str {
     for i in 0..wb.sst.elements.len() {
         if wb.sst.elements[i].index == index.to_u64() {
-            return wb.sst.elements[i].text.clone()
+            return sst_text_at(wb.sst, i)
         }
     }
     ""

@@ -38,7 +38,7 @@ test "worksheet_write_url escribe enlace http y registra relación externa" {
         CellValue.StringIndex(idx) => assert idx == 0,
         _ => assert false,
     }
-    assert sst.elements[0].text == "http://www.ejemplo.com/"
+    assert sst_text_at(sst, 0) == "http://www.ejemplo.com/"
 
     let .Some(link_cell) = find_hyperlink_cell(ws, 1, 2) else { assert false; return }
     match link_cell.value {
@@ -72,7 +72,7 @@ test "worksheet_write_url_opt con https, display, tooltip, ancla y escape" {
     ) == LxwErrorCode.NoError
 
     assert ws.hlink_count == 1
-    assert sst.elements[0].text == "Ir al sitio"
+    assert sst_text_at(sst, 0) == "Ir al sitio"
     assert ws.external_hyperlinks.len() == 1
     assert ws.external_hyperlinks[0].target == "https://ejemplo.com/ruta%20con%20espacios"
 
@@ -96,7 +96,7 @@ test "worksheet_write_url elimina esquema mailto: del texto mostrado" {
     let sst = sst_new()
 
     assert worksheet_write_url(mut ws, mut sst, 2, 0, "mailto:usuario@ejemplo.com", .None) == LxwErrorCode.NoError
-    assert sst.elements[0].text == "usuario@ejemplo.com"
+    assert sst_text_at(sst, 0) == "usuario@ejemplo.com"
     assert ws.external_hyperlinks.len() == 1
     assert ws.external_hyperlinks[0].target == "mailto:usuario@ejemplo.com"
 }
@@ -119,8 +119,8 @@ test "worksheet_write_url_opt maneja enlaces internal: sin relación externa" {
 
     assert ws.hlink_count == 2
     assert ws.external_hyperlinks.is_empty()
-    assert sst.elements[0].text == "Hoja2!A1"
-    assert sst.elements[1].text == "Ir a B2"
+    assert sst_text_at(sst, 0) == "Hoja2!A1"
+    assert sst_text_at(sst, 1) == "Ir a B2"
 
     let .Some(c0) = find_hyperlink_cell(ws, 0, 0) else { assert false; return }
     match c0.value {
@@ -161,8 +161,8 @@ test "worksheet_write_url_opt normaliza enlaces external: locales y con unidad" 
     assert ws.external_hyperlinks.len() == 2
     assert ws.external_hyperlinks[0].target == "dir\\archivo.xlsx"
     assert ws.external_hyperlinks[1].target == "file:///c:\\temp\\datos.xlsx"
-    assert sst.elements[0].text == ".\\dir\\archivo.xlsx"
-    assert sst.elements[1].text == "c:\\temp\\datos.xlsx#Hoja1!A1"
+    assert sst_text_at(sst, 0) == ".\\dir\\archivo.xlsx"
+    assert sst_text_at(sst, 1) == "c:\\temp\\datos.xlsx#Hoja1!A1"
 
     let .Some(c1) = find_hyperlink_cell(ws, 1, 0) else { assert false; return }
     match c1.value {

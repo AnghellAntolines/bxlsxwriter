@@ -159,7 +159,9 @@ pub fn Workbook.write_comment_spec(
     let opts = comment_spec_to_options(spec)?
     let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_write_comment_opt(mut wb.inner.sheets[ws_idx], r, c, text, .Some(opts))
-    check_lxw_error(err, "Error al escribir comentario en (${row}, ${col})")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al escribir comentario en (${row}, ${col})")?
+    }
 }
 
 /// Escribe un comentario con especificación completa en notación `A1`.

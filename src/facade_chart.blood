@@ -2674,7 +2674,9 @@ pub fn Workbook.insert_chart(
     let r = to_row(row)?
     let c = to_col(col)?
     let err = workbook_insert_chart_opt(mut wb.inner, sheet, chart, r, c, .None)
-    check_lxw_error(err, "Error al insertar gráfico en (${row}, ${col})")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al insertar gráfico en (${row}, ${col})")?
+    }
 }
 
 /// Inserta un gráfico en la celda indicada en notación `A1`.
@@ -2686,7 +2688,9 @@ pub fn Workbook.insert_chart_a1(
 ) fails { XlsxError } {
     let (r, c) = parse_a1(a1)?
     let err = workbook_insert_chart_opt(mut wb.inner, sheet, chart, r, c, .None)
-    check_lxw_error(err, "Error al insertar gráfico en '${a1}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al insertar gráfico en '${a1}'")?
+    }
 }
 
 /// Inserta un gráfico con opciones de tamaño/posición en `(row, col)`.
@@ -2702,7 +2706,9 @@ pub fn Workbook.insert_chart_opt(
     let c = to_col(col)?
     let opts = chart_options_from_spec(spec)
     let err = workbook_insert_chart_opt(mut wb.inner, sheet, chart, r, c, .Some(opts))
-    check_lxw_error(err, "Error al insertar gráfico con opciones en (${row}, ${col})")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al insertar gráfico con opciones en (${row}, ${col})")?
+    }
 }
 
 /// Inserta un gráfico con opciones en la celda indicada en notación `A1`.
@@ -2716,7 +2722,9 @@ pub fn Workbook.insert_chart_opt_a1(
     let (r, c) = parse_a1(a1)?
     let opts = chart_options_from_spec(spec)
     let err = workbook_insert_chart_opt(mut wb.inner, sheet, chart, r, c, .Some(opts))
-    check_lxw_error(err, "Error al insertar gráfico con opciones en '${a1}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al insertar gráfico con opciones en '${a1}'")?
+    }
 }
 
 /// Agrega una hoja de gráfico al libro (nombre vacío genera `ChartN`).

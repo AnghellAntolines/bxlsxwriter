@@ -20,7 +20,9 @@ pub fn Workbook.add_vba_project(
         ),
     }
     let err = workbook_add_vba_project(mut wb.inner, path, raw.view_of())
-    check_lxw_error(err, "Error al agregar proyecto VBA '${path}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al agregar proyecto VBA '${path}'")?
+    }
 }
 
 /// Registra un proyecto VBA desde un buffer en memoria.

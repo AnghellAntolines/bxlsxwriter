@@ -2,25 +2,32 @@ namespace bxlsxwriter
 
 // Tabla de cadenas compartidas (`xl/sharedStrings.xml`).
 // Portado directo desde `upstream/libxlsxwriter/src/shared_strings.c` y `shared_strings.h`.
-// Sustituye el árbol RB y la lista enlazada de C por `Vec<SstElement>` en orden de inserción
-// y `Map<str, u64>` para deduplicación O(1).
+// Sustituye el árbol RB y la lista enlazada de C por `Vec<SstElement>` en orden de inserción,
+// un arena contiguo de bytes para los textos y una tabla hash abierta sobre índices.
 
 /// Espacio de nombres XML principal de SpreadsheetML (`shared_strings.c: _write_sst`).
 priv const SST_XMLNS: str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 
 /// Elemento individual de la tabla de cadenas compartidas (`shared_strings.h: struct sst_element`).
+@derive(Copy)
 priv struct SstElement {
     priv index: u64,
-    priv text: str,
+    priv offset: u64,
+    priv length: u64,
     priv is_rich: bool,
+    priv hash: u64,
 }
 
 /// Tabla de cadenas compartidas (`shared_strings.h: struct lxw_sst`).
+/// Deduplicación con tabla hash abierta (potencias de dos, sondeo lineal) sobre
+/// los propios elementos y un arena contiguo de bytes (una sola copia del texto,
+/// cero asignaciones por cadena y cero claves duplicadas).
 priv struct Sst {
     priv string_count: u32,
     priv unique_count: u32,
     priv elements: Vec<SstElement>,
-    priv index_by_text: Map<str, u64>,
+    priv buckets: Vec<u32>,
+    priv arena: std.bytes.Bytes,
 }
 
 /// Crea una nueva tabla de cadenas compartidas vacía (`shared_strings.c: lxw_sst_new`).
@@ -29,8 +36,32 @@ priv fn sst_new() -> Sst {
         string_count: 0,
         unique_count: 0,
         elements: Vec.new<SstElement>(),
-        index_by_text: Map.new<str, u64>(),
+        buckets: Vec.new<u32>(),
+        arena: std.bytes.Bytes.with_capacity(256),
     }
+}
+
+/// Calcula el hash rápido (WyHash) de una cadena para la tabla de deduplicación.
+@inline
+priv fn sst_hash_text(text: str) -> u64 {
+    let bytes: [u8] = text
+    std.hash.wyhash(bytes, 0)
+}
+
+/// Reinserta todos los elementos existentes en una tabla de buckets de tamaño potencia de dos.
+priv fn sst_rehash(mut sst: Sst, new_cap: u64) {
+    let table = Vec.filled<u32>(new_cap, 0)
+    let mask = new_cap - 1
+    let elems = sst.elements.view_of()
+    for i in 0..elems.len() {
+        let h = elems[i].hash
+        let slot = h & mask
+        while table[slot] != 0 {
+            slot = (slot + 1) & mask
+        }
+        table[slot] = (i + 1).to_u32()
+    }
+    sst.buckets = table
 }
 
 /// Inserta o busca una cadena en la tabla y devuelve su índice único (`shared_strings.c: lxw_get_sst_index`).
@@ -39,17 +70,43 @@ priv fn sst_new() -> Sst {
 priv fn sst_get_index(mut sst: Sst, text: str, is_rich: bool) -> u64 {
     sst.string_count += 1
 
-    if sst.index_by_text.lookup(text) is .Some(existing_idx) {
-        return existing_idx
+    let h = sst_hash_text(text)
+    let cap = sst.buckets.len()
+    if cap == 0 || (sst.elements.len() + 1) * 10 >= cap * 7 {
+        let new_cap: u64 = if cap == 0 { 32 } else { cap * 2 }
+        sst_rehash(mut sst, new_cap)
+    }
+
+    let mask = sst.buckets.len() - 1
+    let slot = h & mask
+    let text_bytes: [u8] = text
+    while true {
+        let entry = sst.buckets[slot]
+        if entry == 0 {
+            break
+        }
+        let idx = (entry - 1).to_u64()
+        let elem = sst.elements[idx]
+        if elem.hash == h {
+            let cand = sst.arena.view_range(elem.offset, elem.offset + elem.length)
+            if std.bytes.eq(cand, text_bytes) {
+                return elem.index
+            }
+        }
+        slot = (slot + 1) & mask
     }
 
     let idx = sst.unique_count.to_u64()
+    let offset = sst.arena.len()
+    sst.arena.push_str(text)
     sst.elements.push(SstElement {
         index: idx,
-        text: text.clone(),
+        offset: offset,
+        length: text.len(),
         is_rich: is_rich,
+        hash: h,
     })
-    sst.index_by_text.insert(text.clone(), idx)
+    sst.buckets[slot] = (sst.elements.len()).to_u32()
     sst.unique_count += 1
     idx
 }
@@ -69,13 +126,24 @@ priv fn sst_element_index(elem: SstElement) -> u64 {
     elem.index
 }
 
+/// Devuelve una copia del texto del elemento `elem_idx` desde el arena contiguo.
+priv fn sst_text_at(sst: Sst, elem_idx: u64) -> str {
+    if elem_idx >= sst.elements.len() {
+        return ""
+    }
+    let elem = sst.elements[elem_idx]
+    let slice = sst.arena.view_range(elem.offset, elem.offset + elem.length)
+    std.text.from_utf8_lossy(slice)
+}
+
 /// Ensambla el archivo XML `sharedStrings.xml` completo en memoria (`shared_strings.c: lxw_sst_assemble_xml_file`).
 priv fn sst_assemble_xml_file(sst: Sst) -> std.bytes.Bytes {
-    let w = xml_writer_with_capacity(256 + sst.elements.len() * 32)
+    let cap: u64 = 256 + sst.arena.len() + sst.elements.len() * 40
+    let w = xml_writer_with_capacity(cap)
 
     xml_declaration(mut w)
     write_sst_open_tag(mut w, sst.string_count, sst.unique_count)
-    write_sst_strings(mut w, sst.elements)
+    write_sst_strings(mut w, sst)
     xml_end_tag(mut w, "sst")
 
     xml_writer_into_bytes(move w)
@@ -98,42 +166,71 @@ priv fn write_sst_open_tag(mut w: XmlWriter, string_count: u32, unique_count: u3
 }
 
 /// Escribe todas las entradas `<si>` en orden de inserción (`shared_strings.c: _write_sst_strings`).
-priv fn write_sst_strings(mut w: XmlWriter, elements: Vec<SstElement>) {
-    for elem in elements {
+priv fn write_sst_strings(mut w: XmlWriter, sst: Sst) {
+    let elems = sst.elements.view_of()
+    for i in 0..elems.len() {
+        let elem = elems[i]
+        let text = sst.arena.view_range(elem.offset, elem.offset + elem.length)
         if elem.is_rich {
-            xml_rich_si_element(mut w, elem.text)
+            w.buf.push_str("<si>")
+            w.buf.push_bytes(text)
+            w.buf.push_str("</si>")
         } else {
-            write_si(mut w, elem.text)
+            write_si_bytes(mut w, text)
         }
     }
 }
 
-/// Escribe una entrada `<si><t>...</t></si>` escapando caracteres de control (`shared_strings.c: _write_si`).
-priv fn write_si(mut w: XmlWriter, text: str) {
-    w.buf.push_str("<si>")
-
-    if has_control_characters(text) {
-        let escaped = escape_control_characters(text)
-        write_t(mut w, escaped)
-    } else {
-        write_t(mut w, text)
-    }
-
-    w.buf.push_str("</si>")
-}
-
-/// Escribe el elemento `<t>` preservando espacios iniciales o finales ASCII (`shared_strings.c: _write_t`).
-priv fn write_t(mut w: XmlWriter, text: str) {
+/// Escribe una entrada `<si><t>...</t></si>` escapando control y XML en una sola pasada
+/// (`shared_strings.c: _write_si`).
+@inline
+priv fn write_si_bytes(mut w: XmlWriter, text: [u8]) {
     let len = text.len()
-    let preserve = len > 0 && (is_ascii_space(text.byte(0)) || is_ascii_space(text.byte(len - 1)))
+    let preserve = len > 0 && (is_ascii_space(text[0]) || is_ascii_space(text[len - 1]))
 
     if preserve {
-        w.buf.push_str("<t xml:space=\"preserve\">")
+        w.buf.push_str("<si><t xml:space=\"preserve\">")
     } else {
-        w.buf.push_str("<t>")
+        w.buf.push_str("<si><t>")
     }
-    push_escaped_data(mut w.buf, text)
-    w.buf.push_str("</t>")
+    push_escaped_si_bytes(mut w.buf, text)
+    w.buf.push_str("</t></si>")
+}
+
+/// Escapa caracteres de control (`_xHHHH_`) y especiales XML (`&`, `<`, `>`) en una sola pasada.
+@inline
+priv fn push_escaped_si_bytes(mut buf: std.bytes.Bytes, text: [u8]) {
+    let len = text.len()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < len {
+        let b = text[i]
+        if b >= 1 && b <= 31 && b != 9 && b != 10 {
+            if i > start {
+                buf.push_bytes(text[start..i])
+            }
+            buf.push_str("_x")
+            buf.push_hex(b.to_u64(), 4, std.enc.Case.Upper)
+            buf.push_byte(95)
+            start = i + 1
+        } else if b == 38 || b == 60 || b == 62 {
+            if i > start {
+                buf.push_bytes(text[start..i])
+            }
+            if b == 38 {
+                buf.push_str("&amp;")
+            } else if b == 60 {
+                buf.push_str("&lt;")
+            } else {
+                buf.push_str("&gt;")
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < len {
+        buf.push_bytes(text[start..len])
+    }
 }
 
 /// Indica si un byte es espacio en blanco ASCII según `isspace` de C (`' '`, `\t`, `\n`, `\v`, `\f`, `\r`).

@@ -16,12 +16,7 @@ priv fn worksheet_check_dimensions(
     ignore_row: bool,
     ignore_col: bool,
 ) -> LxwErrorCode {
-    let r: u32 = row_num
-    let c: u16 = col_num
-    if r > LXW_ROW_MAX - 1 || c > LXW_COL_MAX - 1 {
-        return LxwErrorCode.WorksheetIndexOutOfRange
-    }
-
+    // `Row` y `Col` ya garantizan el rango válido por su tipo refinado.
     // En modo optimizado no se permiten escrituras en filas anteriores a la fila actual.
     if !ignore_row && !ignore_col && ws.optimize {
         if ws.optimize_row is .Some(opt_row) {
@@ -98,7 +93,7 @@ priv fn worksheet_write_string(
         worksheet_insert_cell(mut ws, move cell)
     } else {
         let text_copy = if has_control_characters(text) {
-            escape_control_characters(text)
+            escape_control_characters_known(text)
         } else {
             text.clone()
         }
@@ -183,7 +178,7 @@ priv fn worksheet_write_rich_string(
         worksheet_insert_cell(mut ws, move cell)
     } else {
         let text_copy = if has_control_characters(rich_xml) {
-            escape_control_characters(rich_xml)
+            escape_control_characters_known(rich_xml)
         } else {
             rich_xml
         }

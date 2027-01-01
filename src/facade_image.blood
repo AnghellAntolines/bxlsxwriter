@@ -155,7 +155,9 @@ pub fn Workbook.insert_image_buffer(
     let opts = image_spec_to_options(spec, "")
     let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_insert_image_buffer_opt(mut wb.inner.sheets[ws_idx], r, c, data, .Some(opts))
-    check_lxw_error(err, "Error al insertar imagen desde buffer en (${row}, ${col})")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al insertar imagen desde buffer en (${row}, ${col})")?
+    }
 }
 
 /// Inserta una imagen en la celda `a1` desde un buffer en memoria `[u8]`.
@@ -203,7 +205,9 @@ pub fn Workbook.insert_image(
         wb.inner.sheets[ws_idx].image_props[last_idx].filename = path.clone()
         wb.inner.sheets[ws_idx].image_props[last_idx].is_image_buffer = false
     }
-    check_lxw_error(err, "Error al insertar imagen '${path}' en (${row}, ${col})")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al insertar imagen '${path}' en (${row}, ${col})")?
+    }
 }
 
 /// Incrusta una imagen en una celda desde un buffer en memoria (`embed_image_buffer`).
@@ -227,7 +231,9 @@ pub fn Workbook.embed_image_buffer(
         data,
         .Some(opts),
     )
-    check_lxw_error(err, "Error al incrustar imagen desde buffer en (${row}, ${col})")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al incrustar imagen desde buffer en (${row}, ${col})")?
+    }
 }
 
 /// Incrusta una imagen en la celda indicada en notación `A1` desde un buffer.
@@ -275,7 +281,9 @@ pub fn Workbook.embed_image(
         raw.view_of(),
         .Some(opts),
     )
-    check_lxw_error(err, "Error al incrustar imagen '${path}' en (${row}, ${col})")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al incrustar imagen '${path}' en (${row}, ${col})")?
+    }
 }
 
 /// Incrusta una imagen en la celda indicada en notación `A1` leyendo el archivo desde `path`.

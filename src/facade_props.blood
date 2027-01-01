@@ -154,7 +154,9 @@ pub fn Workbook.set_custom_property_string(
     value: str,
 ) fails { XlsxError } {
     let err = workbook_set_custom_property_string(mut wb.inner, name, value)
-    check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+    }
 }
 
 /// Añade una propiedad personalizada numérica de coma flotante.
@@ -164,7 +166,9 @@ pub fn Workbook.set_custom_property_number(
     value: f64,
 ) fails { XlsxError } {
     let err = workbook_set_custom_property_number(mut wb.inner, name, value)
-    check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+    }
 }
 
 /// Añade una propiedad personalizada entera.
@@ -174,7 +178,9 @@ pub fn Workbook.set_custom_property_integer(
     value: i32,
 ) fails { XlsxError } {
     let err = workbook_set_custom_property_integer(mut wb.inner, name, value)
-    check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+    }
 }
 
 /// Añade una propiedad personalizada booleana.
@@ -184,7 +190,9 @@ pub fn Workbook.set_custom_property_boolean(
     value: bool,
 ) fails { XlsxError } {
     let err = workbook_set_custom_property_boolean(mut wb.inner, name, value)
-    check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+    }
 }
 
 /// Añade una propiedad personalizada de fecha y hora.
@@ -194,7 +202,9 @@ pub fn Workbook.set_custom_property_datetime(
     value: ExcelDateTime,
 ) fails { XlsxError } {
     let err = workbook_set_custom_property_datetime(mut wb.inner, name, excel_datetime_to_core(value))
-    check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al establecer propiedad personalizada '${name}'")?
+    }
 }
 
 /// Recomienda abrir el libro en modo de solo lectura.
@@ -219,7 +229,9 @@ pub fn Workbook.define_name(
     formula: str,
 ) fails { XlsxError } {
     let err = workbook_define_name(mut wb.inner, name, formula)
-    check_lxw_error(err, "Error al definir nombre '${name}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al definir nombre '${name}'")?
+    }
 }
 
 /// Busca una hoja de cálculo por nombre sin distinguir mayúsculas/minúsculas.

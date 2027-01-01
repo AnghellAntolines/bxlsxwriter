@@ -354,7 +354,7 @@ priv struct WorksheetData {
     priv vcenter: bool,
     priv zoom_scale_normal: bool,
     priv black_white: bool,
-    priv num_validations: u8,
+    priv num_validations: u32,
     priv has_dynamic_functions: bool,
     priv vba_codename: Option<str>,
     priv num_buttons: u16,
@@ -501,7 +501,7 @@ priv fn row_data_new(row_num: Row) -> RowData {
         row_changed: false,
         data_changed: false,
         height_changed: false,
-        cells: Vec.new<CellData>(),
+        cells: Vec.with_capacity<CellData>(16),
     }
 }
 
@@ -750,6 +750,7 @@ priv fn row_find(ws: WorksheetData, row_num: Row) -> Option<u64> {
 }
 
 /// Obtiene el índice de la fila `row_num` en `rows` o la crea manteniendo el orden (`worksheet.c: _get_row_list`).
+@inline
 priv fn row_get_or_create_in(mut rows: Vec<RowData>, row_num: Row) -> u64 {
     let n = rows.len()
     if n > 0 {
@@ -779,6 +780,7 @@ priv fn row_get_or_create_in(mut rows: Vec<RowData>, row_num: Row) -> u64 {
 }
 
 /// Obtiene el índice de la fila `row_num` en `ws.rows` o la crea manteniendo el orden (`worksheet.c: _get_row`).
+@inline
 priv fn row_get_or_create(mut ws: WorksheetData, row_num: Row) -> u64 {
     row_get_or_create_in(mut ws.rows, row_num)
 }
@@ -928,9 +930,6 @@ priv fn update_dimensions(
 ) -> LxwErrorCode {
     let r: u32 = row_num
     let c: u16 = col_num
-    if (r >= LXW_ROW_MAX || c >= LXW_COL_MAX) {
-        return LxwErrorCode.WorksheetIndexOutOfRange
-    }
     if (!ignore_row) {
         if (r < ws.dim_rowmin) {
             ws.dim_rowmin = r

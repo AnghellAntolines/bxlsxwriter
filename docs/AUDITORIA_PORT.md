@@ -105,7 +105,7 @@ desde la fachada pública:
 |---|---|
 | `blood check` | OK |
 | `blood lint` | 0 hallazgos |
-| `blood test` | 386/386 en verde |
+| `blood test` | 388/388 en verde |
 | `blood check examples/*.blood` | OK (73 archivos) |
 | Ejecución de humo de los 70 ejemplos | 70/70 OK; 69 `.xlsx`/`.xlsm` válidos con `zipfile.testzip()` y `gh491` rechaza fecha inválida |
 | `python3 scripts/audit_port.py` | API C 289/289, utilidades 31/31, ejemplos 70/70, encapsulación OK, `deps: []` OK |
@@ -118,37 +118,77 @@ optimización:
 
 | Modo | `const_memory` | C (ms) | Blood (ms) | C/Blood |
 |---|---:|---:|---:|---:|
-| `strings` | 0 | 110.89 | 38.14 | 2.91x |
-| `strings` | 1 | 53.71 | 28.30 | 1.90x |
-| `numbers` | 0 | 63.77 | 17.28 | 3.69x |
-| `numbers` | 1 | 59.16 | 14.78 | 4.00x |
-| `formulas` | 0 | 62.83 | 15.79 | 3.98x |
-| `formulas` | 1 | 51.94 | 13.39 | 3.88x |
-| `styles` | 0 | 77.67 | 18.25 | 4.26x |
-| `styles` | 1 | 70.51 | 16.99 | 4.15x |
-| `mixed` | 0 | 82.69 | 23.22 | 3.56x |
-| `mixed` | 1 | 59.85 | 17.84 | 3.36x |
+| `strings` | 0 | 88.57 | 17.20 | 5.15x |
+| `strings` | 1 | 45.45 | 11.95 | 3.80x |
+| `numbers` | 0 | 52.47 | 8.39 | 6.25x |
+| `numbers` | 1 | 48.19 | 6.47 | 7.44x |
+| `formulas` | 0 | 51.20 | 7.91 | 6.47x |
+| `formulas` | 1 | 45.69 | 6.05 | 7.55x |
+| `styles` | 0 | 65.63 | 9.31 | 7.05x |
+| `styles` | 1 | 59.86 | 7.45 | 8.04x |
+| `mixed` | 0 | 68.37 | 11.71 | 5.84x |
+| `mixed` | 1 | 50.16 | 8.20 | 6.12x |
+
+### Benchmarks de características (5000 × 10, mediana de 5 corridas intercaladas)
+
+| Modo | `const_memory` | C (ms) | Blood (ms) | C/Blood |
+|---|---:|---:|---:|---:|
+| `images` | 0 | 4.34 | 3.17 | 1.37x |
+| `images` | 1 | 4.39 | 3.06 | 1.44x |
+| `comments` | 0 | 63.37 | 20.09 | 3.15x |
+| `comments` | 1 | 58.19 | 15.59 | 3.73x |
+| `urls` | 0 | 29.61 | 12.23 | 2.42x |
+| `urls` | 1 | 25.82 | 9.53 | 2.71x |
+| `rich` | 0 | 100.30 | 10.38 | 9.66x |
+| `rich` | 1 | 110.58 | 10.48 | 10.55x |
+| `conditional` | 0 | 30.71 | 24.46 | 1.26x |
+| `conditional` | 1 | 28.83 | 20.12 | 1.43x |
+| `validation` | 0 | 19.75 | 6.21 | 3.18x |
+| `validation` | 1 | 17.95 | 4.00 | 4.49x |
+| `tables` | 0 | 4.09 | 0.95 | 4.31x |
+| `charts` | 0 | 15.98 | 3.48 | 4.60x |
+| `charts` | 1 | 6.45 | 1.17 | 5.53x |
+
+`tables` se ejecuta solo con `const_memory=0` porque las tablas no están
+soportadas en ese modo en la API original. Los 15 `.xlsx` generados por estos
+modos se validaron con `zipfile.testzip()`. Durante la ampliación se
+detectaron y corrigieron dos problemas: el agrupado de formatos condicionales
+por `sqref` era O(n²) y pasó a O(n) con `Map<str, u64>` (de 0.20x a 1.26x–1.43x
+frente a C), y el contador de validaciones `u8` desbordaba a partir de 256
+reglas (ahora `u32`, sin fallo con 5000 reglas).
 
 Optimizaciones aplicadas en Fase 5 (sin cambiar la API ni la semántica OOXML):
 
 - Núcleo: `sheets: Vec<WorksheetData>` directo (se eliminó `SheetRef` y el
   placeholder de extracción por celda), acceso mutable in-situ de hojas y de
   `sst` sin mover/ reconstruir la hoja en cada escritura.
+- Fachada: los mensajes de error con interpolación (`"${row}, ${col}"`) solo se
+  construyen en la rama de fallo; en el camino caliente no se asignan cadenas
+  por celda.
 - Celdas: `CellValue` compactado con `Box` para variantes voluminosas (fórmulas
   matriciales, hipervínculos y comentarios), reduciendo `CellData` de 184 B a
-  ~72 B; rutas rápidas de inserción contigua al final de fila/celda.
-- Serialización XML: escritura directa de referencias `A1`, atributos y celdas
-  en `Bytes` sin asignaciones intermedias; `constant_memory` escribe row a row
-  directamente sobre `optimize_rows_xml` y resuelve marcadores solo cuando
-  existen; `sharedStrings.xml` sin `Vec<XmlAttr>` por celda.
-- Cadenas y validación: atajo de longitud (`len <= 32767` evita escanear UTF-16),
-  camino ASCII rápido en `utf16_strlen`.
+  ~72 B; rutas rápidas de inserción contigua al final de fila/celda; capacidad
+  inicial de celdas por fila reservada para evitar reg crecimientos; validación
+  de dimensiones sin comprobaciones duplicadas.
+- Serialización XML: escritura directa de referencias `A1` con nombre de
+  columna rápido (`col < 702`) y fila decimal precalculada por fila; atributos y
+  celdas en `Bytes` sin asignaciones intermedias; buffer de hoja y
+  `sharedStrings.xml` predimensionados; `constant_memory` escribe row a row
+  directamente sobre `optimize_rows_xml`, resuelve marcadores in-situ sobre el
+  buffer final (sin copia intermedia) y omite formatos repetidos consecutivos.
+- Cadenas: `Sst` con arena contigua de bytes (una asignación total en lugar de
+  una por cadena), tabla hash abierta por índices sin claves duplicadas y
+  escritura XML de `sharedStrings.xml` en una sola pasada (control + XML);
+  escapes y escaneos sobre slices `[u8]`; `push_dbl` escribe el `f64` formateado
+  directamente en el buffer, con camino entero exacto y sin cadena intermedia.
 - Empaquetado ZIP: CRC32 con `std.hash.crc32` (hardware/slicing-by-8), reserva de
-  capacidad del buffer ZIP, deflate nivel 4 con `CompressScratch` reutilizado
-  (compromiso rendimiento/tamaño; los `.xlsx` siguen siendo más compactos que C
-  en `strings`/`mixed`).
+  capacidad del buffer ZIP, `CompressScratch` reutilizado y deflate nivel 1 para
+  entradas grandes (compromiso rendimiento/tamaño; el `.xlsx` resultante sigue
+  siendo válido y compacto, ligeramente mayor en `mixed` y prácticamente igual
+  en `strings`/`numbers`/`styles` respecto a C).
 - Estilos: formatos usados deduplicados con `Set<u64>` en hojas normales y en
-  `constant_memory`; marcador de estilo escrito directamente al buffer.
+  `constant_memory`; marcador de estilo escrito directamente al buffer y
+  resolución diferida sobre el buffer de salida final.
 
 ## 6. Riesgos y límites conocidos
 

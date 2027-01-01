@@ -154,7 +154,9 @@ pub fn Workbook.set_background(
     }
     let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_set_background(mut wb.inner.sheets[ws_idx], path, raw.view_of())
-    check_lxw_error(err, "Error al establecer imagen de fondo '${path}'")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al establecer imagen de fondo '${path}'")?
+    }
 }
 
 /// Establece una imagen de fondo de hoja desde un buffer en memoria.

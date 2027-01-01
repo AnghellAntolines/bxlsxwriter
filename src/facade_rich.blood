@@ -88,7 +88,9 @@ pub fn Workbook.write_rich_string(
         fragments.view_of(),
         format,
     )
-    check_lxw_error(err, "Error al escribir cadena enriquecida en (${row}, ${col})")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al escribir cadena enriquecida en (${row}, ${col})")?
+    }
 }
 
 /// Escribe una cadena enriquecida en la celda indicada en notación `A1`.

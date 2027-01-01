@@ -1112,25 +1112,39 @@ priv fn write_conditional_formats_xml(mut w: XmlWriter, ws: WorksheetData) {
     if ws.conditional_formats.is_empty() {
         return
     }
-    let emitted = Vec.new<str>()
-    for i in 0..ws.conditional_formats.len() {
-        if ws.conditional_formats.get_view(i) is .Some(cf) {
-            if emitted.contains(cf.sqref) {
-                continue
-            }
-            emitted.push(cf.sqref.clone())
-            let attrs = Vec.with_capacity<XmlAttr>(1)
-            attrs.push(xml_attr_str("sqref", cf.sqref))
-            xml_start_tag(mut w, "conditionalFormatting", attrs)
-            for j in 0..ws.conditional_formats.len() {
-                if ws.conditional_formats.get_view(j) is .Some(other) {
-                    if other.sqref == cf.sqref {
-                        cond_write_rule(mut w, other)
-                    }
-                }
-            }
-            xml_end_tag(mut w, "conditionalFormatting")
+
+    // Agrupa por `sqref` en O(n) conservando el orden de primera aparición y el
+    // orden de inserción de reglas dentro de cada grupo (equivalente al hash + cola de C).
+    let group_of = Map.new<str, u64>()
+    let order = Vec.new<str>()
+    let groups = Vec.new<Vec<u64>>()
+    let cf_list = ws.conditional_formats.view_of()
+    for i in 0..cf_list.len() {
+        let sq = cf_list[i].sqref
+        if group_of.lookup(sq) is .Some(gi) {
+            groups[gi].push(i)
+        } else {
+            let gi = groups.len()
+            group_of.insert(sq.clone(), gi)
+            let members = Vec.with_capacity<u64>(1)
+            members.push(i)
+            groups.push(move members)
+            order.push(sq.clone())
         }
+    }
+
+    for gi in 0..order.len() {
+        let attrs = Vec.with_capacity<XmlAttr>(1)
+        attrs.push(xml_attr_str("sqref", order[gi]))
+        xml_start_tag(mut w, "conditionalFormatting", attrs)
+        let members = groups[gi].view_of()
+        for k in 0..members.len() {
+            let idx = members[k]
+            if ws.conditional_formats.get_view(idx) is .Some(other) {
+                cond_write_rule(mut w, other)
+            }
+        }
+        xml_end_tag(mut w, "conditionalFormatting")
     }
 }
 
@@ -1251,29 +1265,39 @@ priv fn write_conditional_ext_list_xml(mut w: XmlWriter, ws: WorksheetData) {
     xml_start_tag(mut w, "ext", ext_attrs)
     xml_start_tag(mut w, "x14:conditionalFormattings", [])
 
-    let emitted = Vec.new<str>()
-    for i in 0..ws.conditional_formats.len() {
-        if ws.conditional_formats.get_view(i) is .Some(cf) {
-            if !cf.data_bar_2010 {
-                continue
-            }
-            if emitted.contains(cf.sqref) {
-                continue
-            }
-            emitted.push(cf.sqref.clone())
-            let gf_attrs = Vec.with_capacity<XmlAttr>(1)
-            gf_attrs.push(xml_attr_str("xmlns:xm", "http://schemas.microsoft.com/office/excel/2006/main"))
-            xml_start_tag(mut w, "x14:conditionalFormatting", gf_attrs)
-            for j in 0..ws.conditional_formats.len() {
-                if ws.conditional_formats.get_view(j) is .Some(other) {
-                    if other.data_bar_2010 && other.sqref == cf.sqref {
-                        cond_write_x14_cf_rule(mut w, other)
-                        xml_data_element(mut w, "xm:sqref", other.sqref, [])
-                    }
-                }
-            }
-            xml_end_tag(mut w, "x14:conditionalFormatting")
+    let group_of = Map.new<str, u64>()
+    let order = Vec.new<str>()
+    let groups = Vec.new<Vec<u64>>()
+    let cf_list = ws.conditional_formats.view_of()
+    for i in 0..cf_list.len() {
+        if !cf_list[i].data_bar_2010 {
+            continue
         }
+        let sq = cf_list[i].sqref
+        if group_of.lookup(sq) is .Some(gi) {
+            groups[gi].push(i)
+        } else {
+            let gi = groups.len()
+            group_of.insert(sq.clone(), gi)
+            let members = Vec.with_capacity<u64>(1)
+            members.push(i)
+            groups.push(move members)
+            order.push(sq.clone())
+        }
+    }
+    for gi in 0..order.len() {
+        let gf_attrs = Vec.with_capacity<XmlAttr>(1)
+        gf_attrs.push(xml_attr_str("xmlns:xm", "http://schemas.microsoft.com/office/excel/2006/main"))
+        xml_start_tag(mut w, "x14:conditionalFormatting", gf_attrs)
+        let members = groups[gi].view_of()
+        for k in 0..members.len() {
+            let idx = members[k]
+            if ws.conditional_formats.get_view(idx) is .Some(other) {
+                cond_write_x14_cf_rule(mut w, other)
+                xml_data_element(mut w, "xm:sqref", other.sqref, [])
+            }
+        }
+        xml_end_tag(mut w, "x14:conditionalFormatting")
     }
     xml_end_tag(mut w, "x14:conditionalFormattings")
     xml_end_tag(mut w, "ext")

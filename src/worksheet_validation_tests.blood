@@ -189,6 +189,21 @@ test "validacion: errores de parametros y limites de longitud" {
     assert worksheet_data_validation_cell(mut ws, 0, 0, lista_larga) == LxwErrorCode.String255LengthExceeded
 }
 
+test "validacion: mas de 255 reglas no desborda el contador" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let entero = data_validation_new()
+    entero.validate = DataValidationType.Integer
+    entero.criteria = DataValidationCriteria.Between
+    entero.minimum_number = 1.0
+    entero.maximum_number = 10.0
+    for i in 0..300u64 {
+        let r = Row(i.to_u32())
+        assert worksheet_data_validation_range(mut ws, r, 0, r, 0, entero) == LxwErrorCode.NoError
+    }
+    assert ws.data_validations.len() == 300
+    assert ws.num_validations == 300
+}
+
 /// Crea una cadena ASCII repetida `n` veces para las pruebas de límites.
 priv fn validation_tests_larga(n: u64) -> str {
     let buf = std.bytes.Bytes.with_capacity(n)

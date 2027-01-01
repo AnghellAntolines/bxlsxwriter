@@ -244,7 +244,7 @@ priv fn zip_add_entry(mut z: ZipWriter, filename: str, data: [u8]) -> LxwErrorCo
 
     let crc = crc32(data)
     z.compress_buf.clear()
-    let written = std.compress.deflate.deflate_level_with_scratch_into(data, 4, mut z.scratch, mut z.compress_buf)
+    let written = std.compress.deflate.deflate_level_with_scratch_into(data, 1, mut z.scratch, mut z.compress_buf)
     if written == 0 || written != z.compress_buf.len() {
         return LxwErrorCode.ZipInternalError
     }
@@ -266,7 +266,7 @@ priv fn zip_add_entry_auto(mut z: ZipWriter, filename: str, data: [u8]) -> LxwEr
 
     let crc = crc32(data)
     z.compress_buf.clear()
-    let written = std.compress.deflate.deflate_level_with_scratch_into(data, 4, mut z.scratch, mut z.compress_buf)
+    let written = std.compress.deflate.deflate_level_with_scratch_into(data, 1, mut z.scratch, mut z.compress_buf)
     if written == 0 || written != z.compress_buf.len() {
         return LxwErrorCode.ZipInternalError
     }

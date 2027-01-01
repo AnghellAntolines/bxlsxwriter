@@ -97,7 +97,9 @@ pub fn Workbook.insert_button(
     let opts = button_spec_to_options(spec)
     let ws_idx = worksheet_index(wb, sheet)?
     let err = worksheet_insert_button_opt(mut wb.inner.sheets[ws_idx], r, c, .Some(opts))
-    check_lxw_error(err, "Error al insertar botón en (${row}, ${col})")?
+    if err != LxwErrorCode.NoError {
+        check_lxw_error(err, "Error al insertar botón en (${row}, ${col})")?
+    }
 }
 
 /// Inserta un botón de formulario en la celda indicada en notación `A1`.
