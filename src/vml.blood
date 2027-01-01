@@ -755,7 +755,13 @@ priv fn vml_write_comment_shapetype(mut w: XmlWriter) {
 /// Escribe el elemento `<o:idmap v:ext="edit" data="..."/>` (`vml.c: _vml_write_idmap`).
 priv fn vml_write_idmap(mut w: XmlWriter, vml_data_id_str: Option<str>) {
     let data = match vml_data_id_str {
-        .Some(s) => s,
+        .Some(s) => {
+            if s.ends_with(",") && s.len() > 0 {
+                s[0..s.len() - 1].clone()
+            } else {
+                s
+            }
+        },
         .None => "",
     }
     let attrs = Vec.with_capacity<XmlAttr>(2)

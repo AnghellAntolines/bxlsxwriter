@@ -1,0 +1,124 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias e integración end-to-end de comentarios + VML (`src/worksheet_comment.blood`).
+
+test "worksheet_write_comment y worksheet_set_comments_author actualizan el modelo" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    worksheet_set_comments_author(mut ws, "John")
+    assert ws.comment_author == .Some("John")
+
+    let err = worksheet_write_comment(mut ws, 1, 1, "Some text")
+    assert err == LxwErrorCode.NoError
+    assert ws.has_vml
+    assert ws.has_comments
+    assert ws.comments.len() == 1
+}
+
+test "worksheet_prepare_vml_objects genera CommentObj, VmlObj, anclas y relaciones" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_write_comment(mut ws, 1, 1, "Some text")
+    worksheet_set_comments_author(mut ws, "John")
+
+    let count = worksheet_prepare_vml_objects(mut ws, 1, 1024, 1, 1)
+    assert count == 1
+    assert ws.comment_objs.len() == 1
+    assert ws.vml_comment_objs.len() == 1
+    assert ws.vml_shape_id == 1024
+    assert ws.vml_data_id_str == .Some("1,")
+
+    let vml_obj = ws.vml_comment_objs[0]
+    assert vml_obj.start_row == 0
+    assert vml_obj.start_col == 2
+    assert vml_obj.x_offset == 15
+    assert vml_obj.y_offset == 10
+    assert vml_obj.from.col == 2
+    assert vml_obj.from.row == 0
+
+    if ws.external_vml_comment_link is .Some(vml_rel) {
+        assert vml_rel.rel_type == "/vmlDrawing"
+        assert vml_rel.target == "../drawings/vmlDrawing1.vml"
+    } else {
+        assert false
+    }
+
+    if ws.external_comment_link is .Some(c_rel) {
+        assert c_rel.rel_type == "/comments"
+        assert c_rel.target == "../comments1.xml"
+    } else {
+        assert false
+    }
+}
+
+test "generación XML de comments1.xml y vmlDrawing1.vml y legacyDrawing en hoja" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let _ = worksheet_write_comment(mut ws, 1, 1, "Some text")
+    worksheet_set_comments_author(mut ws, "John")
+    let _ = worksheet_prepare_vml_objects(mut ws, 1, 1024, 1, 1)
+
+    let c = comment_new()
+    for i in 0..ws.comment_objs.len() {
+        if ws.comment_objs.get_cloned(i) is .Some(obj) {
+            c.comment_objs.push(move obj)
+        }
+    }
+    c.comment_author = ws.comment_author.clone()
+    let c_bytes = comment_assemble_xml_file(mut c)
+    let c_xml = c_bytes.to_str() ?? ""
+    assert c_xml.contains("<author>John</author>")
+    assert c_xml.contains("<comment ref=\"B2\" authorId=\"0\">")
+    assert c_xml.contains("<t>Some text</t>")
+
+    let vml = vml_new()
+    for i in 0..ws.vml_comment_objs.len() {
+        if ws.vml_comment_objs.get_cloned(i) is .Some(obj) {
+            vml.comment_objs.push(move obj)
+        }
+    }
+    vml.vml_shape_id = ws.vml_shape_id
+    vml.comment_display_default = ws.comment_display_default
+    vml.vml_data_id_str = ws.vml_data_id_str.clone()
+    let v_bytes = vml_assemble_xml_file(vml)
+    let v_xml = v_bytes.to_str() ?? ""
+    assert v_xml.contains("<o:idmap v:ext=\"edit\" data=\"1\"/>")
+    assert v_xml.contains("id=\"_x0000_s1025\"")
+    assert v_xml.contains("<x:Row>1</x:Row>")
+    assert v_xml.contains("<x:Column>1</x:Column>")
+
+    let formats: Vec<Format> = Vec.new<Format>()
+    let ws_bytes = worksheet_assemble_xml_file(mut ws, formats.view_of())
+    let ws_xml = ws_bytes.to_str() ?? ""
+    assert ws_xml.contains("<legacyDrawing r:id=\"rId1\"/>")
+}
+
+test "empaquetado OOXML completo incluye comments1.xml, vmlDrawing1.vml, rels y content types" {
+    let wb = workbook_new("")
+    let s1 = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    assert test_write_string(mut wb, s1, 0, 0, "Foo", .None) == LxwErrorCode.NoError
+
+    let _ = workbook_with_worksheet_mut(mut wb, s1, { ws =>
+        assert worksheet_write_comment(mut ws, 1, 1, "Some text") == LxwErrorCode.NoError
+        worksheet_set_comments_author(mut ws, "John")
+    })
+
+    let pkg = workbook_package(mut wb) catch { _ => { assert false; return } }
+    assert wb.has_vml
+    assert wb.has_comments
+    assert wb.comment_count == 1
+
+    let slice = pkg.view_of()
+    assert has_pk_zip_signature(slice)
+    assert zip_bytes_contains(slice, "xl/comments1.xml")
+    assert zip_bytes_contains(slice, "xl/drawings/vmlDrawing1.vml")
+    assert zip_bytes_contains(slice, "xl/worksheets/_rels/sheet1.xml.rels")
+
+    let ct = content_types_new()
+    if wb.has_vml {
+        content_types_add_vml_name(mut ct)
+    }
+    for idx in 1..=wb.comment_count {
+        content_types_add_comment_name(mut ct, "/xl/comments${idx}.xml")
+    }
+    let ct_xml = content_types_assemble_xml_file(ct).to_str() ?? ""
+    assert ct_xml.contains("Extension=\"vml\"")
+    assert ct_xml.contains("PartName=\"/xl/comments1.xml\"")
+}

@@ -49,7 +49,10 @@ priv fn insert_cell_placeholder(mut ws: WorksheetData, row: Row, col: Col) {
     }
     if worksheet_find_cell(ws, row, col).is_none() {
         let placeholder = cell_data_new(row, col, CellValue.Blank, .None)
-        worksheet_insert_cell(mut ws, move placeholder)
+        let row_idx = row_get_or_create(mut ws, row)
+        // El placeholder no marca la fila como data_changed (igual que C: _insert_cell_list directo).
+        row_insert_cell(mut ws.rows[row_idx], move placeholder)
+        ws.rows[row_idx].data_changed = false
     }
 }
 

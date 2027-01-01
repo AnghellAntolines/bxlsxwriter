@@ -238,13 +238,6 @@ priv struct WorksheetObjectRef {
     priv name: str,
 }
 
-/// Referencia diferida mínima a objeto de comentario VML.
-priv struct CommentObjRef {
-    priv row: Row,
-    priv col: Col,
-    priv text: str,
-}
-
 /// Referencia diferida mínima a regla de filtro por columna.
 @derive(Copy, Eq)
 priv struct FilterRuleRef {
@@ -280,7 +273,8 @@ priv struct WorksheetData {
     priv table_objs: Vec<TableId>,
     priv tables: Vec<Table>,
     priv table_count: u16,
-    priv comment_objs: Vec<CommentObjRef>,
+    priv comment_objs: Vec<CommentObj>,
+    priv vml_comment_objs: Vec<VmlObj>,
     priv filter_rules: Vec<FilterRuleRef>,
 
     priv drawing_rel_ids: Map<str, u32>,
@@ -290,6 +284,8 @@ priv struct WorksheetData {
     priv drawing_links: Vec<RelTuple>,
     priv vml_drawing_links: Vec<RelTuple>,
     priv external_table_links: Vec<RelTuple>,
+    priv external_vml_comment_link: Option<RelTuple>,
+    priv external_comment_link: Option<RelTuple>,
 
     priv col_options: Vec<ColOption>,
     priv col_sizes: Vec<Option<f64>>,
@@ -554,7 +550,8 @@ priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> Worksheet
         table_objs: Vec.new<TableId>(),
         tables: Vec.new<Table>(),
         table_count: 0,
-        comment_objs: Vec.new<CommentObjRef>(),
+        comment_objs: Vec.new<CommentObj>(),
+        vml_comment_objs: Vec.new<VmlObj>(),
         filter_rules: Vec.new<FilterRuleRef>(),
 
         drawing_rel_ids: Map.new<str, u32>(),
@@ -564,6 +561,8 @@ priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> Worksheet
         drawing_links: Vec.new<RelTuple>(),
         vml_drawing_links: Vec.new<RelTuple>(),
         external_table_links: Vec.new<RelTuple>(),
+        external_vml_comment_link: .None,
+        external_comment_link: .None,
 
         col_options: Vec.new<ColOption>(),
         col_sizes: Vec.new<Option<f64>>(),

@@ -1,0 +1,330 @@
+namespace bxlsxwriter
+
+// Preparación de comentarios y posicionamiento de objetos VML por hoja.
+// Portado directo desde `upstream/libxlsxwriter/src/worksheet.c`
+// (líneas 2853-3230, 3330-3360, 3760-3874) y `workbook.c` (líneas 1309-1361).
+
+/// Convierte el ancho de una columna a píxeles (`worksheet.c: _worksheet_size_col`).
+priv fn worksheet_size_col(ws: WorksheetData, col_num: u16, anchor: ObjectPosition) -> i32 {
+    let max_digit_width: f64 = 7.0
+    let padding: f64 = 5.0
+
+    let found_opt: Option<ColOption> = .None
+    for i in 0..ws.col_options.len() {
+        let opt = ws.col_options[i]
+        if col_num >= opt.firstcol && col_num <= opt.lastcol {
+            found_opt = .Some(opt)
+            break
+        }
+    }
+
+    if found_opt is .Some(col_opt) {
+        if col_opt.hidden && anchor != ObjectPosition.MoveAndSizeAfter {
+            return 0
+        }
+        let width = col_opt.width
+        if width < 1.0 {
+            return (width * (max_digit_width + padding) + 0.5).to_i32()
+        }
+        return (width * max_digit_width + 0.5).to_i32() + 5
+    }
+
+    ws.default_col_pixels.to_i32()
+}
+
+/// Convierte la altura de una fila a píxeles (`worksheet.c: _worksheet_size_row`).
+priv fn worksheet_size_row(ws: WorksheetData, row_num: u32, anchor: ObjectPosition) -> i32 {
+    let .Some(r) = Row.check(row_num) else {
+        return (ws.default_row_height / 0.75).to_i32()
+    }
+    let (found, idx) = row_lower_bound(ws.rows.view_of(), r)
+    if found {
+        let row = ws.rows[idx]
+        if row.hidden && anchor != ObjectPosition.MoveAndSizeAfter {
+            return 0
+        }
+        return (row.height / 0.75).to_i32()
+    }
+
+    (ws.default_row_height / 0.75).to_i32()
+}
+
+/// Calcula los vértices `from`/`to` y posición absoluta en píxeles de un objeto VML
+/// (`worksheet.c: _worksheet_position_object_pixels` y `_worksheet_position_vml_object`).
+priv fn worksheet_position_vml_object(ws: WorksheetData, mut vml_obj: VmlObj) {
+    let anchor = ObjectPosition.DontMoveDontSize
+    let ignore_anchor = ObjectPosition.Default
+
+    let col_start: u16 = vml_obj.start_col
+    let row_start: u32 = vml_obj.start_row
+    let x1: i32 = vml_obj.x_offset
+    let y1: i32 = vml_obj.y_offset
+    let width: f64 = vml_obj.width.to_f64()
+    let height: f64 = vml_obj.height.to_f64()
+
+    while x1 < 0 && col_start > 0 {
+        x1 += worksheet_size_col(ws, col_start - 1, ignore_anchor)
+        col_start -= 1
+    }
+
+    while y1 < 0 && row_start > 0 {
+        y1 += worksheet_size_row(ws, row_start - 1, ignore_anchor)
+        row_start -= 1
+    }
+
+    if x1 < 0 {
+        x1 = 0
+    }
+    if y1 < 0 {
+        y1 = 0
+    }
+
+    let x_abs: u64 = 0
+    if ws.col_size_changed {
+        for i in 0..col_start.to_u64() {
+            x_abs += worksheet_size_col(ws, i.to_u16(), ignore_anchor).to_u64()
+        }
+    } else {
+        x_abs += ws.default_col_pixels.to_u64() * col_start.to_u64()
+    }
+    x_abs += x1.to_u64()
+
+    let y_abs: u64 = 0
+    if ws.row_size_changed {
+        for i in 0..row_start.to_u64() {
+            y_abs += worksheet_size_row(ws, i.to_u32(), ignore_anchor).to_u64()
+        }
+    } else {
+        y_abs += ws.default_row_pixels.to_u64() * row_start.to_u64()
+    }
+    y_abs += y1.to_u64()
+
+    while x1 >= worksheet_size_col(ws, col_start, anchor) {
+        let cw = worksheet_size_col(ws, col_start, ignore_anchor)
+        if cw <= 0 {
+            break
+        }
+        x1 -= cw
+        col_start += 1
+    }
+
+    while y1 >= worksheet_size_row(ws, row_start, anchor) {
+        let rh = worksheet_size_row(ws, row_start, ignore_anchor)
+        if rh <= 0 {
+            break
+        }
+        y1 -= rh
+        row_start += 1
+    }
+
+    let col_end: u16 = col_start
+    let row_end: u32 = row_start
+
+    if worksheet_size_col(ws, col_start, anchor) > 0 {
+        width += x1.to_f64()
+    }
+    if worksheet_size_row(ws, row_start, anchor) > 0 {
+        height += y1.to_f64()
+    }
+
+    while width >= worksheet_size_col(ws, col_end, anchor).to_f64() && col_end < LXW_COL_MAX {
+        let cw = worksheet_size_col(ws, col_end, anchor).to_f64()
+        if cw <= 0.0 {
+            break
+        }
+        width -= cw
+        col_end += 1
+    }
+
+    while height >= worksheet_size_row(ws, row_end, anchor).to_f64() && row_end < LXW_ROW_MAX {
+        let rh = worksheet_size_row(ws, row_end, anchor).to_f64()
+        if rh <= 0.0 {
+            break
+        }
+        height -= rh
+        row_end += 1
+    }
+
+    vml_obj.from = drawing_coords_new(col_start.to_u32(), row_start, x1.to_f64(), y1.to_f64())
+    vml_obj.to = drawing_coords_new(col_end.to_u32(), row_end, width, height)
+    vml_obj.col_absolute = x_abs
+    vml_obj.row_absolute = y_abs
+}
+
+/// Calcula los parámetros de posición por defecto de un comentario respecto a su celda
+/// (`worksheet.c: _get_comment_params`).
+priv fn default_comment_geometry(row: Row, col: Col) -> (Row, Col, i32, i32) {
+    let y_offset: i32 = if row == 0 {
+        2
+    } else if row == LXW_ROW_MAX - 3 || row == LXW_ROW_MAX - 2 {
+        16
+    } else if row == LXW_ROW_MAX - 1 {
+        14
+    } else {
+        10
+    }
+
+    let x_offset: i32 = if col >= LXW_COL_MAX - 3 {
+        49
+    } else {
+        15
+    }
+
+    let start_row: Row = if row == 0 {
+        0
+    } else if row == LXW_ROW_MAX - 3 {
+        LXW_ROW_MAX - 7
+    } else if row == LXW_ROW_MAX - 2 {
+        LXW_ROW_MAX - 6
+    } else if row == LXW_ROW_MAX - 1 {
+        LXW_ROW_MAX - 5
+    } else {
+        row - 1
+    }
+
+    let start_col: Col = if col == LXW_COL_MAX - 3 {
+        LXW_COL_MAX - 6
+    } else if col == LXW_COL_MAX - 2 {
+        LXW_COL_MAX - 5
+    } else if col == LXW_COL_MAX - 1 {
+        LXW_COL_MAX - 4
+    } else {
+        col + 1
+    }
+
+    (start_row, start_col, x_offset, y_offset)
+}
+
+/// Construye `CommentObj` y `VmlObj` posicionados para una celda de comentario.
+priv fn build_comment_and_vml(
+    ws: WorksheetData,
+    row: Row,
+    col: Col,
+    text: str,
+    author: Option<str>,
+) -> (CommentObj, VmlObj) {
+    let (start_row, start_col, x_offset, y_offset) = default_comment_geometry(row, col)
+
+    let c_obj = comment_obj_new(row, col, text)
+    c_obj.start_row = start_row
+    c_obj.start_col = start_col
+    c_obj.x_offset = x_offset
+    c_obj.y_offset = y_offset
+    c_obj.author = author.clone()
+
+    let v_obj = vml_obj_new_comment(row, col, text)
+    v_obj.start_row = start_row
+    v_obj.start_col = start_col
+    v_obj.x_offset = x_offset
+    v_obj.y_offset = y_offset
+    v_obj.width = 128
+    v_obj.height = 74
+    v_obj.font_size = 8.0
+    v_obj.font_family = 2
+    v_obj.author = author.clone()
+
+    worksheet_position_vml_object(ws, mut v_obj)
+    (c_obj, v_obj)
+}
+
+/// Convierte las celdas de `ws.comments` en `CommentObj` + `VmlObj`, calcula sus anclajes,
+/// asigna `vml_shape_id`/`vml_data_id_str` y registra las relaciones `/vmlDrawing` y `/comments`
+/// (`worksheet.c: lxw_worksheet_prepare_vml_objects`).
+priv fn worksheet_prepare_vml_objects(
+    mut ws: WorksheetData,
+    vml_data_id: u32,
+    vml_shape_id: u32,
+    vml_drawing_id: u32,
+    comment_id: u32,
+) -> u32 {
+    ws.comment_objs.clear()
+    ws.vml_comment_objs.clear()
+
+    let comment_count: u32 = 0
+    for r_idx in 0..ws.comments.len() {
+        for c_idx in 0..ws.comments[r_idx].cells.len() {
+            let cell = ws.comments[r_idx].cells[c_idx]
+            if cell.value is CellValue.Comment { text, author } {
+                let (c_obj, v_obj) = build_comment_and_vml(
+                    ws,
+                    cell.row_num,
+                    cell.col_num,
+                    text,
+                    author,
+                )
+                ws.comment_objs.push(move c_obj)
+                ws.vml_comment_objs.push(move v_obj)
+                comment_count += 1
+            }
+        }
+    }
+
+    ws.external_vml_comment_link = .Some(RelTuple {
+        rel_type: "/vmlDrawing",
+        target: "../drawings/vmlDrawing${vml_drawing_id}.vml",
+        target_mode: "",
+    })
+
+    if ws.has_comments {
+        ws.external_comment_link = .Some(RelTuple {
+            rel_type: "/comments",
+            target: "../comments${comment_id}.xml",
+            target_mode: "",
+        })
+    }
+
+    let blocks = comment_count / 1024
+    let data_id_str = ""
+    for i in 0..=blocks {
+        let tmp_id = vml_data_id + i
+        std.text.push_u64(mut data_id_str, tmp_id.to_u64())
+        data_id_str.push(",")
+    }
+
+    ws.vml_shape_id = vml_shape_id
+    ws.vml_data_id_str = .Some(data_id_str)
+
+    comment_count
+}
+
+/// Prepara los objetos VML y de comentarios de todas las hojas del libro
+/// (`workbook.c: _prepare_vml`).
+priv fn workbook_prepare_vml(mut wb: WorkbookData) {
+    let comment_id: u32 = 0
+    let vml_drawing_id: u32 = 0
+    let vml_data_id: u32 = 1
+    let vml_shape_id: u32 = 1024
+    let any_vml = wb.has_vml
+    let any_comments = wb.has_comments
+    let total_comments: u16 = wb.comment_count
+
+    for i in 0..wb.sheets.len() {
+        let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>
+            if ws.has_vml {
+                any_vml = true
+                if ws.has_comments {
+                    total_comments += 1
+                    comment_id += 1
+                    any_comments = true
+                }
+                vml_drawing_id += 1
+
+                let count = worksheet_prepare_vml_objects(
+                    mut ws,
+                    vml_data_id,
+                    vml_shape_id,
+                    vml_drawing_id,
+                    comment_id,
+                )
+
+                let blocks = (1024 + count) / 1024
+                vml_data_id += blocks
+                vml_shape_id += 1024 * blocks
+            }
+        })
+    }
+
+    wb.has_vml = any_vml
+    wb.has_comments = any_comments
+    wb.comment_count = total_comments
+}

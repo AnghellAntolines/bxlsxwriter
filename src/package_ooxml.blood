@@ -89,6 +89,7 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
     workbook_prepare_format_properties(mut wb)
     workbook_prepare_defined_names(mut wb)
     workbook_prepare_tables(mut wb)
+    workbook_prepare_vml(mut wb)
 
     LxwErrorCode.NoError
 }
@@ -146,6 +147,14 @@ priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
 
     for table_idx in 1..=table_count {
         content_types_add_table_name(mut ct, "/xl/tables/table${table_idx}.xml")
+    }
+
+    if wb.has_vml {
+        content_types_add_vml_name(mut ct)
+    }
+
+    for comment_idx in 1..=wb.comment_count {
+        content_types_add_comment_name(mut ct, "/xl/comments${comment_idx}.xml")
     }
 
     if sst_string_count(wb.sst) > 0 {
@@ -342,8 +351,70 @@ priv fn write_table_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCo
     }
 }
 
-/// Genera y agrega `xl/worksheets/_rels/sheetN.xml.rels` para hojas con hipervínculos externos o tablas
-/// (`packager.c: _write_worksheet_rels_file`).
+/// Genera y agrega los archivos `xl/drawings/vmlDrawingN.vml` al paquete ZIP (`packager.c: _write_vml_files`).
+priv fn write_vml_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let vml_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                if !ws.has_vml {
+                    continue
+                }
+                let vml = vml_new()
+                for j in 0..ws.vml_comment_objs.len() {
+                    if ws.vml_comment_objs.get_cloned(j) is .Some(obj) {
+                        vml.comment_objs.push(move obj)
+                    }
+                }
+                vml.vml_shape_id = ws.vml_shape_id
+                vml.comment_display_default = ws.comment_display_default
+                vml.vml_data_id_str = ws.vml_data_id_str.clone()
+
+                let bytes = vml_assemble_xml_file(vml)
+                zip_add_or_fail(
+                    mut z,
+                    "xl/drawings/vmlDrawing${vml_index}.vml",
+                    bytes.view_of(),
+                )?
+                vml_index += 1
+            }
+        }
+    }
+}
+
+/// Genera y agrega los archivos `xl/commentsN.xml` al paquete ZIP (`packager.c: _write_comment_files`).
+priv fn write_comment_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let comment_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                if !ws.has_comments {
+                    continue
+                }
+                let c = comment_new()
+                for j in 0..ws.comment_objs.len() {
+                    if ws.comment_objs.get_cloned(j) is .Some(obj) {
+                        c.comment_objs.push(move obj)
+                    }
+                }
+                c.comment_author = ws.comment_author.clone()
+
+                let bytes = comment_assemble_xml_file(mut c)
+                zip_add_or_fail(
+                    mut z,
+                    "xl/comments${comment_index}.xml",
+                    bytes.view_of(),
+                )?
+                comment_index += 1
+            }
+        }
+    }
+}
+
+/// Genera y agrega `xl/worksheets/_rels/sheetN.xml.rels` para hojas con hipervínculos externos, tablas,
+/// VML o comentarios (`packager.c: _write_worksheet_rels_file`).
 priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
     let ws_index: u32 = 1
 
@@ -351,7 +422,11 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
         if wb.sheets.get_view(i) is .Some(sheet_ref) {
             match sheet_ref {
                 SheetRef.Worksheet(ws) => {
-                    if !ws.external_hyperlinks.is_empty() || !ws.external_table_links.is_empty() {
+                    let has_rels = !ws.external_hyperlinks.is_empty()
+                        || !ws.external_table_links.is_empty()
+                        || ws.external_vml_comment_link.is_some()
+                        || ws.external_comment_link.is_some()
+                    if has_rels {
                         let rels = relationships_new()
                         for j in 0..ws.external_hyperlinks.len() {
                             let rel = ws.external_hyperlinks[j]
@@ -362,6 +437,14 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
                                 rel.target_mode,
                             )
                         }
+                        if ws.external_vml_comment_link is .Some(vml_rel) {
+                            relationships_add_worksheet(
+                                mut rels,
+                                vml_rel.rel_type,
+                                vml_rel.target,
+                                vml_rel.target_mode,
+                            )
+                        }
                         for j in 0..ws.external_table_links.len() {
                             let rel = ws.external_table_links[j]
                             relationships_add_worksheet(
@@ -369,6 +452,14 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
                                 rel.rel_type,
                                 rel.target,
                                 rel.target_mode,
+                            )
+                        }
+                        if ws.external_comment_link is .Some(comment_rel) {
+                            relationships_add_worksheet(
+                                mut rels,
+                                comment_rel.rel_type,
+                                comment_rel.target,
+                                comment_rel.target_mode,
                             )
                         }
                         let bytes = relationships_assemble_xml_file(rels)
@@ -464,6 +555,8 @@ priv fn workbook_package(mut wb: WorkbookData) -> std.bytes.Bytes fails { LxwErr
     write_custom_file(mut z, wb)?
     write_theme_file(mut z)?
     write_styles_file(mut z, wb)?
+    write_vml_files(mut z, wb)?
+    write_comment_files(mut z, wb)?
     write_table_files(mut z, wb)?
     write_worksheet_rels_files(mut z, wb)?
     write_core_file(mut z, wb)?
