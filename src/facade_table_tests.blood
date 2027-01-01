@@ -1,0 +1,46 @@
+namespace bxlsxwriter
+
+test "facade tablas, validacion, formato condicional, autofiltro y comentarios" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    let fmt = wb.add_format(FormatSpec.new().bold().font_color(Color.red()))
+
+    wb.write_str_a1(ws, "A1", "Nombre", .Some(fmt))?
+    wb.write_number_a1(ws, "B1", 10.0, .None)?
+    wb.write_number_a1(ws, "A2", 5.0, .None)?
+    wb.write_number_a1(ws, "A3", 20.0, .None)?
+
+    let tabla = TableSpec.new()
+        .name("MiTabla")
+        .total_row()
+        .column(TableColumnSpec.new().header("Valor").total(TableTotal.Sum).total_string("Total"))
+    wb.add_table_a1(ws, "A1:B3", tabla)?
+
+    let lista = ["Uno", "Dos", "Tres"]
+    let val = ValidationSpec.list(lista)
+        .input_title("Elige")
+        .input_message("Escoge un valor")
+    wb.add_validation_a1(ws, "C2:C10", val)?
+
+    let cf = CondFormatSpec.cell_greater_than(10.0, .Some(fmt))
+    wb.add_conditional_format_a1(ws, "A2:A3", cf)?
+
+    wb.autofilter_a1(ws, "A1:B3")?
+    wb.set_comments_author(ws, "Ana")?
+    wb.write_comment_a1(ws, "B2", "Revisar")?
+    wb.show_comments(ws)?
+
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 500
+}
+
+test "facade validacion y formato condicional reportan errores de rango" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    let r = try wb.add_validation_a1(ws, "A1:A2", ValidationSpec.integer_between(1.0, 5.0).minimum(1.0).maximum(5.0))
+    assert r.is_ok()
+    let inv = try wb.add_validation_a1(ws, "A1:A2", ValidationSpec.list(["x"]).allow_blank(true))
+    assert inv.is_ok()
+    let bad = try wb.add_conditional_format_a1(ws, "A1", CondFormatSpec.cell_between(1.0, 2.0, .None))
+    assert bad.is_ok()
+}

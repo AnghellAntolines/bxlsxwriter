@@ -221,30 +221,7 @@ priv fn write_sheet_protection(mut w: XmlWriter, protect: Protection) {
 /// (`worksheet.c: _worksheet_write_auto_filter`, `_worksheet_write_filter_column`).
 /// Nota: la Fase 3 ampliará las reglas detalladas de filtro (`filter_list`, `customFilters`, `filters`).
 priv fn write_auto_filter(mut w: XmlWriter, ws: WorksheetData) {
-    if !ws.autofilter.in_use {
-        return
-    }
-
-    let range_ref = rowcol_to_range(
-        ws.autofilter.first_row,
-        ws.autofilter.first_col,
-        ws.autofilter.last_row,
-        ws.autofilter.last_col,
-    )
-    let attrs = Vec.with_capacity(1)
-    attrs.push(xml_attr_str("ref", range_ref))
-
-    if ws.autofilter.has_rules && !ws.filter_rules.is_empty() {
-        xml_start_tag(mut w, "autoFilter", attrs)
-        for rule in ws.filter_rules {
-            let col_attrs = Vec.with_capacity(1)
-            col_attrs.push(xml_attr_int("colId", rule.col.to_i32()))
-            xml_empty_tag(mut w, "filterColumn", col_attrs)
-        }
-        xml_end_tag(mut w, "autoFilter")
-    } else {
-        xml_empty_tag(mut w, "autoFilter", attrs)
-    }
+    write_auto_filter_xml(mut w, ws)
 }
 
 /// Traduce el código numérico de `IgnoreError` (`1..=9`) al nombre de atributo OOXML en `<ignoredError>`.
@@ -309,19 +286,15 @@ priv fn write_ignored_errors(mut w: XmlWriter, ws: WorksheetData) {
 /// Escribe `<conditionalFormatting>` (`worksheet.c: _worksheet_write_conditional_formats`).
 /// Nota: en Fase 2 `ConditionalFormatRef` solo contiene `sqref`; la emisión completa de reglas
 /// `<cfRule>` se implementará en Fase 3 al ampliar el modelo de formato condicional.
-priv fn write_conditional_formats(_w: XmlWriter, ws: WorksheetData) {
-    if ws.conditional_formats.is_empty() {
-        return
-    }
+priv fn write_conditional_formats(mut w: XmlWriter, ws: WorksheetData) {
+    write_conditional_formats_xml(mut w, ws)
 }
 
 /// Escribe `<dataValidations>` (`worksheet.c: _worksheet_write_data_validations`).
 /// Nota: en Fase 2 `DataValidationRef` solo contiene `sqref`; la emisión completa de elementos
 /// `<dataValidation>` se implementará en Fase 3 al ampliar el modelo de validaciones.
-priv fn write_data_validations(_w: XmlWriter, ws: WorksheetData) {
-    if ws.data_validations.is_empty() {
-        return
-    }
+priv fn write_data_validations(mut w: XmlWriter, ws: WorksheetData) {
+    write_data_validations_xml(mut w, ws)
 }
 
 /// Escribe el elemento `<drawing r:id="..."/>` si la hoja tiene dibujos o gráficos asociados
@@ -417,10 +390,8 @@ priv fn write_table_parts(mut w: XmlWriter, mut ws: WorksheetData) {
 
 /// Escribe el elemento `<extLst>` para barras de datos 2010 (`worksheet.c: _worksheet_write_ext_list`).
 /// Nota: solo se emitirá en Fase 3 cuando `conditional_formats` soporte `data_bar_2010`.
-priv fn write_ext_list(_w: XmlWriter, ws: WorksheetData) {
-    if ws.data_bar_2010_index == 0 {
-        return
-    }
+priv fn write_ext_list(mut w: XmlWriter, ws: WorksheetData) {
+    write_conditional_ext_list_xml(mut w, ws)
 }
 
 /// Escribe `<sheetData/>` o `<sheetData>...</sheetData>` con todas las filas y celdas
@@ -453,8 +424,8 @@ priv fn worksheet_assemble_xml_file(mut ws: WorksheetData, formats: [Format]) ->
     write_sheet_protection(mut w, ws.protection)
     write_auto_filter(mut w, ws)
     write_merge_cells(mut w, ws)
-    write_conditional_formats(w, ws)
-    write_data_validations(w, ws)
+    write_conditional_formats(mut w, ws)
+    write_data_validations(mut w, ws)
     write_hyperlinks(mut w, mut ws)
     write_print_options(mut w, ws)
     write_page_margins(mut w, ws)
@@ -468,7 +439,7 @@ priv fn worksheet_assemble_xml_file(mut ws: WorksheetData, formats: [Format]) ->
     write_legacy_drawing_hf(mut w, mut ws)
     write_picture(mut w, mut ws)
     write_table_parts(mut w, mut ws)
-    write_ext_list(w, ws)
+    write_ext_list(mut w, ws)
     xml_end_tag(mut w, "worksheet")
 
     xml_writer_into_bytes(move w)

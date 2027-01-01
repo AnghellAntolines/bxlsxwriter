@@ -598,3 +598,8 @@ priv fn worksheet_set_default_row(mut ws: WorksheetData, height: f64, hide_unuse
 priv fn worksheet_set_comments_author(mut ws: WorksheetData, author: str) {
     ws.comment_author = .Some(author.clone())
 }
+
+/// Hace visibles los comentarios de la hoja salvo los ocultados explícitamente (`worksheet.c: worksheet_show_comments`).
+priv fn worksheet_show_comments(mut ws: WorksheetData) {
+    ws.comment_display_default = CommentDisplayType.Visible
+}

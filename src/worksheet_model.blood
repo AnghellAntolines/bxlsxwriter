@@ -265,8 +265,8 @@ priv struct WorksheetData {
 
     priv merged_ranges: Vec<MergedRange>,
     priv selections: Vec<Selection>,
-    priv data_validations: Vec<DataValidationRef>,
-    priv conditional_formats: Vec<ConditionalFormatRef>,
+    priv data_validations: Vec<DataValidationObj>,
+    priv conditional_formats: Vec<ConditionalFormatObj>,
     priv image_props: Vec<WorksheetObjectRef>,
     priv embedded_image_props: Vec<WorksheetObjectRef>,
     priv chart_data: Vec<WorksheetObjectRef>,
@@ -275,7 +275,7 @@ priv struct WorksheetData {
     priv table_count: u16,
     priv comment_objs: Vec<CommentObj>,
     priv vml_comment_objs: Vec<VmlObj>,
-    priv filter_rules: Vec<FilterRuleRef>,
+    priv filter_rules: Vec<Option<FilterRuleObj>>,
 
     priv drawing_rel_ids: Map<str, u32>,
     priv vml_drawing_rel_ids: Map<str, u32>,
@@ -542,8 +542,8 @@ priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> Worksheet
 
         merged_ranges: Vec.new<MergedRange>(),
         selections: Vec.new<Selection>(),
-        data_validations: Vec.new<DataValidationRef>(),
-        conditional_formats: Vec.new<ConditionalFormatRef>(),
+        data_validations: Vec.new<DataValidationObj>(),
+        conditional_formats: Vec.new<ConditionalFormatObj>(),
         image_props: Vec.new<WorksheetObjectRef>(),
         embedded_image_props: Vec.new<WorksheetObjectRef>(),
         chart_data: Vec.new<WorksheetObjectRef>(),
@@ -552,7 +552,7 @@ priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> Worksheet
         table_count: 0,
         comment_objs: Vec.new<CommentObj>(),
         vml_comment_objs: Vec.new<VmlObj>(),
-        filter_rules: Vec.new<FilterRuleRef>(),
+        filter_rules: Vec.new<Option<FilterRuleObj>>(),
 
         drawing_rel_ids: Map.new<str, u32>(),
         vml_drawing_rel_ids: Map.new<str, u32>(),

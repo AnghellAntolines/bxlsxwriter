@@ -1,0 +1,480 @@
+namespace bxlsxwriter
+
+// Validación de datos de hoja de cálculo (`worksheet.c` líneas 1517-1569, 5886-6060, 11212-11490).
+
+/// Longitud máxima de títulos de validación (`worksheet.c: LXW_VALIDATION_MAX_TITLE_LENGTH`).
+priv const LXW_VALIDATION_MAX_TITLE_LENGTH: u64 = 32
+
+/// Longitud máxima de mensajes y listas de validación (`worksheet.c: LXW_VALIDATION_MAX_STRING_LENGTH`).
+priv const LXW_VALIDATION_MAX_STRING_LENGTH: u64 = 255
+
+/// Tipo de validación de datos (`worksheet.h: enum lxw_validation_types`).
+@derive(Copy, Eq)
+priv enum DataValidationType {
+    None,
+    Integer,
+    IntegerFormula,
+    Decimal,
+    DecimalFormula,
+    List,
+    ListFormula,
+    Date,
+    DateFormula,
+    DateNumber,
+    Time,
+    TimeFormula,
+    TimeNumber,
+    Length,
+    LengthFormula,
+    CustomFormula,
+    Any,
+}
+
+/// Criterio de comparación de validación (`worksheet.h: enum lxw_validation_criteria`).
+@derive(Copy, Eq)
+priv enum DataValidationCriteria {
+    None,
+    Between,
+    NotBetween,
+    EqualTo,
+    NotEqualTo,
+    GreaterThan,
+    LessThan,
+    GreaterThanOrEqualTo,
+    LessThanOrEqualTo,
+}
+
+/// Interruptor tri-estado de validación (`worksheet.h: enum lxw_validation_boolean`).
+@derive(Copy, Eq)
+priv enum ValidationBoolean {
+    Default,
+    Off,
+    On,
+}
+
+/// Tipo de alerta de error (`worksheet.h: enum lxw_validation_error_types`).
+@derive(Copy, Eq)
+priv enum ValidationErrorType {
+    Stop,
+    Warning,
+    Information,
+}
+
+/// Opciones de validación de datos configuradas por el usuario (`worksheet.h: struct lxw_data_validation`).
+priv struct DataValidation {
+    priv validate: DataValidationType,
+    priv criteria: DataValidationCriteria,
+    priv ignore_blank: ValidationBoolean,
+    priv show_input: ValidationBoolean,
+    priv show_error: ValidationBoolean,
+    priv error_type: ValidationErrorType,
+    priv dropdown: ValidationBoolean,
+    priv value_number: f64,
+    priv value_formula: Option<str>,
+    priv value_list: Vec<str>,
+    priv value_datetime: Option<DateTime>,
+    priv minimum_number: f64,
+    priv minimum_formula: Option<str>,
+    priv minimum_datetime: Option<DateTime>,
+    priv maximum_number: f64,
+    priv maximum_formula: Option<str>,
+    priv maximum_datetime: Option<DateTime>,
+    priv input_title: Option<str>,
+    priv input_message: Option<str>,
+    priv error_title: Option<str>,
+    priv error_message: Option<str>,
+}
+
+/// Crea una validación con los valores por defecto de `calloc` en C.
+priv fn data_validation_new() -> DataValidation {
+    DataValidation {
+        validate: DataValidationType.None,
+        criteria: DataValidationCriteria.None,
+        ignore_blank: ValidationBoolean.Default,
+        show_input: ValidationBoolean.Default,
+        show_error: ValidationBoolean.Default,
+        error_type: ValidationErrorType.Stop,
+        dropdown: ValidationBoolean.Default,
+        value_number: 0.0,
+        value_formula: .None,
+        value_list: Vec.new<str>(),
+        value_datetime: .None,
+        minimum_number: 0.0,
+        minimum_formula: .None,
+        minimum_datetime: .None,
+        maximum_number: 0.0,
+        maximum_formula: .None,
+        maximum_datetime: .None,
+        input_title: .None,
+        input_message: .None,
+        error_title: .None,
+        error_message: .None,
+    }
+}
+
+/// Validación ya validada y copiada al modelo de la hoja (`worksheet.h: struct lxw_data_val_obj`).
+priv struct DataValidationObj {
+    priv validate: DataValidationType,
+    priv criteria: DataValidationCriteria,
+    priv ignore_blank: bool,
+    priv show_input: bool,
+    priv show_error: bool,
+    priv error_type: ValidationErrorType,
+    priv hide_dropdown: bool,
+    priv value_number: f64,
+    priv value_formula: Option<str>,
+    priv maximum_number: f64,
+    priv maximum_formula: Option<str>,
+    priv input_title: Option<str>,
+    priv input_message: Option<str>,
+    priv error_title: Option<str>,
+    priv error_message: Option<str>,
+    priv sqref: str,
+}
+
+/// Copia una cadena opcional eliminando el `=` inicial como `lxw_strdup_formula`.
+priv fn validation_copy_text(opt: Option<str>) -> Option<str> {
+    match opt {
+        .Some(s) => .Some(strip_leading_equals(s)),
+        .None => .None,
+    }
+}
+
+/// Calcula la longitud de una lista de validación incluyendo comas (`worksheet.c: _validation_list_length`).
+priv fn validation_list_length(list: [str]) -> u64 {
+    if list.len() == 0 {
+        return 0
+    }
+    let length: u64 = 0
+    for i in 0..list.len() {
+        length += 1 + utf16_strlen(list[i])
+    }
+    length - 1
+}
+
+/// Convierte una lista en CSV entrecomillado (`worksheet.c: _validation_list_to_csv`).
+priv fn validation_list_to_csv(list: [str]) -> str {
+    let out = ""
+    out.push("\"")
+    if list.len() > 0 {
+        out.push(list[0].clone())
+        for i in 1..list.len() {
+            out.push(",")
+            out.push(list[i].clone())
+        }
+    }
+    out.push("\"")
+    out
+}
+
+/// Añade una validación al rango indicado (`worksheet.c: worksheet_data_validation_range`).
+priv fn worksheet_data_validation_range(
+    mut ws: WorksheetData,
+    first_row_in: Row,
+    first_col_in: Col,
+    last_row_in: Row,
+    last_col_in: Col,
+    validation: DataValidation,
+) -> LxwErrorCode {
+    if validation.validate == DataValidationType.Any
+        && validation.input_title.is_none()
+        && validation.input_message.is_none() {
+        return LxwErrorCode.NoError
+    }
+
+    let is_formula = match validation.validate {
+        DataValidationType.IntegerFormula
+        | DataValidationType.DecimalFormula
+        | DataValidationType.ListFormula
+        | DataValidationType.LengthFormula
+        | DataValidationType.DateFormula
+        | DataValidationType.TimeFormula
+        | DataValidationType.CustomFormula => true,
+        _ => false,
+    }
+
+    let has_criteria = match validation.validate {
+        DataValidationType.List
+        | DataValidationType.ListFormula
+        | DataValidationType.Any
+        | DataValidationType.CustomFormula => false,
+        _ => true,
+    }
+
+    if has_criteria && validation.criteria == DataValidationCriteria.None {
+        return LxwErrorCode.ParameterValidation
+    }
+
+    let is_between = has_criteria
+        && (validation.criteria == DataValidationCriteria.Between
+            || validation.criteria == DataValidationCriteria.NotBetween)
+
+    if is_formula {
+        if is_between {
+            if validation.minimum_formula.is_none() || validation.maximum_formula.is_none() {
+                return LxwErrorCode.ParameterValidation
+            }
+        } else if validation.value_formula.is_none() {
+            return LxwErrorCode.ParameterValidation
+        }
+    }
+
+    if validation.input_title is .Some(t) && utf16_strlen(t) > LXW_VALIDATION_MAX_TITLE_LENGTH {
+        return LxwErrorCode.String32LengthExceeded
+    }
+    if validation.error_title is .Some(t) && utf16_strlen(t) > LXW_VALIDATION_MAX_TITLE_LENGTH {
+        return LxwErrorCode.String32LengthExceeded
+    }
+    if validation.input_message is .Some(t) && utf16_strlen(t) > LXW_VALIDATION_MAX_STRING_LENGTH {
+        return LxwErrorCode.String255LengthExceeded
+    }
+    if validation.error_message is .Some(t) && utf16_strlen(t) > LXW_VALIDATION_MAX_STRING_LENGTH {
+        return LxwErrorCode.String255LengthExceeded
+    }
+
+    if validation.validate == DataValidationType.List {
+        let length = validation_list_length(validation.value_list.view_of())
+        if length == 0 {
+            return LxwErrorCode.ParameterValidation
+        }
+        if length > LXW_VALIDATION_MAX_STRING_LENGTH {
+            return LxwErrorCode.String255LengthExceeded
+        }
+    }
+
+    let first_row = first_row_in
+    let last_row = last_row_in
+    if first_row > last_row {
+        let tmp = last_row
+        last_row = first_row
+        first_row = tmp
+    }
+    let first_col = first_col_in
+    let last_col = last_col_in
+    if first_col > last_col {
+        let tmp = last_col
+        last_col = first_col
+        first_col = tmp
+    }
+
+    let err = worksheet_check_dimensions(mut ws, last_row, last_col, true, true)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let sqref = if first_row == last_row && first_col == last_col {
+        rowcol_to_cell(first_row, first_col)
+    } else {
+        rowcol_to_range(first_row, first_col, last_row, last_col)
+    }
+
+    let value_number = validation.value_number
+    let min_number = validation.minimum_number
+    let max_number = validation.maximum_number
+
+    let mut_value_formula: Option<str> = validation.value_formula
+    let mut_max_formula: Option<str> = validation.maximum_formula
+    if is_formula && is_between {
+        mut_value_formula = validation.minimum_formula
+        mut_max_formula = validation.maximum_formula
+    }
+    let cloned_value_formula = validation_copy_text(mut_value_formula)
+    let cloned_max_formula = validation_copy_text(mut_max_formula)
+
+    let final_value_number = if is_between { min_number } else { value_number }
+
+    let use_datetime = validation.validate == DataValidationType.Date
+        || validation.validate == DataValidationType.Time
+    let computed_value_number = if use_datetime {
+        if is_between {
+            match validation.minimum_datetime {
+                .Some(dt) => datetime_to_excel_date_with_epoch(dt, ws.use_1904_epoch),
+                .None => final_value_number,
+            }
+        } else {
+            match validation.value_datetime {
+                .Some(dt) => datetime_to_excel_date_with_epoch(dt, ws.use_1904_epoch),
+                .None => final_value_number,
+            }
+        }
+    } else {
+        final_value_number
+    }
+
+    let computed_max_number = if use_datetime && is_between {
+        match validation.maximum_datetime {
+            .Some(dt) => datetime_to_excel_date_with_epoch(dt, ws.use_1904_epoch),
+            .None => max_number,
+        }
+    } else {
+        max_number
+    }
+
+    let value_formula: Option<str> = if validation.validate == DataValidationType.List {
+        .Some(validation_list_to_csv(validation.value_list.view_of()))
+    } else {
+        cloned_value_formula
+    }
+
+    let obj = DataValidationObj {
+        validate: validation.validate,
+        criteria: if has_criteria { validation.criteria } else { DataValidationCriteria.None },
+        ignore_blank: validation.ignore_blank != ValidationBoolean.Off,
+        show_input: validation.show_input != ValidationBoolean.Off,
+        show_error: validation.show_error != ValidationBoolean.Off,
+        error_type: validation.error_type,
+        hide_dropdown: validation.dropdown == ValidationBoolean.Off,
+        value_number: computed_value_number,
+        value_formula: value_formula,
+        maximum_number: computed_max_number,
+        maximum_formula: cloned_max_formula,
+        input_title: validation_copy_text(validation.input_title),
+        input_message: validation_copy_text(validation.input_message),
+        error_title: validation_copy_text(validation.error_title),
+        error_message: validation_copy_text(validation.error_message),
+        sqref: sqref,
+    }
+
+    ws.data_validations.push(obj)
+    ws.num_validations += 1
+    LxwErrorCode.NoError
+}
+
+/// Añade una validación a una celda individual (`worksheet.c: worksheet_data_validation_cell`).
+priv fn worksheet_data_validation_cell(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    validation: DataValidation,
+) -> LxwErrorCode {
+    worksheet_data_validation_range(mut ws, row, col, row, col, validation)
+}
+
+/// Escribe `<formula1>` o `<formula2>` con texto (`worksheet.c: _worksheet_write_formula_str`).
+priv fn validation_write_formula_str(mut w: XmlWriter, tag: str, data: str) {
+    xml_data_element(mut w, tag, data, [])
+}
+
+/// Escribe `<formula1>` o `<formula2>` con número formateado (`worksheet.c: _worksheet_write_formula_num`).
+priv fn validation_write_formula_num(mut w: XmlWriter, tag: str, num: f64) {
+    xml_data_element(mut w, tag, format_dbl(num), [])
+}
+
+/// Escribe un elemento `<dataValidation>` (`worksheet.c: _worksheet_write_data_validation`).
+priv fn validation_write_one(mut w: XmlWriter, v: view DataValidationObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(16)
+
+    match v.validate {
+        DataValidationType.Integer | DataValidationType.IntegerFormula => attrs.push(xml_attr_str("type", "whole")),
+        DataValidationType.Decimal | DataValidationType.DecimalFormula => attrs.push(xml_attr_str("type", "decimal")),
+        DataValidationType.List | DataValidationType.ListFormula => attrs.push(xml_attr_str("type", "list")),
+        DataValidationType.Date | DataValidationType.DateFormula | DataValidationType.DateNumber => attrs.push(xml_attr_str("type", "date")),
+        DataValidationType.Time | DataValidationType.TimeFormula | DataValidationType.TimeNumber => attrs.push(xml_attr_str("type", "time")),
+        DataValidationType.Length | DataValidationType.LengthFormula => attrs.push(xml_attr_str("type", "textLength")),
+        DataValidationType.CustomFormula => attrs.push(xml_attr_str("type", "custom")),
+        _ => (),
+    }
+
+    let is_between = false
+    match v.criteria {
+        DataValidationCriteria.EqualTo => attrs.push(xml_attr_str("operator", "equal")),
+        DataValidationCriteria.NotEqualTo => attrs.push(xml_attr_str("operator", "notEqual")),
+        DataValidationCriteria.LessThan => attrs.push(xml_attr_str("operator", "lessThan")),
+        DataValidationCriteria.LessThanOrEqualTo => attrs.push(xml_attr_str("operator", "lessThanOrEqual")),
+        DataValidationCriteria.GreaterThan => attrs.push(xml_attr_str("operator", "greaterThan")),
+        DataValidationCriteria.GreaterThanOrEqualTo => attrs.push(xml_attr_str("operator", "greaterThanOrEqual")),
+        DataValidationCriteria.Between => is_between = true,
+        DataValidationCriteria.NotBetween => {
+            is_between = true
+            attrs.push(xml_attr_str("operator", "notBetween"))
+        },
+        _ => (),
+    }
+
+    if v.error_type == ValidationErrorType.Warning {
+        attrs.push(xml_attr_str("errorStyle", "warning"))
+    } else if v.error_type == ValidationErrorType.Information {
+        attrs.push(xml_attr_str("errorStyle", "information"))
+    }
+    if v.ignore_blank {
+        attrs.push(xml_attr_int("allowBlank", 1))
+    }
+    if v.hide_dropdown {
+        attrs.push(xml_attr_int("showDropDown", 1))
+    }
+    if v.show_input {
+        attrs.push(xml_attr_int("showInputMessage", 1))
+    }
+    if v.show_error {
+        attrs.push(xml_attr_int("showErrorMessage", 1))
+    }
+    if v.error_title is .Some(t) {
+        attrs.push(xml_attr_str("errorTitle", t))
+    }
+    if v.error_message is .Some(m) {
+        attrs.push(xml_attr_str("error", m))
+    }
+    if v.input_title is .Some(t) {
+        attrs.push(xml_attr_str("promptTitle", t))
+    }
+    if v.input_message is .Some(m) {
+        attrs.push(xml_attr_str("prompt", m))
+    }
+    attrs.push(xml_attr_str("sqref", v.sqref))
+
+    if v.validate == DataValidationType.Any {
+        xml_empty_tag(mut w, "dataValidation", attrs)
+        return
+    }
+
+    xml_start_tag(mut w, "dataValidation", attrs)
+
+    match v.validate {
+        DataValidationType.Integer
+        | DataValidationType.Decimal
+        | DataValidationType.Length
+        | DataValidationType.Date
+        | DataValidationType.Time
+        | DataValidationType.DateNumber
+        | DataValidationType.TimeNumber => {
+            validation_write_formula_num(mut w, "formula1", v.value_number)
+            if is_between {
+                validation_write_formula_num(mut w, "formula2", v.maximum_number)
+            }
+        },
+        DataValidationType.IntegerFormula
+        | DataValidationType.DecimalFormula
+        | DataValidationType.LengthFormula
+        | DataValidationType.DateFormula
+        | DataValidationType.TimeFormula
+        | DataValidationType.List
+        | DataValidationType.ListFormula
+        | DataValidationType.CustomFormula => {
+            if v.value_formula is .Some(f1) {
+                validation_write_formula_str(mut w, "formula1", f1)
+            }
+            if is_between && v.maximum_formula is .Some(f2) {
+                validation_write_formula_str(mut w, "formula2", f2)
+            }
+        },
+        _ => (),
+    }
+
+    xml_end_tag(mut w, "dataValidation")
+}
+
+/// Escribe `<dataValidations>` (`worksheet.c: _worksheet_write_data_validations`).
+priv fn write_data_validations_xml(mut w: XmlWriter, ws: WorksheetData) {
+    if ws.data_validations.is_empty() {
+        return
+    }
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_int("count", ws.data_validations.len().to_i32()))
+    xml_start_tag(mut w, "dataValidations", attrs)
+    for i in 0..ws.data_validations.len() {
+        if ws.data_validations.get_view(i) is .Some(v) {
+            validation_write_one(mut w, v)
+        }
+    }
+    xml_end_tag(mut w, "dataValidations")
+}

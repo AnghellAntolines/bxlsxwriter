@@ -1,0 +1,1266 @@
+namespace bxlsxwriter
+
+// Formato condicional de hoja de cálculo (`worksheet.c` líneas 4387-4450, 6081-7350, 11490-11837).
+
+/// Tipo de formato condicional (`worksheet.h: enum lxw_conditional_format_types`).
+@derive(Copy, Eq)
+priv enum ConditionalType {
+    None,
+    Cell,
+    Text,
+    TimePeriod,
+    Average,
+    Duplicate,
+    Unique,
+    Top,
+    Bottom,
+    Blanks,
+    NoBlanks,
+    Errors,
+    NoErrors,
+    Formula,
+    TwoColorScale,
+    ThreeColorScale,
+    DataBar,
+    IconSets,
+}
+
+/// Criterio de formato condicional (`worksheet.h: enum lxw_conditional_criteria`).
+@derive(Copy, Eq)
+priv enum ConditionalCriteria {
+    None,
+    EqualTo,
+    NotEqualTo,
+    GreaterThan,
+    LessThan,
+    GreaterThanOrEqualTo,
+    LessThanOrEqualTo,
+    Between,
+    NotBetween,
+    TextContaining,
+    TextNotContaining,
+    TextBeginsWith,
+    TextEndsWith,
+    TimeYesterday,
+    TimeToday,
+    TimeTomorrow,
+    TimeLast7Days,
+    TimeLastWeek,
+    TimeThisWeek,
+    TimeNextWeek,
+    TimeLastMonth,
+    TimeThisMonth,
+    TimeNextMonth,
+    AverageAbove,
+    AverageBelow,
+    AverageAboveOrEqual,
+    AverageBelowOrEqual,
+    Average1StdAbove,
+    Average1StdBelow,
+    Average2StdAbove,
+    Average2StdBelow,
+    Average3StdAbove,
+    Average3StdBelow,
+    TopOrBottomPercent,
+}
+
+/// Tipo de regla para escalas de color y barras de datos (`worksheet.h: enum lxw_conditional_format_rule_types`).
+@derive(Copy, Eq)
+priv enum ConditionalRuleType {
+    None,
+    Minimum,
+    Number,
+    Percent,
+    Percentile,
+    Formula,
+    Maximum,
+    AutoMin,
+    AutoMax,
+}
+
+/// Dirección de barra de datos (`worksheet.h: enum lxw_conditional_format_bar_direction`).
+@derive(Copy, Eq)
+priv enum ConditionalBarDirection {
+    Context,
+    RightToLeft,
+    LeftToRight,
+}
+
+/// Posición del eje de barra de datos (`worksheet.h: enum lxw_conditional_bar_axis_position`).
+@derive(Copy, Eq)
+priv enum ConditionalBarAxisPosition {
+    Automatic,
+    Midpoint,
+    None,
+}
+
+/// Estilo de conjunto de iconos (`worksheet.h: enum lxw_conditional_icon_types`).
+@derive(Copy, Eq)
+priv enum ConditionalIconStyle {
+    Icons3ArrowsColored,
+    Icons3ArrowsGray,
+    Icons3Flags,
+    Icons3TrafficLightsUnrimmed,
+    Icons3TrafficLightsRimmed,
+    Icons3Signs,
+    Icons3SymbolsCircled,
+    Icons3SymbolsUncircled,
+    Icons4ArrowsColored,
+    Icons4ArrowsGray,
+    Icons4RedToBlack,
+    Icons4Ratings,
+    Icons4TrafficLights,
+    Icons5ArrowsColored,
+    Icons5ArrowsGray,
+    Icons5Ratings,
+    Icons5Quarters,
+}
+
+/// Opciones de formato condicional configuradas por el usuario (`worksheet.h: struct lxw_conditional_format`).
+priv struct ConditionalFormatOptions {
+    priv format_type: ConditionalType,
+    priv criteria: ConditionalCriteria,
+    priv value: f64,
+    priv value_string: Option<str>,
+    priv format: Option<FormatId>,
+    priv min_value: f64,
+    priv min_value_string: Option<str>,
+    priv min_rule_type: ConditionalRuleType,
+    priv min_color: ColorRgb,
+    priv mid_value: f64,
+    priv mid_value_string: Option<str>,
+    priv mid_rule_type: ConditionalRuleType,
+    priv mid_color: ColorRgb,
+    priv max_value: f64,
+    priv max_value_string: Option<str>,
+    priv max_rule_type: ConditionalRuleType,
+    priv max_color: ColorRgb,
+    priv bar_color: ColorRgb,
+    priv bar_only: bool,
+    priv data_bar_2010: bool,
+    priv bar_solid: bool,
+    priv bar_negative_color: ColorRgb,
+    priv bar_border_color: ColorRgb,
+    priv bar_negative_border_color: ColorRgb,
+    priv bar_negative_color_same: bool,
+    priv bar_negative_border_color_same: bool,
+    priv bar_no_border: bool,
+    priv bar_direction: ConditionalBarDirection,
+    priv bar_axis_position: ConditionalBarAxisPosition,
+    priv bar_axis_color: ColorRgb,
+    priv icon_style: ConditionalIconStyle,
+    priv reverse_icons: bool,
+    priv icons_only: bool,
+    priv multi_range: Option<str>,
+    priv stop_if_true: bool,
+}
+
+/// Crea opciones de formato condicional con los valores de `calloc` en C.
+priv fn conditional_format_options_new() -> ConditionalFormatOptions {
+    ConditionalFormatOptions {
+        format_type: ConditionalType.None,
+        criteria: ConditionalCriteria.None,
+        value: 0.0,
+        value_string: .None,
+        format: .None,
+        min_value: 0.0,
+        min_value_string: .None,
+        min_rule_type: ConditionalRuleType.None,
+        min_color: LXW_COLOR_UNSET,
+        mid_value: 0.0,
+        mid_value_string: .None,
+        mid_rule_type: ConditionalRuleType.None,
+        mid_color: LXW_COLOR_UNSET,
+        max_value: 0.0,
+        max_value_string: .None,
+        max_rule_type: ConditionalRuleType.None,
+        max_color: LXW_COLOR_UNSET,
+        bar_color: LXW_COLOR_UNSET,
+        bar_only: false,
+        data_bar_2010: false,
+        bar_solid: false,
+        bar_negative_color: LXW_COLOR_UNSET,
+        bar_border_color: LXW_COLOR_UNSET,
+        bar_negative_border_color: LXW_COLOR_UNSET,
+        bar_negative_color_same: false,
+        bar_negative_border_color_same: false,
+        bar_no_border: false,
+        bar_direction: ConditionalBarDirection.Context,
+        bar_axis_position: ConditionalBarAxisPosition.Automatic,
+        bar_axis_color: LXW_COLOR_UNSET,
+        icon_style: ConditionalIconStyle.Icons3ArrowsColored,
+        reverse_icons: false,
+        icons_only: false,
+        multi_range: .None,
+        stop_if_true: false,
+    }
+}
+
+/// Formato condicional validado y almacenado (`worksheet.h: struct lxw_cond_format_obj`).
+priv struct ConditionalFormatObj {
+    priv format_type: ConditionalType,
+    priv criteria: ConditionalCriteria,
+    priv min_value: f64,
+    priv min_value_string: Option<str>,
+    priv min_rule_type: ConditionalRuleType,
+    priv min_color: ColorRgb,
+    priv mid_value: f64,
+    priv mid_value_string: Option<str>,
+    priv mid_rule_type: ConditionalRuleType,
+    priv mid_color: ColorRgb,
+    priv max_value: f64,
+    priv max_value_string: Option<str>,
+    priv max_rule_type: ConditionalRuleType,
+    priv max_color: ColorRgb,
+    priv data_bar_2010: bool,
+    priv auto_min: bool,
+    priv auto_max: bool,
+    priv bar_only: bool,
+    priv bar_solid: bool,
+    priv bar_negative_color_same: bool,
+    priv bar_negative_border_color_same: bool,
+    priv bar_no_border: bool,
+    priv bar_direction: ConditionalBarDirection,
+    priv bar_axis_position: ConditionalBarAxisPosition,
+    priv bar_color: ColorRgb,
+    priv bar_negative_color: ColorRgb,
+    priv bar_border_color: ColorRgb,
+    priv bar_negative_border_color: ColorRgb,
+    priv bar_axis_color: ColorRgb,
+    priv icon_style: ConditionalIconStyle,
+    priv reverse_icons: bool,
+    priv icons_only: bool,
+    priv stop_if_true: bool,
+    priv has_max: bool,
+    priv type_string: str,
+    priv guid: str,
+    priv format: Option<FormatId>,
+    priv dxf_index: i32,
+    priv dxf_priority: u32,
+    priv first_cell: str,
+    priv sqref: str,
+}
+
+/// Traduce el tipo de formato condicional a su nombre OOXML en reglas (`worksheet.c` type_strings).
+priv fn conditional_type_string(t: ConditionalType) -> str {
+    match t {
+        ConditionalType.Cell => "cellIs",
+        ConditionalType.Text => "containsText",
+        ConditionalType.TimePeriod => "timePeriod",
+        ConditionalType.Average => "aboveAverage",
+        ConditionalType.Duplicate => "duplicateValues",
+        ConditionalType.Unique => "uniqueValues",
+        ConditionalType.Top => "top10",
+        ConditionalType.Bottom => "top10",
+        ConditionalType.Blanks => "containsBlanks",
+        ConditionalType.NoBlanks => "notContainsBlanks",
+        ConditionalType.Errors => "containsErrors",
+        ConditionalType.NoErrors => "notContainsErrors",
+        ConditionalType.Formula => "expression",
+        ConditionalType.TwoColorScale => "colorScale",
+        ConditionalType.ThreeColorScale => "colorScale",
+        ConditionalType.DataBar => "dataBar",
+        ConditionalType.IconSets => "iconSet",
+        _ => "none",
+    }
+}
+
+/// Convierte un valor `ColorRgb` a `FFRRGGBB` hexadecimal mayúscula para XML.
+priv fn conditional_argb_hex(color: ColorRgb) -> str {
+    let buf = std.bytes.Bytes.with_capacity(8)
+    buf.push_str("FF")
+    buf.push_hex((color & LXW_COLOR_MASK).to_u64(), 6, std.enc.Case.Upper)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Convierte un número `u32` a hex mayúscula con ancho mínimo `width`.
+priv fn conditional_hex_u32(value: u32, width: u64) -> str {
+    let buf = std.bytes.Bytes.with_capacity(width)
+    buf.push_hex(value.to_u64(), width, std.enc.Case.Upper)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Valida y almacena un formato condicional en el rango indicado (`worksheet.c: worksheet_conditional_format_range`).
+priv fn worksheet_conditional_format_range(
+    mut ws: WorksheetData,
+    first_row_in: Row,
+    first_col_in: Col,
+    last_row_in: Row,
+    last_col_in: Col,
+    opts: ConditionalFormatOptions,
+) -> LxwErrorCode {
+    let first_row = first_row_in
+    let last_row = last_row_in
+    if first_row > last_row {
+        let tmp = last_row
+        last_row = first_row
+        first_row = tmp
+    }
+    let first_col = first_col_in
+    let last_col = last_col_in
+    if first_col > last_col {
+        let tmp = last_col
+        last_col = first_col
+        first_col = tmp
+    }
+
+    let err = worksheet_check_dimensions(mut ws, last_row, last_col, true, true)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    if opts.format_type == ConditionalType.None {
+        return LxwErrorCode.ParameterValidation
+    }
+
+    let sqref = if first_row == last_row && first_col == last_col {
+        rowcol_to_cell(first_row, first_col)
+    } else {
+        rowcol_to_range(first_row, first_col, last_row, last_col)
+    }
+
+    let final_sqref = if opts.multi_range is .Some(mr) {
+        if mr.len() >= 2080 {
+            return LxwErrorCode.ParameterValidation
+        }
+        mr.clone()
+    } else {
+        sqref
+    }
+
+    let obj = ConditionalFormatObj {
+        format_type: opts.format_type,
+        criteria: opts.criteria,
+        min_value: 0.0,
+        min_value_string: .None,
+        min_rule_type: ConditionalRuleType.None,
+        min_color: LXW_COLOR_UNSET,
+        mid_value: 0.0,
+        mid_value_string: .None,
+        mid_rule_type: ConditionalRuleType.None,
+        mid_color: LXW_COLOR_UNSET,
+        max_value: 0.0,
+        max_value_string: .None,
+        max_rule_type: ConditionalRuleType.None,
+        max_color: LXW_COLOR_UNSET,
+        data_bar_2010: false,
+        auto_min: false,
+        auto_max: false,
+        bar_only: false,
+        bar_solid: false,
+        bar_negative_color_same: false,
+        bar_negative_border_color_same: false,
+        bar_no_border: false,
+        bar_direction: ConditionalBarDirection.Context,
+        bar_axis_position: ConditionalBarAxisPosition.Automatic,
+        bar_color: 0x638EC6,
+        bar_negative_color: 0xFF0000,
+        bar_border_color: 0x638EC6,
+        bar_negative_border_color: 0xFF0000,
+        bar_axis_color: 0x000000,
+        icon_style: ConditionalIconStyle.Icons3ArrowsColored,
+        reverse_icons: false,
+        icons_only: false,
+        stop_if_true: opts.stop_if_true,
+        has_max: false,
+        type_string: conditional_type_string(opts.format_type),
+        guid: "",
+        format: opts.format,
+        dxf_index: LXW_PROPERTY_UNSET,
+        dxf_priority: 0,
+        first_cell: rowcol_to_cell(first_row, first_col),
+        sqref: final_sqref,
+    }
+
+    // Validar criterios según el tipo (worksheet.c: _validate_conditional_criteria).
+    match obj.format_type {
+        ConditionalType.Cell => {
+            match obj.criteria {
+                ConditionalCriteria.EqualTo
+                | ConditionalCriteria.NotEqualTo
+                | ConditionalCriteria.GreaterThan
+                | ConditionalCriteria.LessThan
+                | ConditionalCriteria.GreaterThanOrEqualTo
+                | ConditionalCriteria.LessThanOrEqualTo
+                | ConditionalCriteria.Between
+                | ConditionalCriteria.NotBetween => (),
+                _ => return LxwErrorCode.ParameterValidation,
+            }
+        },
+        ConditionalType.Text => {
+            match obj.criteria {
+                ConditionalCriteria.TextContaining
+                | ConditionalCriteria.TextNotContaining
+                | ConditionalCriteria.TextBeginsWith
+                | ConditionalCriteria.TextEndsWith => (),
+                _ => return LxwErrorCode.ParameterValidation,
+            }
+        },
+        ConditionalType.TimePeriod => {
+            match obj.criteria {
+                ConditionalCriteria.TimeYesterday
+                | ConditionalCriteria.TimeToday
+                | ConditionalCriteria.TimeTomorrow
+                | ConditionalCriteria.TimeLast7Days
+                | ConditionalCriteria.TimeLastWeek
+                | ConditionalCriteria.TimeThisWeek
+                | ConditionalCriteria.TimeNextWeek
+                | ConditionalCriteria.TimeLastMonth
+                | ConditionalCriteria.TimeThisMonth
+                | ConditionalCriteria.TimeNextMonth => (),
+                _ => return LxwErrorCode.ParameterValidation,
+            }
+        },
+        ConditionalType.Average => {
+            match obj.criteria {
+                ConditionalCriteria.AverageAbove
+                | ConditionalCriteria.AverageBelow
+                | ConditionalCriteria.AverageAboveOrEqual
+                | ConditionalCriteria.AverageBelowOrEqual
+                | ConditionalCriteria.Average1StdAbove
+                | ConditionalCriteria.Average1StdBelow
+                | ConditionalCriteria.Average2StdAbove
+                | ConditionalCriteria.Average2StdBelow
+                | ConditionalCriteria.Average3StdAbove
+                | ConditionalCriteria.Average3StdBelow => (),
+                _ => return LxwErrorCode.ParameterValidation,
+            }
+        },
+        ConditionalType.Top | ConditionalType.Bottom => {
+            match obj.criteria {
+                ConditionalCriteria.None | ConditionalCriteria.TopOrBottomPercent => (),
+                _ => return LxwErrorCode.ParameterValidation,
+            }
+        },
+        _ => (),
+    }
+
+    let result = validate_conditional_details(mut ws, move obj, opts)
+    match result {
+        .Err(err) => err,
+        .Ok(valid) => {
+            let priority = ws.dxf_priority + 1
+            ws.dxf_priority = priority
+            let final_obj = valid
+            final_obj.dxf_priority = priority
+            ws.conditional_formats.push(final_obj)
+            LxwErrorCode.NoError
+        },
+    }
+}
+
+/// Valida y completa los campos específicos de cada tipo de formato condicional.
+priv fn validate_conditional_details(
+    mut ws: WorksheetData,
+    move base: ConditionalFormatObj,
+    opts: ConditionalFormatOptions,
+) -> Result<ConditionalFormatObj, LxwErrorCode> {
+    let obj = base
+
+    if obj.format_type == ConditionalType.Cell
+        || obj.format_type == ConditionalType.Duplicate
+        || obj.format_type == ConditionalType.Unique {
+        if obj.criteria == ConditionalCriteria.Between || obj.criteria == ConditionalCriteria.NotBetween {
+            obj.has_max = true
+            obj.min_value = opts.min_value
+            obj.max_value = opts.max_value
+            obj.min_value_string = match opts.min_value_string { .Some(s) => .Some(strip_leading_equals(s)), .None => .None }
+            obj.max_value_string = match opts.max_value_string { .Some(s) => .Some(strip_leading_equals(s)), .None => .None }
+        } else {
+            obj.min_value = opts.value
+            obj.min_value_string = match opts.value_string { .Some(s) => .Some(strip_leading_equals(s)), .None => .None }
+        }
+        return .Ok(obj)
+    }
+
+    if obj.format_type == ConditionalType.Text {
+        if opts.value_string is .None {
+            return .Err(LxwErrorCode.ParameterValidation)
+        }
+        if opts.value_string is .Some(vs) {
+            if vs.len() >= 2080 {
+                return .Err(LxwErrorCode.ParameterValidation)
+            }
+            obj.min_value_string = .Some(strip_leading_equals(vs))
+        }
+        return .Ok(obj)
+    }
+
+    if obj.format_type == ConditionalType.Formula {
+        if opts.value_string is .None {
+            return .Err(LxwErrorCode.ParameterValidation)
+        }
+        if opts.value_string is .Some(vs) {
+            obj.min_value_string = .Some(strip_leading_equals(vs))
+        }
+        return .Ok(obj)
+    }
+
+    if obj.format_type == ConditionalType.Top || obj.format_type == ConditionalType.Bottom {
+        if obj.criteria == ConditionalCriteria.TopOrBottomPercent {
+            if opts.value < 0.0 || opts.value > 100.0 {
+                return .Err(LxwErrorCode.ParameterValidation)
+            }
+        } else if opts.value < 1.0 || opts.value > 1000.0 {
+            return .Err(LxwErrorCode.ParameterValidation)
+        }
+        obj.min_value = opts.value.to_u32().to_f64()
+        return .Ok(obj)
+    }
+
+    if obj.format_type == ConditionalType.TwoColorScale || obj.format_type == ConditionalType.ThreeColorScale {
+        if opts.min_rule_type != ConditionalRuleType.None
+            && opts.min_rule_type != ConditionalRuleType.Minimum
+            && opts.min_rule_type != ConditionalRuleType.Maximum
+            && opts.min_rule_type != ConditionalRuleType.AutoMin
+            && opts.min_rule_type != ConditionalRuleType.AutoMax {
+            obj.min_rule_type = opts.min_rule_type
+            obj.min_value = opts.min_value
+            obj.min_value_string = match opts.min_value_string { .Some(s) => .Some(strip_leading_equals(s)), .None => .None }
+        } else {
+            obj.min_rule_type = ConditionalRuleType.Minimum
+            obj.min_value = 0.0
+        }
+        if opts.max_rule_type != ConditionalRuleType.None
+            && opts.max_rule_type != ConditionalRuleType.Minimum
+            && opts.max_rule_type != ConditionalRuleType.Maximum
+            && opts.max_rule_type != ConditionalRuleType.AutoMin
+            && opts.max_rule_type != ConditionalRuleType.AutoMax {
+            obj.max_rule_type = opts.max_rule_type
+            obj.max_value = opts.max_value
+            obj.max_value_string = match opts.max_value_string { .Some(s) => .Some(strip_leading_equals(s)), .None => .None }
+        } else {
+            obj.max_rule_type = ConditionalRuleType.Maximum
+            obj.max_value = 0.0
+        }
+        if obj.format_type == ConditionalType.ThreeColorScale {
+            if opts.mid_rule_type != ConditionalRuleType.None
+                && opts.mid_rule_type != ConditionalRuleType.Minimum
+                && opts.mid_rule_type != ConditionalRuleType.Maximum
+                && opts.mid_rule_type != ConditionalRuleType.AutoMin
+                && opts.mid_rule_type != ConditionalRuleType.AutoMax {
+                obj.mid_rule_type = opts.mid_rule_type
+                obj.mid_value = opts.mid_value
+                obj.mid_value_string = match opts.mid_value_string { .Some(s) => .Some(strip_leading_equals(s)), .None => .None }
+            } else {
+                obj.mid_rule_type = ConditionalRuleType.Percentile
+                obj.mid_value = 50.0
+            }
+        }
+        obj.min_color = if opts.min_color != LXW_COLOR_UNSET { opts.min_color } else if obj.format_type == ConditionalType.ThreeColorScale { 0xF8696B } else { 0xFF7128 }
+        obj.max_color = if opts.max_color != LXW_COLOR_UNSET { opts.max_color } else if obj.format_type == ConditionalType.ThreeColorScale { 0x63BE7B } else { 0xFFEF9C }
+        if obj.format_type == ConditionalType.ThreeColorScale {
+            obj.mid_color = if opts.mid_color != LXW_COLOR_UNSET { opts.mid_color } else { 0xFFEB84 }
+        }
+        return .Ok(obj)
+    }
+
+    if obj.format_type == ConditionalType.DataBar {
+        let is2010 = opts.data_bar_2010
+            || opts.bar_solid
+            || opts.bar_no_border
+            || opts.bar_direction != ConditionalBarDirection.Context
+            || opts.bar_axis_position != ConditionalBarAxisPosition.Automatic
+            || opts.bar_negative_color_same
+            || opts.bar_negative_border_color_same
+            || opts.bar_negative_color != LXW_COLOR_UNSET
+            || opts.bar_border_color != LXW_COLOR_UNSET
+            || opts.bar_negative_border_color != LXW_COLOR_UNSET
+            || opts.bar_axis_color != LXW_COLOR_UNSET
+        obj.data_bar_2010 = is2010
+        if is2010 {
+            ws.excel_version = 2010
+            ws.data_bar_2010_index += 1
+            obj.guid = "{DA7ABA51-AAAA-BBBB-${conditional_hex_u32((ws.index.to_u32()) + 1, 4)}-${conditional_hex_u32(ws.data_bar_2010_index, 12)}}"
+        }
+        if opts.min_rule_type != ConditionalRuleType.None
+            && opts.min_rule_type != ConditionalRuleType.Minimum
+            && opts.min_rule_type != ConditionalRuleType.Maximum
+            && opts.min_rule_type != ConditionalRuleType.AutoMin
+            && opts.min_rule_type != ConditionalRuleType.AutoMax {
+            obj.min_rule_type = opts.min_rule_type
+            obj.min_value = opts.min_value
+            obj.min_value_string = match opts.min_value_string { .Some(s) => .Some(strip_leading_equals(s)), .None => .None }
+        } else {
+            if is2010 && opts.min_rule_type == ConditionalRuleType.None {
+                obj.auto_min = true
+            }
+            obj.min_rule_type = ConditionalRuleType.Minimum
+            obj.min_value = 0.0
+        }
+        if opts.max_rule_type != ConditionalRuleType.None
+            && opts.max_rule_type != ConditionalRuleType.Minimum
+            && opts.max_rule_type != ConditionalRuleType.Maximum
+            && opts.max_rule_type != ConditionalRuleType.AutoMin
+            && opts.max_rule_type != ConditionalRuleType.AutoMax {
+            obj.max_rule_type = opts.max_rule_type
+            obj.max_value = opts.max_value
+            obj.max_value_string = match opts.max_value_string { .Some(s) => .Some(strip_leading_equals(s)), .None => .None }
+        } else {
+            if is2010 && opts.max_rule_type == ConditionalRuleType.None {
+                obj.auto_max = true
+            }
+            obj.max_rule_type = ConditionalRuleType.Maximum
+            obj.max_value = 0.0
+        }
+        obj.bar_only = opts.bar_only
+        obj.bar_solid = opts.bar_solid
+        obj.bar_no_border = opts.bar_no_border
+        obj.bar_direction = opts.bar_direction
+        obj.bar_axis_position = opts.bar_axis_position
+        obj.bar_negative_color_same = opts.bar_negative_color_same
+        obj.bar_negative_border_color_same = opts.bar_negative_border_color_same
+        obj.bar_color = if opts.bar_color != LXW_COLOR_UNSET { opts.bar_color } else { 0x638EC6 }
+        obj.bar_negative_color = if opts.bar_negative_color != LXW_COLOR_UNSET { opts.bar_negative_color } else { 0xFF0000 }
+        obj.bar_border_color = if opts.bar_border_color != LXW_COLOR_UNSET { opts.bar_border_color } else { obj.bar_color }
+        obj.bar_negative_border_color = if opts.bar_negative_border_color != LXW_COLOR_UNSET { opts.bar_negative_border_color } else { 0xFF0000 }
+        obj.bar_axis_color = if opts.bar_axis_color != LXW_COLOR_UNSET { opts.bar_axis_color } else { 0x000000 }
+        return .Ok(obj)
+    }
+
+    if obj.format_type == ConditionalType.IconSets {
+        obj.icon_style = opts.icon_style
+        obj.reverse_icons = opts.reverse_icons
+        obj.icons_only = opts.icons_only
+        return .Ok(obj)
+    }
+
+    if obj.format_type == ConditionalType.Blanks
+        || obj.format_type == ConditionalType.NoBlanks
+        || obj.format_type == ConditionalType.Errors
+        || obj.format_type == ConditionalType.NoErrors {
+        obj.criteria = ConditionalCriteria.None
+        return .Ok(obj)
+    }
+
+    .Ok(obj)
+}
+
+/// Añade un formato condicional a una celda individual (`worksheet.c: worksheet_conditional_format_cell`).
+priv fn worksheet_conditional_format_cell(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    opts: ConditionalFormatOptions,
+) -> LxwErrorCode {
+    worksheet_conditional_format_range(mut ws, row, col, row, col, opts)
+}
+
+// ============================================================================
+// Escritura XML de formatos condicionales
+// ============================================================================
+
+/// Escribe `<color rgb="FF..."/>` (`worksheet.c: _worksheet_write_color`).
+priv fn cond_write_color(mut w: XmlWriter, color: ColorRgb) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("rgb", conditional_argb_hex(color)))
+    xml_empty_tag(mut w, "color", attrs)
+}
+
+/// Escribe `<cfvo>` con valor textual (`worksheet.c: _worksheet_write_cfvo_str`).
+priv fn cond_write_cfvo_str(mut w: XmlWriter, rule_type: ConditionalRuleType, value: str, data_bar_2010: bool) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    let t: Option<str> = match rule_type {
+        ConditionalRuleType.Minimum => .Some("min"),
+        ConditionalRuleType.Number => .Some("num"),
+        ConditionalRuleType.Percent => .Some("percent"),
+        ConditionalRuleType.Percentile => .Some("percentile"),
+        ConditionalRuleType.Formula => .Some("formula"),
+        ConditionalRuleType.Maximum => .Some("max"),
+        _ => .None,
+    }
+    if t is .Some(tv) {
+        attrs.push(xml_attr_str("type", tv))
+    }
+    if !data_bar_2010 || (rule_type != ConditionalRuleType.Minimum && rule_type != ConditionalRuleType.Maximum) {
+        attrs.push(xml_attr_str("val", value))
+    }
+    xml_empty_tag(mut w, "cfvo", attrs)
+}
+
+/// Escribe `<cfvo>` con valor numérico (`worksheet.c: _worksheet_write_cfvo_num`).
+priv fn cond_write_cfvo_num(mut w: XmlWriter, rule_type: ConditionalRuleType, value: f64, data_bar_2010: bool) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    let t: Option<str> = match rule_type {
+        ConditionalRuleType.Minimum => .Some("min"),
+        ConditionalRuleType.Number => .Some("num"),
+        ConditionalRuleType.Percent => .Some("percent"),
+        ConditionalRuleType.Percentile => .Some("percentile"),
+        ConditionalRuleType.Formula => .Some("formula"),
+        ConditionalRuleType.Maximum => .Some("max"),
+        _ => .None,
+    }
+    if t is .Some(tv) {
+        attrs.push(xml_attr_str("type", tv))
+    }
+    if !data_bar_2010 || (rule_type != ConditionalRuleType.Minimum && rule_type != ConditionalRuleType.Maximum) {
+        attrs.push(xml_attr_dbl("val", value))
+    }
+    xml_empty_tag(mut w, "cfvo", attrs)
+}
+
+/// Escribe `<formula>` con texto o número (`worksheet.c: _worksheet_write_formula_str/_num`).
+priv fn cond_write_formula_str(mut w: XmlWriter, data: str) {
+    xml_data_element(mut w, "formula", data, [])
+}
+
+/// Escribe `<formula>` numérica.
+priv fn cond_write_formula_num(mut w: XmlWriter, num: f64) {
+    xml_data_element(mut w, "formula", format_dbl(num), [])
+}
+
+/// Escribe un `<cfRule>` para reglas de celda (`worksheet.c: _worksheet_write_cf_rule_cell`).
+priv fn cond_write_rule_cell(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let operator = match cf.criteria {
+        ConditionalCriteria.EqualTo => "equal",
+        ConditionalCriteria.NotEqualTo => "notEqual",
+        ConditionalCriteria.GreaterThan => "greaterThan",
+        ConditionalCriteria.LessThan => "lessThan",
+        ConditionalCriteria.GreaterThanOrEqualTo => "greaterThanOrEqual",
+        ConditionalCriteria.LessThanOrEqualTo => "lessThanOrEqual",
+        ConditionalCriteria.Between => "between",
+        ConditionalCriteria.NotBetween => "notBetween",
+        _ => "none",
+    }
+    let attrs = Vec.with_capacity<XmlAttr>(6)
+    attrs.push(xml_attr_str("type", cf.type_string))
+    if cf.dxf_index != LXW_PROPERTY_UNSET {
+        attrs.push(xml_attr_int("dxfId", cf.dxf_index))
+    }
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    if cf.stop_if_true {
+        attrs.push(xml_attr_int("stopIfTrue", 1))
+    }
+    attrs.push(xml_attr_str("operator", operator))
+    xml_start_tag(mut w, "cfRule", attrs)
+    if cf.min_value_string is .Some(s) {
+        cond_write_formula_str(mut w, s)
+    } else {
+        cond_write_formula_num(mut w, cf.min_value)
+    }
+    if cf.has_max {
+        if cf.max_value_string is .Some(s) {
+            cond_write_formula_str(mut w, s)
+        } else {
+            cond_write_formula_num(mut w, cf.max_value)
+        }
+    }
+    xml_end_tag(mut w, "cfRule")
+}
+
+/// Escribe un `<cfRule>` para reglas de texto (`worksheet.c: _worksheet_write_cf_rule_text`).
+priv fn cond_write_rule_text(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let t_name = match cf.criteria {
+        ConditionalCriteria.TextContaining => "containsText",
+        ConditionalCriteria.TextNotContaining => "notContainsText",
+        ConditionalCriteria.TextBeginsWith => "beginsWith",
+        ConditionalCriteria.TextEndsWith => "endsWith",
+        _ => "containsText",
+    }
+    let op_name = match cf.criteria {
+        ConditionalCriteria.TextContaining => "containsText",
+        ConditionalCriteria.TextNotContaining => "notContains",
+        ConditionalCriteria.TextBeginsWith => "beginsWith",
+        ConditionalCriteria.TextEndsWith => "endsWith",
+        _ => "containsText",
+    }
+    let val = match cf.min_value_string { .Some(s) => s, .None => "" }
+    let attrs = Vec.with_capacity<XmlAttr>(7)
+    attrs.push(xml_attr_str("type", t_name))
+    if cf.dxf_index != LXW_PROPERTY_UNSET {
+        attrs.push(xml_attr_int("dxfId", cf.dxf_index))
+    }
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    if cf.stop_if_true {
+        attrs.push(xml_attr_int("stopIfTrue", 1))
+    }
+    attrs.push(xml_attr_str("operator", op_name))
+    attrs.push(xml_attr_str("text", val))
+    xml_start_tag(mut w, "cfRule", attrs)
+    let formula = match cf.criteria {
+        ConditionalCriteria.TextContaining => "NOT(ISERROR(SEARCH(\"${val}\",${cf.first_cell})))",
+        ConditionalCriteria.TextNotContaining => "ISERROR(SEARCH(\"${val}\",${cf.first_cell}))",
+        ConditionalCriteria.TextBeginsWith => "LEFT(${cf.first_cell},${val.len()})=\"${val}\"",
+        ConditionalCriteria.TextEndsWith => "RIGHT(${cf.first_cell},${val.len()})=\"${val}\"",
+        _ => "NOT(ISERROR(SEARCH(\"${val}\",${cf.first_cell})))",
+    }
+    cond_write_formula_str(mut w, formula)
+    xml_end_tag(mut w, "cfRule")
+}
+
+/// Escribe un `<cfRule>` para reglas de promedio (`worksheet.c: _worksheet_write_cf_rule_average`).
+priv fn cond_write_rule_average(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(6)
+    attrs.push(xml_attr_str("type", cf.type_string))
+    if cf.dxf_index != LXW_PROPERTY_UNSET {
+        attrs.push(xml_attr_int("dxfId", cf.dxf_index))
+    }
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    if cf.stop_if_true {
+        attrs.push(xml_attr_int("stopIfTrue", 1))
+    }
+    let c = cf.criteria
+    if c == ConditionalCriteria.AverageBelow
+        || c == ConditionalCriteria.AverageBelowOrEqual
+        || c == ConditionalCriteria.Average1StdBelow
+        || c == ConditionalCriteria.Average2StdBelow
+        || c == ConditionalCriteria.Average3StdBelow {
+        attrs.push(xml_attr_int("aboveAverage", 0))
+    }
+    if c == ConditionalCriteria.AverageAboveOrEqual || c == ConditionalCriteria.AverageBelowOrEqual {
+        attrs.push(xml_attr_int("equalAverage", 1))
+    }
+    if c == ConditionalCriteria.Average1StdAbove || c == ConditionalCriteria.Average1StdBelow {
+        attrs.push(xml_attr_int("stdDev", 1))
+    }
+    if c == ConditionalCriteria.Average2StdAbove || c == ConditionalCriteria.Average2StdBelow {
+        attrs.push(xml_attr_int("stdDev", 2))
+    }
+    if c == ConditionalCriteria.Average3StdAbove || c == ConditionalCriteria.Average3StdBelow {
+        attrs.push(xml_attr_int("stdDev", 3))
+    }
+    xml_empty_tag(mut w, "cfRule", attrs)
+}
+
+/// Escribe un `<cfRule>` para top/bottom (`worksheet.c: _worksheet_write_cf_rule_top`).
+priv fn cond_write_rule_top(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(7)
+    attrs.push(xml_attr_str("type", cf.type_string))
+    if cf.dxf_index != LXW_PROPERTY_UNSET {
+        attrs.push(xml_attr_int("dxfId", cf.dxf_index))
+    }
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    if cf.stop_if_true {
+        attrs.push(xml_attr_int("stopIfTrue", 1))
+    }
+    if cf.criteria == ConditionalCriteria.TopOrBottomPercent {
+        attrs.push(xml_attr_int("percent", 1))
+    }
+    if cf.format_type == ConditionalType.Bottom {
+        attrs.push(xml_attr_int("bottom", 1))
+    }
+    if cf.min_value < 1.0 || cf.min_value > 1000.0 {
+        attrs.push(xml_attr_int("rank", 10))
+    } else {
+        attrs.push(xml_attr_int("rank", cf.min_value.to_i32()))
+    }
+    xml_empty_tag(mut w, "cfRule", attrs)
+}
+
+/// Escribe un `<cfRule>` para duplicados/únicos (`worksheet.c: _worksheet_write_cf_rule_duplicate`).
+priv fn cond_write_rule_duplicate(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(3)
+    attrs.push(xml_attr_str("type", cf.type_string))
+    if cf.dxf_index != LXW_PROPERTY_UNSET {
+        attrs.push(xml_attr_int("dxfId", cf.dxf_index))
+    }
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    xml_empty_tag(mut w, "cfRule", attrs)
+}
+
+/// Escribe un `<cfRule>` para fórmulas (`worksheet.c: _worksheet_write_cf_rule_formula`).
+priv fn cond_write_rule_formula(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(4)
+    attrs.push(xml_attr_str("type", cf.type_string))
+    if cf.dxf_index != LXW_PROPERTY_UNSET {
+        attrs.push(xml_attr_int("dxfId", cf.dxf_index))
+    }
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    if cf.stop_if_true {
+        attrs.push(xml_attr_int("stopIfTrue", 1))
+    }
+    xml_start_tag(mut w, "cfRule", attrs)
+    if cf.min_value_string is .Some(s) {
+        cond_write_formula_str(mut w, s)
+    }
+    xml_end_tag(mut w, "cfRule")
+}
+
+/// Escribe un `<cfRule>` para blanks/errors (`worksheet.c: _worksheet_write_cf_rule_blanks`).
+priv fn cond_write_rule_blanks(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(4)
+    attrs.push(xml_attr_str("type", cf.type_string))
+    if cf.dxf_index != LXW_PROPERTY_UNSET {
+        attrs.push(xml_attr_int("dxfId", cf.dxf_index))
+    }
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    if cf.stop_if_true {
+        attrs.push(xml_attr_int("stopIfTrue", 1))
+    }
+    xml_start_tag(mut w, "cfRule", attrs)
+    let formula = match cf.format_type {
+        ConditionalType.Blanks => "LEN(TRIM(${cf.first_cell}))=0",
+        ConditionalType.NoBlanks => "LEN(TRIM(${cf.first_cell}))>0",
+        ConditionalType.Errors => "ISERROR(${cf.first_cell})",
+        ConditionalType.NoErrors => "NOT(ISERROR(${cf.first_cell}))",
+        _ => "",
+    }
+    cond_write_formula_str(mut w, formula)
+    xml_end_tag(mut w, "cfRule")
+}
+
+/// Escribe un `<cfRule>` para periodo de tiempo (`worksheet.c: _worksheet_write_cf_rule_time_period`).
+priv fn cond_write_rule_time_period(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let tp = match cf.criteria {
+        ConditionalCriteria.TimeYesterday => "yesterday",
+        ConditionalCriteria.TimeToday => "today",
+        ConditionalCriteria.TimeTomorrow => "tomorrow",
+        ConditionalCriteria.TimeLast7Days => "last7Days",
+        ConditionalCriteria.TimeLastWeek => "lastWeek",
+        ConditionalCriteria.TimeThisWeek => "thisWeek",
+        ConditionalCriteria.TimeNextWeek => "nextWeek",
+        ConditionalCriteria.TimeLastMonth => "lastMonth",
+        ConditionalCriteria.TimeThisMonth => "thisMonth",
+        ConditionalCriteria.TimeNextMonth => "nextMonth",
+        _ => "today",
+    }
+    let attrs = Vec.with_capacity<XmlAttr>(6)
+    attrs.push(xml_attr_str("type", cf.type_string))
+    if cf.dxf_index != LXW_PROPERTY_UNSET {
+        attrs.push(xml_attr_int("dxfId", cf.dxf_index))
+    }
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    attrs.push(xml_attr_str("timePeriod", tp))
+    if cf.stop_if_true {
+        attrs.push(xml_attr_int("stopIfTrue", 1))
+    }
+    xml_start_tag(mut w, "cfRule", attrs)
+    let fc = cf.first_cell
+    let formula = match cf.criteria {
+        ConditionalCriteria.TimeYesterday => "FLOOR(${fc},1)=TODAY()-1",
+        ConditionalCriteria.TimeToday => "FLOOR(${fc},1)=TODAY()",
+        ConditionalCriteria.TimeTomorrow => "FLOOR(${fc},1)=TODAY()+1",
+        ConditionalCriteria.TimeLast7Days => "AND(TODAY()-FLOOR(${fc},1)<=6,FLOOR(${fc},1)<=TODAY())",
+        ConditionalCriteria.TimeLastWeek => "AND(TODAY()-ROUNDDOWN(${fc},0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN(${fc},0)<(WEEKDAY(TODAY())+7))",
+        ConditionalCriteria.TimeThisWeek => "AND(TODAY()-ROUNDDOWN(${fc},0)<=WEEKDAY(TODAY())-1,ROUNDDOWN(${fc},0)-TODAY()<=7-WEEKDAY(TODAY()))",
+        ConditionalCriteria.TimeNextWeek => "AND(ROUNDDOWN(${fc},0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN(${fc},0)-TODAY()<(15-WEEKDAY(TODAY())))",
+        ConditionalCriteria.TimeLastMonth => "AND(MONTH(${fc})=MONTH(TODAY())-1,OR(YEAR(${fc})=YEAR(TODAY()),AND(MONTH(${fc})=1,YEAR(A1)=YEAR(TODAY())-1)))",
+        ConditionalCriteria.TimeThisMonth => "AND(MONTH(${fc})=MONTH(TODAY()),YEAR(${fc})=YEAR(TODAY()))",
+        ConditionalCriteria.TimeNextMonth => "AND(MONTH(${fc})=MONTH(TODAY())+1,OR(YEAR(${fc})=YEAR(TODAY()),AND(MONTH(${fc})=12,YEAR(${fc})=YEAR(TODAY())+1)))",
+        _ => "",
+    }
+    cond_write_formula_str(mut w, formula)
+    xml_end_tag(mut w, "cfRule")
+}
+
+/// Escribe un `<cfRule>` para escala de color (`worksheet.c: _worksheet_write_cf_rule_color_scale`).
+priv fn cond_write_rule_color_scale(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("type", cf.type_string))
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    xml_start_tag(mut w, "cfRule", attrs)
+    xml_start_tag(mut w, "colorScale", [])
+    if cf.min_value_string is .Some(s) {
+        cond_write_cfvo_str(mut w, cf.min_rule_type, s, false)
+    } else {
+        cond_write_cfvo_num(mut w, cf.min_rule_type, cf.min_value, false)
+    }
+    if cf.format_type == ConditionalType.ThreeColorScale {
+        if cf.mid_value_string is .Some(s) {
+            cond_write_cfvo_str(mut w, cf.mid_rule_type, s, false)
+        } else {
+            cond_write_cfvo_num(mut w, cf.mid_rule_type, cf.mid_value, false)
+        }
+    }
+    if cf.max_value_string is .Some(s) {
+        cond_write_cfvo_str(mut w, cf.max_rule_type, s, false)
+    } else {
+        cond_write_cfvo_num(mut w, cf.max_rule_type, cf.max_value, false)
+    }
+    cond_write_color(mut w, cf.min_color)
+    if cf.format_type == ConditionalType.ThreeColorScale {
+        cond_write_color(mut w, cf.mid_color)
+    }
+    cond_write_color(mut w, cf.max_color)
+    xml_end_tag(mut w, "colorScale")
+    xml_end_tag(mut w, "cfRule")
+}
+
+/// Escribe un `<cfRule>` para barra de datos (`worksheet.c: _worksheet_write_cf_rule_data_bar`).
+priv fn cond_write_rule_data_bar(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("type", cf.type_string))
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    xml_start_tag(mut w, "cfRule", attrs)
+    let dbar_attrs = Vec.with_capacity<XmlAttr>(1)
+    if cf.bar_only {
+        dbar_attrs.push(xml_attr_str("showValue", "0"))
+    }
+    xml_start_tag(mut w, "dataBar", dbar_attrs)
+    if cf.min_value_string is .Some(s) {
+        cond_write_cfvo_str(mut w, cf.min_rule_type, s, cf.data_bar_2010)
+    } else {
+        cond_write_cfvo_num(mut w, cf.min_rule_type, cf.min_value, cf.data_bar_2010)
+    }
+    if cf.max_value_string is .Some(s) {
+        cond_write_cfvo_str(mut w, cf.max_rule_type, s, cf.data_bar_2010)
+    } else {
+        cond_write_cfvo_num(mut w, cf.max_rule_type, cf.max_value, cf.data_bar_2010)
+    }
+    cond_write_color(mut w, cf.bar_color)
+    xml_end_tag(mut w, "dataBar")
+    xml_end_tag(mut w, "cfRule")
+}
+
+/// Devuelve el índice numérico de un estilo de icono.
+priv fn conditional_icon_style_index(style: ConditionalIconStyle) -> u64 {
+    match style {
+        ConditionalIconStyle.Icons3ArrowsColored => 0,
+        ConditionalIconStyle.Icons3ArrowsGray => 1,
+        ConditionalIconStyle.Icons3Flags => 2,
+        ConditionalIconStyle.Icons3TrafficLightsUnrimmed => 3,
+        ConditionalIconStyle.Icons3TrafficLightsRimmed => 4,
+        ConditionalIconStyle.Icons3Signs => 5,
+        ConditionalIconStyle.Icons3SymbolsCircled => 6,
+        ConditionalIconStyle.Icons3SymbolsUncircled => 7,
+        ConditionalIconStyle.Icons4ArrowsColored => 8,
+        ConditionalIconStyle.Icons4ArrowsGray => 9,
+        ConditionalIconStyle.Icons4RedToBlack => 10,
+        ConditionalIconStyle.Icons4Ratings => 11,
+        ConditionalIconStyle.Icons4TrafficLights => 12,
+        ConditionalIconStyle.Icons5ArrowsColored => 13,
+        ConditionalIconStyle.Icons5ArrowsGray => 14,
+        ConditionalIconStyle.Icons5Ratings => 15,
+        ConditionalIconStyle.Icons5Quarters => 16,
+    }
+}
+
+/// Escribe el conjunto de iconos (`worksheet.c: _worksheet_write_icon_set`).
+priv fn cond_write_icon_set(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let icon_names = [
+        "3Arrows", "3ArrowsGray", "3Flags", "3TrafficLights", "3TrafficLights2",
+        "3Signs", "3Symbols", "3Symbols2", "4Arrows", "4ArrowsGray", "4RedToBlack",
+        "4Rating", "4TrafficLights", "5Arrows", "5ArrowsGray", "5Rating", "5Quarters",
+    ]
+    let style_idx = conditional_icon_style_index(cf.icon_style)
+    let attrs = Vec.with_capacity<XmlAttr>(3)
+    if cf.icon_style != ConditionalIconStyle.Icons3TrafficLightsUnrimmed {
+        attrs.push(xml_attr_str("iconSet", icon_names[style_idx]))
+    }
+    if cf.reverse_icons {
+        attrs.push(xml_attr_str("reverse", "1"))
+    }
+    if cf.icons_only {
+        attrs.push(xml_attr_str("showValue", "0"))
+    }
+    xml_start_tag(mut w, "iconSet", attrs)
+    if style_idx < 8 {
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 0.0, false)
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 33.0, false)
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 67.0, false)
+    } else if style_idx < 13 {
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 0.0, false)
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 25.0, false)
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 50.0, false)
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 75.0, false)
+    } else {
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 0.0, false)
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 20.0, false)
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 40.0, false)
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 60.0, false)
+        cond_write_cfvo_num(mut w, ConditionalRuleType.Percent, 80.0, false)
+    }
+    xml_end_tag(mut w, "iconSet")
+}
+
+/// Escribe un `<cfRule>` de conjunto de iconos (`worksheet.c: _worksheet_write_cf_rule_icons`).
+priv fn cond_write_rule_icons(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("type", cf.type_string))
+    attrs.push(xml_attr_int("priority", cf.dxf_priority.to_i32()))
+    xml_start_tag(mut w, "cfRule", attrs)
+    cond_write_icon_set(mut w, cf)
+    xml_end_tag(mut w, "iconSet")
+    xml_end_tag(mut w, "cfRule")
+}
+
+/// Despacha el `<cfRule>` según el tipo (`worksheet.c: _worksheet_write_cf_rule`).
+priv fn cond_write_rule(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    match cf.format_type {
+        ConditionalType.Cell => cond_write_rule_cell(mut w, cf),
+        ConditionalType.Text => cond_write_rule_text(mut w, cf),
+        ConditionalType.TimePeriod => cond_write_rule_time_period(mut w, cf),
+        ConditionalType.Duplicate | ConditionalType.Unique => cond_write_rule_duplicate(mut w, cf),
+        ConditionalType.Average => cond_write_rule_average(mut w, cf),
+        ConditionalType.Top | ConditionalType.Bottom => cond_write_rule_top(mut w, cf),
+        ConditionalType.Blanks | ConditionalType.NoBlanks | ConditionalType.Errors | ConditionalType.NoErrors => cond_write_rule_blanks(mut w, cf),
+        ConditionalType.Formula => cond_write_rule_formula(mut w, cf),
+        ConditionalType.TwoColorScale | ConditionalType.ThreeColorScale => cond_write_rule_color_scale(mut w, cf),
+        ConditionalType.DataBar => cond_write_rule_data_bar(mut w, cf),
+        ConditionalType.IconSets => cond_write_rule_icons(mut w, cf),
+        _ => (),
+    }
+}
+
+/// Escribe todos los bloques `<conditionalFormatting>` agrupados por `sqref` en orden de inserción.
+priv fn write_conditional_formats_xml(mut w: XmlWriter, ws: WorksheetData) {
+    if ws.conditional_formats.is_empty() {
+        return
+    }
+    let emitted = Vec.new<str>()
+    for i in 0..ws.conditional_formats.len() {
+        if ws.conditional_formats.get_view(i) is .Some(cf) {
+            if emitted.contains(cf.sqref) {
+                continue
+            }
+            emitted.push(cf.sqref.clone())
+            let attrs = Vec.with_capacity<XmlAttr>(1)
+            attrs.push(xml_attr_str("sqref", cf.sqref))
+            xml_start_tag(mut w, "conditionalFormatting", attrs)
+            for j in 0..ws.conditional_formats.len() {
+                if ws.conditional_formats.get_view(j) is .Some(other) {
+                    if other.sqref == cf.sqref {
+                        cond_write_rule(mut w, other)
+                    }
+                }
+            }
+            xml_end_tag(mut w, "conditionalFormatting")
+        }
+    }
+}
+
+/// Escribe un `<x14:cfvo>` para barras 2010 (`worksheet.c: _worksheet_write_x14_cfvo`).
+priv fn cond_write_x14_cfvo(
+    mut w: XmlWriter,
+    rule_type: ConditionalRuleType,
+    number: f64,
+    string_value: Option<str>,
+) {
+    let t = match rule_type {
+        ConditionalRuleType.AutoMin => "autoMin",
+        ConditionalRuleType.Minimum => "min",
+        ConditionalRuleType.Number => "num",
+        ConditionalRuleType.Percent => "percent",
+        ConditionalRuleType.Percentile => "percentile",
+        ConditionalRuleType.Formula => "formula",
+        ConditionalRuleType.Maximum => "max",
+        ConditionalRuleType.AutoMax => "autoMax",
+        _ => "min",
+    }
+    let has_value = rule_type == ConditionalRuleType.Number
+        || rule_type == ConditionalRuleType.Percent
+        || rule_type == ConditionalRuleType.Percentile
+        || rule_type == ConditionalRuleType.Formula
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("type", t))
+    if has_value {
+        xml_start_tag(mut w, "x14:cfvo", attrs)
+        if string_value is .Some(s) {
+            xml_data_element(mut w, "xm:f", s, [])
+        } else {
+            xml_data_element(mut w, "xm:f", format_dbl(number), [])
+        }
+        xml_end_tag(mut w, "x14:cfvo")
+    } else {
+        xml_empty_tag(mut w, "x14:cfvo", attrs)
+    }
+}
+
+/// Escribe un color `<x14:...Color>` (`worksheet.c: _worksheet_write_x14_color`).
+priv fn cond_write_x14_color(mut w: XmlWriter, tag: str, color: ColorRgb) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("rgb", conditional_argb_hex(color)))
+    xml_empty_tag(mut w, tag, attrs)
+}
+
+/// Escribe `<x14:dataBar>` (`worksheet.c: _worksheet_write_x14_data_bar`).
+priv fn cond_write_x14_data_bar(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(8)
+    attrs.push(xml_attr_str("minLength", "0"))
+    attrs.push(xml_attr_str("maxLength", "100"))
+    if !cf.bar_no_border {
+        attrs.push(xml_attr_str("border", "1"))
+    }
+    if cf.bar_solid {
+        attrs.push(xml_attr_str("gradient", "0"))
+    }
+    if cf.bar_direction == ConditionalBarDirection.RightToLeft {
+        attrs.push(xml_attr_str("direction", "rightToLeft"))
+    }
+    if cf.bar_direction == ConditionalBarDirection.LeftToRight {
+        attrs.push(xml_attr_str("direction", "leftToRight"))
+    }
+    if cf.bar_negative_color_same {
+        attrs.push(xml_attr_str("negativeBarColorSameAsPositive", "1"))
+    }
+    if !cf.bar_no_border && !cf.bar_negative_border_color_same {
+        attrs.push(xml_attr_str("negativeBarBorderColorSameAsPositive", "0"))
+    }
+    if cf.bar_axis_position == ConditionalBarAxisPosition.Midpoint {
+        attrs.push(xml_attr_str("axisPosition", "middle"))
+    }
+    if cf.bar_axis_position == ConditionalBarAxisPosition.None {
+        attrs.push(xml_attr_str("axisPosition", "none"))
+    }
+    xml_start_tag(mut w, "x14:dataBar", attrs)
+
+    let min_rule = if cf.auto_min { ConditionalRuleType.AutoMin } else { cf.min_rule_type }
+    cond_write_x14_cfvo(mut w, min_rule, cf.min_value, cf.min_value_string)
+    let max_rule = if cf.auto_max { ConditionalRuleType.AutoMax } else { cf.max_rule_type }
+    cond_write_x14_cfvo(mut w, max_rule, cf.max_value, cf.max_value_string)
+
+    if !cf.bar_no_border {
+        cond_write_x14_color(mut w, "x14:borderColor", cf.bar_border_color)
+    }
+    if !cf.bar_negative_color_same {
+        cond_write_x14_color(mut w, "x14:negativeFillColor", cf.bar_negative_color)
+    }
+    if !cf.bar_no_border && !cf.bar_negative_border_color_same {
+        cond_write_x14_color(mut w, "x14:negativeBorderColor", cf.bar_negative_border_color)
+    }
+    if cf.bar_axis_position != ConditionalBarAxisPosition.None {
+        cond_write_x14_color(mut w, "x14:axisColor", cf.bar_axis_color)
+    }
+    xml_end_tag(mut w, "x14:dataBar")
+}
+
+/// Escribe `<x14:cfRule>` de barras 2010 (`worksheet.c: _worksheet_write_x14_cf_rule`).
+priv fn cond_write_x14_cf_rule(mut w: XmlWriter, cf: view ConditionalFormatObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("type", "dataBar"))
+    attrs.push(xml_attr_str("id", cf.guid))
+    xml_start_tag(mut w, "x14:cfRule", attrs)
+    cond_write_x14_data_bar(mut w, cf)
+    xml_end_tag(mut w, "x14:cfRule")
+}
+
+/// Escribe `<extLst>` de barras de datos 2010 (`worksheet.c: _worksheet_write_ext_list`).
+priv fn write_conditional_ext_list_xml(mut w: XmlWriter, ws: WorksheetData) {
+    if ws.data_bar_2010_index == 0 {
+        return
+    }
+    xml_start_tag(mut w, "extLst", [])
+    let ext_attrs = Vec.with_capacity<XmlAttr>(2)
+    ext_attrs.push(xml_attr_str("xmlns:x14", "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"))
+    ext_attrs.push(xml_attr_str("uri", "{78C0D931-6437-407d-A8EE-F0AAD7539E65}"))
+    xml_start_tag(mut w, "ext", ext_attrs)
+    xml_start_tag(mut w, "x14:conditionalFormattings", [])
+
+    let emitted = Vec.new<str>()
+    for i in 0..ws.conditional_formats.len() {
+        if ws.conditional_formats.get_view(i) is .Some(cf) {
+            if !cf.data_bar_2010 {
+                continue
+            }
+            if emitted.contains(cf.sqref) {
+                continue
+            }
+            emitted.push(cf.sqref.clone())
+            let gf_attrs = Vec.with_capacity<XmlAttr>(1)
+            gf_attrs.push(xml_attr_str("xmlns:xm", "http://schemas.microsoft.com/office/excel/2006/main"))
+            xml_start_tag(mut w, "x14:conditionalFormatting", gf_attrs)
+            for j in 0..ws.conditional_formats.len() {
+                if ws.conditional_formats.get_view(j) is .Some(other) {
+                    if other.data_bar_2010 && other.sqref == cf.sqref {
+                        cond_write_x14_cf_rule(mut w, other)
+                        xml_data_element(mut w, "xm:sqref", other.sqref, [])
+                    }
+                }
+            }
+            xml_end_tag(mut w, "x14:conditionalFormatting")
+        }
+    }
+    xml_end_tag(mut w, "x14:conditionalFormattings")
+    xml_end_tag(mut w, "ext")
+    xml_end_tag(mut w, "extLst")
+}

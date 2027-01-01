@@ -1,0 +1,899 @@
+namespace bxlsxwriter
+
+// Fachada pública para tablas, validación de datos, formato condicional,
+// autofiltro y comentarios. Delega en el núcleo privado.
+
+/// Función de total para una columna de tabla.
+@derive(Copy, Eq)
+pub enum TableTotal {
+    None,
+    Average,
+    CountNums,
+    Count,
+    Max,
+    Min,
+    StdDev,
+    Sum,
+    Var,
+}
+
+/// Familia de estilo visual de tabla.
+@derive(Copy, Eq)
+pub enum TableStyle {
+    Default,
+    Light,
+    Medium,
+    Dark,
+}
+
+/// Especificación de una columna de tabla.
+pub struct TableColumnSpec {
+    priv header: Option<str>,
+    priv formula: Option<str>,
+    priv total_string: Option<str>,
+    priv total: TableTotal,
+    priv header_format: Option<FormatId>,
+    priv format: Option<FormatId>,
+    priv total_value: f64,
+}
+
+/// Crea una columna de tabla vacía.
+pub fn TableColumnSpec.new() -> TableColumnSpec {
+    TableColumnSpec {
+        header: .None,
+        formula: .None,
+        total_string: .None,
+        total: TableTotal.None,
+        header_format: .None,
+        format: .None,
+        total_value: 0.0,
+    }
+}
+
+/// Define el encabezado de la columna.
+pub fn TableColumnSpec.header(move col: TableColumnSpec, header: str) -> TableColumnSpec {
+    col.header = .Some(header.clone())
+    col
+}
+
+/// Define una fórmula de columna calculada.
+pub fn TableColumnSpec.formula(move col: TableColumnSpec, formula: str) -> TableColumnSpec {
+    col.formula = .Some(formula.clone())
+    col
+}
+
+/// Define el texto de la fila de totales.
+pub fn TableColumnSpec.total_string(move col: TableColumnSpec, text: str) -> TableColumnSpec {
+    col.total_string = .Some(text.clone())
+    col
+}
+
+/// Define la función de totales de la columna.
+pub fn TableColumnSpec.total(move col: TableColumnSpec, total: TableTotal) -> TableColumnSpec {
+    col.total = total
+    col
+}
+
+/// Define el formato de los datos de la columna.
+pub fn TableColumnSpec.format(move col: TableColumnSpec, format: FormatId) -> TableColumnSpec {
+    col.format = .Some(format)
+    col
+}
+
+/// Define el formato del encabezado de la columna.
+pub fn TableColumnSpec.header_format(move col: TableColumnSpec, format: FormatId) -> TableColumnSpec {
+    col.header_format = .Some(format)
+    col
+}
+
+/// Define el resultado numérico precalculado de la celda de totales.
+pub fn TableColumnSpec.total_value(move col: TableColumnSpec, value: f64) -> TableColumnSpec {
+    col.total_value = value
+    col
+}
+
+/// Especificación de una tabla de Excel.
+pub struct TableSpec {
+    priv name: Option<str>,
+    priv no_header_row: bool,
+    priv no_autofilter: bool,
+    priv no_banded_rows: bool,
+    priv banded_columns: bool,
+    priv first_column: bool,
+    priv last_column: bool,
+    priv style: TableStyle,
+    priv style_number: u8,
+    priv total_row: bool,
+    priv columns: Vec<TableColumnSpec>,
+}
+
+/// Crea una tabla con el estilo por defecto (Medium 9).
+pub fn TableSpec.new() -> TableSpec {
+    TableSpec {
+        name: .None,
+        no_header_row: false,
+        no_autofilter: false,
+        no_banded_rows: false,
+        banded_columns: false,
+        first_column: false,
+        last_column: false,
+        style: TableStyle.Default,
+        style_number: 0,
+        total_row: false,
+        columns: Vec.new<TableColumnSpec>(),
+    }
+}
+
+/// Asigna un nombre personalizado a la tabla.
+pub fn TableSpec.name(move spec: TableSpec, name: str) -> TableSpec {
+    spec.name = .Some(name.clone())
+    spec
+}
+
+/// Oculta la fila de encabezado.
+pub fn TableSpec.no_header_row(move spec: TableSpec) -> TableSpec {
+    spec.no_header_row = true
+    spec
+}
+
+/// Desactiva el autofiltro de la tabla.
+pub fn TableSpec.no_autofilter(move spec: TableSpec) -> TableSpec {
+    spec.no_autofilter = true
+    spec
+}
+
+/// Desactiva las bandas de filas.
+pub fn TableSpec.no_banded_rows(move spec: TableSpec) -> TableSpec {
+    spec.no_banded_rows = true
+    spec
+}
+
+/// Activa las bandas de columnas.
+pub fn TableSpec.banded_columns(move spec: TableSpec) -> TableSpec {
+    spec.banded_columns = true
+    spec
+}
+
+/// Resalta la primera columna.
+pub fn TableSpec.first_column(move spec: TableSpec) -> TableSpec {
+    spec.first_column = true
+    spec
+}
+
+/// Resalta la última columna.
+pub fn TableSpec.last_column(move spec: TableSpec) -> TableSpec {
+    spec.last_column = true
+    spec
+}
+
+/// Configura el estilo visual de la tabla (`number` es 1..21/28/11 según familia).
+pub fn TableSpec.style(move spec: TableSpec, style: TableStyle, number: u8) -> TableSpec {
+    spec.style = style
+    spec.style_number = number
+    spec
+}
+
+/// Activa la fila de totales.
+pub fn TableSpec.total_row(move spec: TableSpec) -> TableSpec {
+    spec.total_row = true
+    spec
+}
+
+/// Añade una columna personalizada a la tabla.
+pub fn TableSpec.column(move spec: TableSpec, move col: TableColumnSpec) -> TableSpec {
+    spec.columns.push(move col)
+    spec
+}
+
+/// Convierte una columna pública en la estructura interna.
+priv fn table_column_from_spec(move col: TableColumnSpec) -> TableColumn {
+    let c = table_column_default()
+    c.header = col.header
+    c.formula = col.formula
+    c.total_string = col.total_string
+    c.total_function = match col.total {
+        TableTotal.None => table_total_none(),
+        TableTotal.Average => TableTotalFunction.Average,
+        TableTotal.CountNums => TableTotalFunction.CountNums,
+        TableTotal.Count => TableTotalFunction.Count,
+        TableTotal.Max => TableTotalFunction.Max,
+        TableTotal.Min => TableTotalFunction.Min,
+        TableTotal.StdDev => TableTotalFunction.StdDev,
+        TableTotal.Sum => TableTotalFunction.Sum,
+        TableTotal.Var => TableTotalFunction.Var,
+    }
+    c.header_format = col.header_format
+    c.format = col.format
+    c.total_value = col.total_value
+    c
+}
+
+/// Conversión auxiliar para `TableTotal.None`.
+priv fn table_total_none() -> TableTotalFunction {
+    TableTotalFunction.None
+}
+
+/// Convierte `TableSpec` en `TableOptions` internas.
+priv fn table_options_from_spec(spec: view TableSpec) -> TableOptions {
+    let opts = table_options_default()
+    opts.name = match spec.name { .Some(s) => .Some(s.clone()), .None => .None }
+    opts.no_header_row = spec.no_header_row
+    opts.no_autofilter = spec.no_autofilter
+    opts.no_banded_rows = spec.no_banded_rows
+    opts.banded_columns = spec.banded_columns
+    opts.first_column = spec.first_column
+    opts.last_column = spec.last_column
+    opts.style_type = match spec.style {
+        TableStyle.Default => TableStyleType.Default,
+        TableStyle.Light => TableStyleType.Light,
+        TableStyle.Medium => TableStyleType.Medium,
+        TableStyle.Dark => TableStyleType.Dark,
+    }
+    opts.style_type_number = spec.style_number
+    opts.total_row = spec.total_row
+    for i in 0..spec.columns.len() {
+        if spec.columns.get_cloned(i) is .Some(col) {
+            opts.columns.push(table_column_from_spec(move col))
+        }
+    }
+    opts
+}
+
+/// Tipo de validación de datos.
+@derive(Copy, Eq)
+pub enum ValidationType {
+    None,
+    Integer,
+    IntegerFormula,
+    Decimal,
+    DecimalFormula,
+    List,
+    ListFormula,
+    Date,
+    DateFormula,
+    DateNumber,
+    Time,
+    TimeFormula,
+    TimeNumber,
+    Length,
+    LengthFormula,
+    Custom,
+    Any,
+}
+
+/// Criterio de comparación de validación.
+@derive(Copy, Eq)
+pub enum ValidationCriteria {
+    None,
+    Between,
+    NotBetween,
+    EqualTo,
+    NotEqualTo,
+    GreaterThan,
+    LessThan,
+    GreaterThanOrEqualTo,
+    LessThanOrEqualTo,
+}
+
+/// Especificación de validación de datos.
+pub struct ValidationSpec {
+    priv validate: ValidationType,
+    priv criteria: ValidationCriteria,
+    priv value_number: f64,
+    priv value_formula: Option<str>,
+    priv value_list: Vec<str>,
+    priv minimum_number: f64,
+    priv maximum_number: f64,
+    priv minimum_formula: Option<str>,
+    priv maximum_formula: Option<str>,
+    priv input_title: Option<str>,
+    priv input_message: Option<str>,
+    priv error_title: Option<str>,
+    priv error_message: Option<str>,
+    priv ignore_blank: bool,
+    priv show_input: bool,
+    priv show_error: bool,
+    priv show_dropdown: bool,
+}
+
+/// Crea una validación genérica vacía.
+pub fn ValidationSpec.new() -> ValidationSpec {
+    ValidationSpec {
+        validate: ValidationType.Any,
+        criteria: ValidationCriteria.None,
+        value_number: 0.0,
+        value_formula: .None,
+        value_list: Vec.new<str>(),
+        minimum_number: 0.0,
+        maximum_number: 0.0,
+        minimum_formula: .None,
+        maximum_formula: .None,
+        input_title: .None,
+        input_message: .None,
+        error_title: .None,
+        error_message: .None,
+        ignore_blank: true,
+        show_input: true,
+        show_error: true,
+        show_dropdown: true,
+    }
+}
+
+/// Crea una validación de lista desplegable.
+pub fn ValidationSpec.list(items: [str]) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.List
+    for i in 0..items.len() {
+        spec.value_list.push(items[i].clone())
+    }
+    spec
+}
+
+/// Validación de entero mayor que `min`.
+pub fn ValidationSpec.integer_greater_than(min: f64) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Integer
+    spec.criteria = ValidationCriteria.GreaterThan
+    spec.value_number = min
+    spec
+}
+
+/// Validación de entero entre `min` y `max`.
+pub fn ValidationSpec.integer_between(min: f64, max: f64) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Integer
+    spec.criteria = ValidationCriteria.Between
+    spec.minimum_number = min
+    spec.maximum_number = max
+    spec
+}
+
+/// Validación de decimal mayor que `min`.
+pub fn ValidationSpec.decimal_greater_than(min: f64) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Decimal
+    spec.criteria = ValidationCriteria.GreaterThan
+    spec.value_number = min
+    spec
+}
+
+/// Validación de decimal entre `min` y `max`.
+pub fn ValidationSpec.decimal_between(min: f64, max: f64) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Decimal
+    spec.criteria = ValidationCriteria.Between
+    spec.minimum_number = min
+    spec.maximum_number = max
+    spec
+}
+
+/// Validación mediante fórmula personalizada.
+pub fn ValidationSpec.custom(formula: str) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = ValidationType.Custom
+    spec.value_formula = .Some(formula.clone())
+    spec
+}
+
+/// Validación de tipo personalizada libre.
+pub fn ValidationSpec.of(kind: ValidationType) -> ValidationSpec {
+    let spec = ValidationSpec.new()
+    spec.validate = kind
+    spec
+}
+
+/// Define el criterio de comparación.
+pub fn ValidationSpec.criteria(move spec: ValidationSpec, criteria: ValidationCriteria) -> ValidationSpec {
+    spec.criteria = criteria
+    spec
+}
+
+/// Define el valor numérico de la validación.
+pub fn ValidationSpec.value(move spec: ValidationSpec, value: f64) -> ValidationSpec {
+    spec.value_number = value
+    spec
+}
+
+/// Define un valor mínimo numérico.
+pub fn ValidationSpec.minimum(move spec: ValidationSpec, value: f64) -> ValidationSpec {
+    spec.minimum_number = value
+    spec
+}
+
+/// Define un valor máximo numérico.
+pub fn ValidationSpec.maximum(move spec: ValidationSpec, value: f64) -> ValidationSpec {
+    spec.maximum_number = value
+    spec
+}
+
+/// Define la fórmula principal de validación.
+pub fn ValidationSpec.formula(move spec: ValidationSpec, formula: str) -> ValidationSpec {
+    spec.value_formula = .Some(formula.clone())
+    spec
+}
+
+/// Define la fórmula mínima (criterio Between).
+pub fn ValidationSpec.minimum_formula(move spec: ValidationSpec, formula: str) -> ValidationSpec {
+    spec.minimum_formula = .Some(formula.clone())
+    spec
+}
+
+/// Define la fórmula máxima (criterio Between).
+pub fn ValidationSpec.maximum_formula(move spec: ValidationSpec, formula: str) -> ValidationSpec {
+    spec.maximum_formula = .Some(formula.clone())
+    spec
+}
+
+/// Define el título del mensaje de entrada.
+pub fn ValidationSpec.input_title(move spec: ValidationSpec, title: str) -> ValidationSpec {
+    spec.input_title = .Some(title.clone())
+    spec
+}
+
+/// Define el mensaje de entrada.
+pub fn ValidationSpec.input_message(move spec: ValidationSpec, message: str) -> ValidationSpec {
+    spec.input_message = .Some(message.clone())
+    spec
+}
+
+/// Define el título del mensaje de error.
+pub fn ValidationSpec.error_title(move spec: ValidationSpec, title: str) -> ValidationSpec {
+    spec.error_title = .Some(title.clone())
+    spec
+}
+
+/// Define el mensaje de error.
+pub fn ValidationSpec.error_message(move spec: ValidationSpec, message: str) -> ValidationSpec {
+    spec.error_message = .Some(message.clone())
+    spec
+}
+
+/// Permite celdas vacías (`ignore_blank`).
+pub fn ValidationSpec.allow_blank(move spec: ValidationSpec, enabled: bool) -> ValidationSpec {
+    spec.ignore_blank = enabled
+    spec
+}
+
+/// Muestra u oculta el desplegable de lista.
+pub fn ValidationSpec.show_dropdown(move spec: ValidationSpec, enabled: bool) -> ValidationSpec {
+    spec.show_dropdown = enabled
+    spec
+}
+
+/// Activa o desactiva el mensaje de entrada.
+pub fn ValidationSpec.show_input(move spec: ValidationSpec, enabled: bool) -> ValidationSpec {
+    spec.show_input = enabled
+    spec
+}
+
+/// Activa o desactiva el mensaje de error.
+pub fn ValidationSpec.show_error(move spec: ValidationSpec, enabled: bool) -> ValidationSpec {
+    spec.show_error = enabled
+    spec
+}
+
+/// Convierte `ValidationSpec` a `DataValidation` del núcleo.
+priv fn validation_from_spec(spec: view ValidationSpec) -> DataValidation {
+    let v = data_validation_new()
+    v.validate = match spec.validate {
+        ValidationType.None => DataValidationType.None,
+        ValidationType.Integer => DataValidationType.Integer,
+        ValidationType.IntegerFormula => DataValidationType.IntegerFormula,
+        ValidationType.Decimal => DataValidationType.Decimal,
+        ValidationType.DecimalFormula => DataValidationType.DecimalFormula,
+        ValidationType.List => DataValidationType.List,
+        ValidationType.ListFormula => DataValidationType.ListFormula,
+        ValidationType.Date => DataValidationType.Date,
+        ValidationType.DateFormula => DataValidationType.DateFormula,
+        ValidationType.DateNumber => DataValidationType.DateNumber,
+        ValidationType.Time => DataValidationType.Time,
+        ValidationType.TimeFormula => DataValidationType.TimeFormula,
+        ValidationType.TimeNumber => DataValidationType.TimeNumber,
+        ValidationType.Length => DataValidationType.Length,
+        ValidationType.LengthFormula => DataValidationType.LengthFormula,
+        ValidationType.Custom => DataValidationType.CustomFormula,
+        ValidationType.Any => DataValidationType.Any,
+    }
+    v.criteria = match spec.criteria {
+        ValidationCriteria.None => DataValidationCriteria.None,
+        ValidationCriteria.Between => DataValidationCriteria.Between,
+        ValidationCriteria.NotBetween => DataValidationCriteria.NotBetween,
+        ValidationCriteria.EqualTo => DataValidationCriteria.EqualTo,
+        ValidationCriteria.NotEqualTo => DataValidationCriteria.NotEqualTo,
+        ValidationCriteria.GreaterThan => DataValidationCriteria.GreaterThan,
+        ValidationCriteria.LessThan => DataValidationCriteria.LessThan,
+        ValidationCriteria.GreaterThanOrEqualTo => DataValidationCriteria.GreaterThanOrEqualTo,
+        ValidationCriteria.LessThanOrEqualTo => DataValidationCriteria.LessThanOrEqualTo,
+    }
+    v.value_number = spec.value_number
+    v.value_formula = match spec.value_formula { .Some(s) => .Some(s.clone()), .None => .None }
+    for i in 0..spec.value_list.len() {
+        if spec.value_list.get_view(i) is .Some(item) {
+            v.value_list.push(item.to_owned())
+        }
+    }
+    v.minimum_number = spec.minimum_number
+    v.maximum_number = spec.maximum_number
+    v.minimum_formula = match spec.minimum_formula { .Some(s) => .Some(s.clone()), .None => .None }
+    v.maximum_formula = match spec.maximum_formula { .Some(s) => .Some(s.clone()), .None => .None }
+    v.input_title = match spec.input_title { .Some(s) => .Some(s.clone()), .None => .None }
+    v.input_message = match spec.input_message { .Some(s) => .Some(s.clone()), .None => .None }
+    v.error_title = match spec.error_title { .Some(s) => .Some(s.clone()), .None => .None }
+    v.error_message = match spec.error_message { .Some(s) => .Some(s.clone()), .None => .None }
+    v.ignore_blank = if spec.ignore_blank { ValidationBoolean.Default } else { ValidationBoolean.Off }
+    v.show_input = if spec.show_input { ValidationBoolean.Default } else { ValidationBoolean.Off }
+    v.show_error = if spec.show_error { ValidationBoolean.Default } else { ValidationBoolean.Off }
+    v.dropdown = if spec.show_dropdown { ValidationBoolean.Default } else { ValidationBoolean.Off }
+    v
+}
+
+/// Estilo de icono para conjuntos de iconos.
+@derive(Copy, Eq)
+pub enum IconStyle {
+    Arrows3Colored,
+    Arrows3Gray,
+    Flags3,
+    TrafficLights3,
+    TrafficLights3Rimmed,
+    Signs3,
+    Symbols3Circled,
+    Symbols3Uncircled,
+    Arrows4Colored,
+    Arrows4Gray,
+    RedToBlack4,
+    Ratings4,
+    TrafficLights4,
+    Arrows5Colored,
+    Arrows5Gray,
+    Ratings5,
+    Quarters5,
+}
+
+/// Especificación de formato condicional.
+pub struct CondFormatSpec {
+    priv options: ConditionalFormatOptions,
+}
+
+/// Crea una regla de celda mayor que `value`.
+pub fn CondFormatSpec.cell_greater_than(value: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Cell
+    opts.criteria = ConditionalCriteria.GreaterThan
+    opts.value = value
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de celda menor que `value`.
+pub fn CondFormatSpec.cell_less_than(value: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Cell
+    opts.criteria = ConditionalCriteria.LessThan
+    opts.value = value
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de celda entre `min` y `max`.
+pub fn CondFormatSpec.cell_between(min: f64, max: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Cell
+    opts.criteria = ConditionalCriteria.Between
+    opts.min_value = min
+    opts.max_value = max
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de texto que contiene `text`.
+pub fn CondFormatSpec.text_contains(text: str, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Text
+    opts.criteria = ConditionalCriteria.TextContaining
+    opts.value_string = .Some(text.clone())
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla basada en fórmula.
+pub fn CondFormatSpec.formula(formula: str, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Formula
+    opts.value_string = .Some(formula.clone())
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de duplicados.
+pub fn CondFormatSpec.duplicate(format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Duplicate
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de valores únicos.
+pub fn CondFormatSpec.unique(format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Unique
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de los `n` valores más altos.
+pub fn CondFormatSpec.top(n: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Top
+    opts.value = n
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una regla de los `n` valores más bajos.
+pub fn CondFormatSpec.bottom(n: f64, format: Option<FormatId>) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.Bottom
+    opts.value = n
+    opts.format = format
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una escala de color de dos tonos.
+pub fn CondFormatSpec.color_scale_2(min_color: Color, max_color: Color) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.TwoColorScale
+    opts.min_color = min_color.raw
+    opts.max_color = max_color.raw
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una escala de color de tres tonos.
+pub fn CondFormatSpec.color_scale_3(min_color: Color, mid_color: Color, max_color: Color) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.ThreeColorScale
+    opts.min_color = min_color.raw
+    opts.mid_color = mid_color.raw
+    opts.max_color = max_color.raw
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una barra de datos.
+pub fn CondFormatSpec.data_bar(color: Color) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.DataBar
+    opts.bar_color = color.raw
+    CondFormatSpec { options: opts }
+}
+
+/// Crea un conjunto de iconos.
+pub fn CondFormatSpec.icon_set(style: IconStyle) -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.IconSets
+    opts.icon_style = match style {
+        IconStyle.Arrows3Colored => ConditionalIconStyle.Icons3ArrowsColored,
+        IconStyle.Arrows3Gray => ConditionalIconStyle.Icons3ArrowsGray,
+        IconStyle.Flags3 => ConditionalIconStyle.Icons3Flags,
+        IconStyle.TrafficLights3 => ConditionalIconStyle.Icons3TrafficLightsUnrimmed,
+        IconStyle.TrafficLights3Rimmed => ConditionalIconStyle.Icons3TrafficLightsRimmed,
+        IconStyle.Signs3 => ConditionalIconStyle.Icons3Signs,
+        IconStyle.Symbols3Circled => ConditionalIconStyle.Icons3SymbolsCircled,
+        IconStyle.Symbols3Uncircled => ConditionalIconStyle.Icons3SymbolsUncircled,
+        IconStyle.Arrows4Colored => ConditionalIconStyle.Icons4ArrowsColored,
+        IconStyle.Arrows4Gray => ConditionalIconStyle.Icons4ArrowsGray,
+        IconStyle.RedToBlack4 => ConditionalIconStyle.Icons4RedToBlack,
+        IconStyle.Ratings4 => ConditionalIconStyle.Icons4Ratings,
+        IconStyle.TrafficLights4 => ConditionalIconStyle.Icons4TrafficLights,
+        IconStyle.Arrows5Colored => ConditionalIconStyle.Icons5ArrowsColored,
+        IconStyle.Arrows5Gray => ConditionalIconStyle.Icons5ArrowsGray,
+        IconStyle.Ratings5 => ConditionalIconStyle.Icons5Ratings,
+        IconStyle.Quarters5 => ConditionalIconStyle.Icons5Quarters,
+    }
+    CondFormatSpec { options: opts }
+}
+
+/// Marca la regla como "stop if true".
+pub fn CondFormatSpec.stop_if_true(move spec: CondFormatSpec) -> CondFormatSpec {
+    spec.options.stop_if_true = true
+    spec
+}
+
+/// Extiende la regla a rangos no contiguos separados por espacios.
+pub fn CondFormatSpec.multi_range(move spec: CondFormatSpec, ranges: str) -> CondFormatSpec {
+    spec.options.multi_range = .Some(ranges.clone())
+    spec
+}
+
+/// Añade una tabla al rango indicado.
+pub fn Workbook.add_table(
+    mut wb: Workbook,
+    sheet: SheetId,
+    first_row: u64,
+    first_col: u64,
+    last_row: u64,
+    last_col: u64,
+    spec: TableSpec,
+) fails { XlsxError } {
+    let r1 = to_row(first_row)?
+    let c1 = to_col(first_col)?
+    let r2 = to_row(last_row)?
+    let c2 = to_col(last_col)?
+    let opts = table_options_from_spec(spec)
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_add_table_sst(mut ws, mut wb.inner.sst, r1, c1, r2, c2, .Some(opts))
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al añadir tabla en el rango indicado")?
+}
+
+/// Añade una tabla usando un rango A1 (`"A1:D10"`).
+pub fn Workbook.add_table_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    range: str,
+    spec: TableSpec,
+) fails { XlsxError } {
+    let (r1, c1, r2, c2) = parse_range_a1(range)?
+    let opts = table_options_from_spec(spec)
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_add_table_sst(mut ws, mut wb.inner.sst, r1, c1, r2, c2, .Some(opts))
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al añadir tabla en '${range}'")?
+}
+
+/// Añade una validación de datos a un rango.
+pub fn Workbook.add_validation(
+    mut wb: Workbook,
+    sheet: SheetId,
+    first_row: u64,
+    first_col: u64,
+    last_row: u64,
+    last_col: u64,
+    spec: ValidationSpec,
+) fails { XlsxError } {
+    let r1 = to_row(first_row)?
+    let c1 = to_col(first_col)?
+    let r2 = to_row(last_row)?
+    let c2 = to_col(last_col)?
+    let validation = validation_from_spec(spec)
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_data_validation_range(mut ws, r1, c1, r2, c2, validation)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al añadir validación de datos")?
+}
+
+/// Añade una validación de datos usando un rango A1.
+pub fn Workbook.add_validation_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    range: str,
+    spec: ValidationSpec,
+) fails { XlsxError } {
+    let (r1, c1, r2, c2) = parse_range_a1(range)?
+    let validation = validation_from_spec(spec)
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_data_validation_range(mut ws, r1, c1, r2, c2, validation)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al añadir validación de datos en '${range}'")?
+}
+
+/// Añade un formato condicional a un rango.
+pub fn Workbook.add_conditional_format(
+    mut wb: Workbook,
+    sheet: SheetId,
+    first_row: u64,
+    first_col: u64,
+    last_row: u64,
+    last_col: u64,
+    spec: CondFormatSpec,
+) fails { XlsxError } {
+    let r1 = to_row(first_row)?
+    let c1 = to_col(first_col)?
+    let r2 = to_row(last_row)?
+    let c2 = to_col(last_col)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_conditional_format_range(mut ws, r1, c1, r2, c2, spec.options)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al añadir formato condicional")?
+}
+
+/// Añade un formato condicional usando un rango A1.
+pub fn Workbook.add_conditional_format_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    range: str,
+    spec: CondFormatSpec,
+) fails { XlsxError } {
+    let (r1, c1, r2, c2) = parse_range_a1(range)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_conditional_format_range(mut ws, r1, c1, r2, c2, spec.options)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al añadir formato condicional en '${range}'")?
+}
+
+/// Define el rango de autofiltro.
+pub fn Workbook.autofilter(
+    mut wb: Workbook,
+    sheet: SheetId,
+    first_row: u64,
+    first_col: u64,
+    last_row: u64,
+    last_col: u64,
+) fails { XlsxError } {
+    let r1 = to_row(first_row)?
+    let c1 = to_col(first_col)?
+    let r2 = to_row(last_row)?
+    let c2 = to_col(last_col)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_autofilter(mut ws, r1, c1, r2, c2)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al configurar autofiltro")?
+}
+
+/// Define el rango de autofiltro con notación A1.
+pub fn Workbook.autofilter_a1(mut wb: Workbook, sheet: SheetId, range: str) fails { XlsxError } {
+    let (r1, c1, r2, c2) = parse_range_a1(range)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_autofilter(mut ws, r1, c1, r2, c2)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al configurar autofiltro en '${range}'")?
+}
+
+/// Escribe un comentario en una celda.
+pub fn Workbook.write_comment(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+    text: str,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_write_comment(mut ws, r, c, text)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al escribir comentario")?
+}
+
+/// Escribe un comentario usando notación A1.
+pub fn Workbook.write_comment_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    a1: str,
+    text: str,
+) fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_write_comment(mut ws, r, c, text)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al escribir comentario en '${a1}'")?
+}
+
+/// Escribe un comentario con autor explícito.
+pub fn Workbook.write_comment_author(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+    text: str,
+    author: str,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_write_comment_opt(mut ws, r, c, text, .Some(author.clone()))
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al escribir comentario con autor")?
+}
+
+/// Establece el autor por defecto de los comentarios de la hoja.
+pub fn Workbook.set_comments_author(mut wb: Workbook, sheet: SheetId, author: str) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_set_comments_author(mut ws, author)
+    put_worksheet(mut wb, sheet, move ws)
+}
+
+/// Muestra los comentarios de la hoja por defecto.
+pub fn Workbook.show_comments(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    worksheet_show_comments(mut ws)
+    put_worksheet(mut wb, sheet, move ws)
+}

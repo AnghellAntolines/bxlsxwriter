@@ -63,6 +63,9 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
     }
 
     let used_ids = Vec.new<FormatId>()
+    let dxf_ids = Vec.new<FormatId>()
+    let has_dynamic = false
+    let has_embedded = false
 
     for i in 0..wb.sheets.len() {
         let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>
@@ -73,8 +76,28 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
         if wb.sheets.get_view(i) is .Some(sheet_ref) {
             if sheet_ref is SheetRef.Worksheet(ws) {
                 collect_worksheet_format_ids(ws, mut used_ids)
+                for j in 0..ws.conditional_formats.len() {
+                    if ws.conditional_formats[j].format is .Some(fid) {
+                        dxf_ids.push(fid)
+                    }
+                }
+                if ws.has_dynamic_functions {
+                    has_dynamic = true
+                }
+                if !ws.embedded_image_props.is_empty() {
+                    has_embedded = true
+                }
             }
         }
+    }
+
+    if has_dynamic {
+        wb.has_dynamic_functions = true
+        wb.has_metadata = true
+    }
+    if has_embedded {
+        wb.has_embedded_images = true
+        wb.has_metadata = true
     }
 
     for i in 0..used_ids.len() {
@@ -84,6 +107,32 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
         if fmt_u64 < wb.formats.len() && wb.formats[fmt_u64].xf_index == LXW_PROPERTY_UNSET {
             format_set_xf_index(mut wb.formats[fmt_u64], xf_idx)
         }
+    }
+
+    let dxf_map = Vec.new<(FormatId, i32)>()
+    for i in 0..dxf_ids.len() {
+        let fid = dxf_ids[i]
+        let idx = workbook_mark_format_used_dxf(mut wb, fid)
+        let fmt_u64 = format_id_u64(fid)
+        if fmt_u64 < wb.formats.len() && wb.formats[fmt_u64].dxf_index == LXW_PROPERTY_UNSET {
+            format_set_dxf_index(mut wb.formats[fmt_u64], idx)
+        }
+        dxf_map.push((fid, idx))
+    }
+
+    for i in 0..wb.sheets.len() {
+        let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>
+            for j in 0..ws.conditional_formats.len() {
+                if ws.conditional_formats[j].format is .Some(fid) {
+                    for k in 0..dxf_map.len() {
+                        let (mid, idx) = dxf_map[k]
+                        if mid == fid {
+                            ws.conditional_formats[j].dxf_index = idx
+                        }
+                    }
+                }
+            }
+        })
     }
 
     workbook_prepare_format_properties(mut wb)
@@ -165,6 +214,14 @@ priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
         content_types_add_custom_properties(mut ct)
     }
 
+    if wb.has_metadata {
+        content_types_add_metadata(mut ct)
+    }
+
+    if wb.has_embedded_images {
+        content_types_add_rich_value(mut ct)
+    }
+
     let bytes = content_types_assemble_xml_file(ct)
     zip_add_or_fail(mut z, "[Content_Types].xml", bytes.view_of())?
 }
@@ -219,6 +276,14 @@ priv fn write_workbook_rels_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
 
     if sst_string_count(wb.sst) > 0 {
         relationships_add_document(mut rels, "/sharedStrings", "sharedStrings.xml")
+    }
+
+    if wb.has_metadata {
+        relationships_add_document(mut rels, "/sheetMetadata", "metadata.xml")
+    }
+
+    if wb.has_embedded_images {
+        relationships_add_rich_value(mut rels)
     }
 
     let bytes = relationships_assemble_xml_file(rels)
@@ -477,6 +542,67 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
     }
 }
 
+/// Genera y agrega `xl/metadata.xml` si el libro tiene metadata (`packager.c: _write_metadata_file`).
+priv fn write_metadata_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    if !wb.has_metadata {
+        return
+    }
+
+    let md = metadata_new()
+    metadata_set_has_dynamic_functions(mut md, wb.has_dynamic_functions)
+    metadata_set_has_embedded_images(mut md, wb.has_embedded_images)
+    metadata_set_num_embedded_images(mut md, wb.num_embedded_images)
+
+    let bytes = metadata_assemble_xml_file(md)
+    zip_add_or_fail(mut z, "xl/metadata.xml", bytes.view_of())?
+}
+
+/// Genera y agrega los archivos richData de imágenes embebidas (`packager.c: _write_rich_value*`).
+priv fn write_rich_value_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    if !wb.has_embedded_images {
+        return
+    }
+
+    let rv = rich_value_from_workbook(wb)
+    let rv_bytes = rich_value_assemble_xml_from_workbook(rv, wb)
+    zip_add_or_fail(mut z, "xl/richData/rdrichvalue.xml", rv_bytes.view_of())?
+
+    let rel = rich_value_rel_new()
+    rich_value_rel_set_num_embedded_images(mut rel, wb.num_embedded_images)
+    let rel_bytes = rich_value_rel_assemble_xml_file(rel)
+    zip_add_or_fail(mut z, "xl/richData/richValueRel.xml", rel_bytes.view_of())?
+
+    let rvt = rich_value_types_new()
+    let rvt_bytes = rich_value_types_assemble_xml_file(rvt)
+    zip_add_or_fail(mut z, "xl/richData/rdRichValueTypes.xml", rvt_bytes.view_of())?
+
+    let rvs = rich_value_structure_new()
+    rich_value_structure_set_has_embedded_image_descriptions(
+        mut rvs,
+        wb.has_embedded_image_descriptions,
+    )
+    let rvs_bytes = rich_value_structure_assemble_xml_file(rvs)
+    zip_add_or_fail(
+        mut z,
+        "xl/richData/rdrichvaluestructure.xml",
+        rvs_bytes.view_of(),
+    )?
+
+    let rels = relationships_new()
+    let rel_count = wb.num_embedded_images
+    let idx: u32 = 1
+    while idx <= rel_count {
+        relationships_add_document(mut rels, "/image", "../media/image${idx}.")
+        idx += 1
+    }
+    let rels_bytes = relationships_assemble_xml_file(rels)
+    zip_add_or_fail(
+        mut z,
+        "xl/richData/_rels/richValueRel.xml.rels",
+        rels_bytes.view_of(),
+    )?
+}
+
 /// Genera y agrega `docProps/core.xml` al paquete ZIP (`packager.c: _write_core_file`).
 priv fn write_core_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
     let core = core_new()
@@ -560,6 +686,8 @@ priv fn workbook_package(mut wb: WorkbookData) -> std.bytes.Bytes fails { LxwErr
     write_table_files(mut z, wb)?
     write_worksheet_rels_files(mut z, wb)?
     write_core_file(mut z, wb)?
+    write_metadata_file(mut z, wb)?
+    write_rich_value_files(mut z, wb)?
     write_app_file(mut z, wb)?
 
     zip_writer_finish(move z)

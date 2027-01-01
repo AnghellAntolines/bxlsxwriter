@@ -1,0 +1,456 @@
+namespace bxlsxwriter
+
+// Autofiltro y reglas de filtro por columna (`worksheet.c` líneas 9180-9475 y 5292-5522).
+
+/// Criterio de comparación de una regla de autofiltro (`worksheet.h: enum lxw_filter_criteria`).
+@derive(Copy, Eq)
+priv enum FilterCriteria {
+    None,
+    EqualTo,
+    NotEqualTo,
+    GreaterThan,
+    LessThan,
+    GreaterThanOrEqualTo,
+    LessThanOrEqualTo,
+    Blanks,
+    NonBlanks,
+}
+
+/// Operador lógico para dos reglas (`worksheet.h: enum lxw_filter_operator`).
+@derive(Copy, Eq)
+priv enum FilterOperator {
+    And,
+    Or,
+}
+
+/// Tipo interno de regla de filtro (`worksheet.h: enum lxw_filter_type`).
+@derive(Copy, Eq)
+priv enum FilterType {
+    None,
+    Single,
+    And,
+    Or,
+    StringList,
+}
+
+/// Regla configurada por el usuario (`worksheet.h: struct lxw_filter_rule`).
+priv struct FilterRule {
+    priv criteria: FilterCriteria,
+    priv value_string: Option<str>,
+    priv value: f64,
+}
+
+/// Regla de filtro almacenada por columna (`worksheet.h: struct lxw_filter_rule_obj`).
+priv struct FilterRuleObj {
+    priv rule_type: FilterType,
+    priv is_custom: bool,
+    priv has_blanks: bool,
+    priv col_num: Col,
+    priv criteria1: FilterCriteria,
+    priv criteria2: FilterCriteria,
+    priv value1: f64,
+    priv value2: f64,
+    priv value1_string: Option<str>,
+    priv value2_string: Option<str>,
+    priv list: Vec<str>,
+}
+
+/// Crea una regla de filtro vacía.
+priv fn filter_rule_new(
+    criteria: FilterCriteria,
+    value_string: Option<str>,
+    value: f64,
+) -> FilterRule {
+    FilterRule { criteria: criteria, value_string: value_string.clone(), value: value }
+}
+
+/// Aplica la detección de filtros personalizados de C (`worksheet.c: _set_custom_filter`).
+priv fn filter_set_custom(mut rule: FilterRuleObj) {
+    rule.is_custom = true
+    if rule.criteria1 == FilterCriteria.EqualTo {
+        rule.is_custom = false
+    }
+    if rule.criteria1 == FilterCriteria.Blanks {
+        rule.is_custom = false
+    }
+    if rule.criteria2 != FilterCriteria.None {
+        if rule.criteria1 == FilterCriteria.EqualTo {
+            rule.is_custom = false
+        }
+        if rule.criteria1 == FilterCriteria.Blanks {
+            rule.is_custom = false
+        }
+        if rule.rule_type == FilterType.And {
+            rule.is_custom = true
+        }
+    }
+    if rule.value1_string is .Some(s) && (s.contains("*") || s.contains("?")) {
+        rule.is_custom = true
+    }
+    if rule.value2_string is .Some(s) && (s.contains("*") || s.contains("?")) {
+        rule.is_custom = true
+    }
+}
+
+/// Indica si una cadena contiene comodines de Excel.
+priv fn filter_has_wildcard(s: str) -> bool {
+    s.contains("*") || s.contains("?")
+}
+
+/// Define el rango del autofiltro en la hoja (`worksheet.c: worksheet_autofilter`).
+priv fn worksheet_autofilter(
+    mut ws: WorksheetData,
+    first_row_in: Row,
+    first_col_in: Col,
+    last_row_in: Row,
+    last_col_in: Col,
+) -> LxwErrorCode {
+    let first_row = first_row_in
+    let last_row = last_row_in
+    if first_row > last_row {
+        let tmp = last_row
+        last_row = first_row
+        first_row = tmp
+    }
+    let first_col = first_col_in
+    let last_col = last_col_in
+    if first_col > last_col {
+        let tmp = last_col
+        last_col = first_col
+        first_col = tmp
+    }
+
+    let err = worksheet_check_dimensions(mut ws, last_row, last_col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    ws.autofilter.in_use = false
+    ws.autofilter.has_rules = false
+    ws.filter_rules.clear()
+
+    let num_rules = (last_col - first_col) + 1
+    let i: u16 = 0
+    while i < num_rules {
+        ws.filter_rules.push(.None)
+        i += 1
+    }
+
+    ws.autofilter.in_use = true
+    ws.autofilter.first_row = first_row
+    ws.autofilter.first_col = first_col
+    ws.autofilter.last_row = last_row
+    ws.autofilter.last_col = last_col
+
+    LxwErrorCode.NoError
+}
+
+/// Valida que el autofiltro esté definido y que `col` esté dentro de su rango.
+priv fn filter_validate_column(ws: WorksheetData, col: Col) -> LxwErrorCode {
+    if !ws.autofilter.in_use {
+        return LxwErrorCode.ParameterValidation
+    }
+    if col < ws.autofilter.first_col || col > ws.autofilter.last_col {
+        return LxwErrorCode.ParameterValidation
+    }
+    LxwErrorCode.NoError
+}
+
+/// Asigna una regla de filtro a una columna (`worksheet.c: worksheet_filter_column`).
+priv fn worksheet_filter_column(
+    mut ws: WorksheetData,
+    col: Col,
+    rule: FilterRule,
+) -> LxwErrorCode {
+    let err = filter_validate_column(ws, col)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let rule_index = (col - ws.autofilter.first_col).to_u64()
+    let criteria1 = if rule.criteria == FilterCriteria.NonBlanks {
+        FilterCriteria.NotEqualTo
+    } else {
+        rule.criteria
+    }
+    let value1_string: Option<str> = if rule.criteria != FilterCriteria.NonBlanks {
+        rule.value_string
+    } else {
+        .Some(" ")
+    }
+
+    let obj = FilterRuleObj {
+        rule_type: FilterType.Single,
+        is_custom: false,
+        has_blanks: criteria1 == FilterCriteria.Blanks,
+        col_num: Col(rule_index.to_u16()),
+        criteria1: criteria1,
+        criteria2: FilterCriteria.None,
+        value1: rule.value,
+        value2: 0.0,
+        value1_string: value1_string,
+        value2_string: .None,
+        list: Vec.new<str>(),
+    }
+    filter_set_custom(mut obj)
+
+    if rule_index < ws.filter_rules.len() {
+        ws.filter_rules[rule_index] = .Some(obj)
+    }
+    ws.filter_on = true
+    ws.autofilter.has_rules = true
+    LxwErrorCode.NoError
+}
+
+/// Asigna dos reglas de filtro a una columna (`worksheet.c: worksheet_filter_column2`).
+priv fn worksheet_filter_column2(
+    mut ws: WorksheetData,
+    col: Col,
+    rule1: FilterRule,
+    rule2: FilterRule,
+    op: FilterOperator,
+) -> LxwErrorCode {
+    let err = filter_validate_column(ws, col)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let rule_index = (col - ws.autofilter.first_col).to_u64()
+    let rule_type = if op == FilterOperator.And { FilterType.And } else { FilterType.Or }
+
+    let c1 = if rule1.criteria == FilterCriteria.NonBlanks {
+        FilterCriteria.NotEqualTo
+    } else {
+        rule1.criteria
+    }
+    let v1s: Option<str> = if rule1.criteria != FilterCriteria.NonBlanks {
+        rule1.value_string
+    } else {
+        .Some(" ")
+    }
+    let c2 = if rule2.criteria == FilterCriteria.NonBlanks {
+        FilterCriteria.NotEqualTo
+    } else {
+        rule2.criteria
+    }
+    let v2s: Option<str> = if rule2.criteria != FilterCriteria.NonBlanks {
+        rule2.value_string
+    } else {
+        .Some(" ")
+    }
+
+    let obj = FilterRuleObj {
+        rule_type: rule_type,
+        is_custom: false,
+        has_blanks: c1 == FilterCriteria.Blanks || c2 == FilterCriteria.Blanks,
+        col_num: Col(rule_index.to_u16()),
+        criteria1: c1,
+        criteria2: c2,
+        value1: rule1.value,
+        value2: rule2.value,
+        value1_string: v1s,
+        value2_string: v2s,
+        list: Vec.new<str>(),
+    }
+    filter_set_custom(mut obj)
+
+    if rule_index < ws.filter_rules.len() {
+        ws.filter_rules[rule_index] = .Some(obj)
+    }
+    ws.filter_on = true
+    ws.autofilter.has_rules = true
+    LxwErrorCode.NoError
+}
+
+/// Asigna una lista de valores permitidos a una columna (`worksheet.c: worksheet_filter_list`).
+priv fn worksheet_filter_list(
+    mut ws: WorksheetData,
+    col: Col,
+    list: [str],
+) -> LxwErrorCode {
+    let err = filter_validate_column(ws, col)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let has_blanks = false
+    let num_filters: u64 = 0
+    for i in 0..list.len() {
+        let item = list[i]
+        if item.starts_with("Blanks") {
+            has_blanks = true
+        } else {
+            num_filters += 1
+        }
+    }
+    if num_filters == 0 {
+        return LxwErrorCode.ParameterValidation
+    }
+
+    let rule_index = (col - ws.autofilter.first_col).to_u64()
+    let values = Vec.new<str>()
+    for i in 0..list.len() {
+        let item = list[i]
+        if !item.starts_with("Blanks") {
+            values.push(item.clone())
+        }
+    }
+
+    let obj = FilterRuleObj {
+        rule_type: FilterType.StringList,
+        is_custom: false,
+        has_blanks: has_blanks,
+        col_num: Col(rule_index.to_u16()),
+        criteria1: FilterCriteria.None,
+        criteria2: FilterCriteria.None,
+        value1: 0.0,
+        value2: 0.0,
+        value1_string: .None,
+        value2_string: .None,
+        list: values,
+    }
+    if rule_index < ws.filter_rules.len() {
+        ws.filter_rules[rule_index] = .Some(obj)
+    }
+    ws.filter_on = true
+    ws.autofilter.has_rules = true
+    LxwErrorCode.NoError
+}
+
+/// Escribe `<filter val="..."/>` (`worksheet.c: _worksheet_write_filter`).
+priv fn filter_write_filter(
+    mut w: XmlWriter,
+    value_string: Option<str>,
+    value: f64,
+    criteria: FilterCriteria,
+) {
+    if criteria == FilterCriteria.Blanks {
+        return
+    }
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    if value_string is .Some(s) {
+        attrs.push(xml_attr_str("val", s))
+    } else {
+        attrs.push(xml_attr_dbl("val", value))
+    }
+    xml_empty_tag(mut w, "filter", attrs)
+}
+
+/// Escribe `<filters>` estándar (`worksheet.c: _worksheet_write_filter_standard`).
+priv fn filter_write_standard(mut w: XmlWriter, filter: FilterRuleObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    if filter.has_blanks {
+        attrs.push(xml_attr_str("blank", "1"))
+    }
+    if filter.rule_type == FilterType.Single && filter.has_blanks {
+        xml_empty_tag(mut w, "filters", attrs)
+    } else {
+        xml_start_tag(mut w, "filters", attrs)
+        if filter.rule_type == FilterType.Single {
+            filter_write_filter(mut w, filter.value1_string, filter.value1, filter.criteria1)
+        } else if filter.rule_type == FilterType.And || filter.rule_type == FilterType.Or {
+            filter_write_filter(mut w, filter.value1_string, filter.value1, filter.criteria1)
+            filter_write_filter(mut w, filter.value2_string, filter.value2, filter.criteria2)
+        }
+        xml_end_tag(mut w, "filters")
+    }
+}
+
+/// Escribe `<customFilter>` (`worksheet.c: _worksheet_write_custom_filter`).
+priv fn filter_write_custom_filter(
+    mut w: XmlWriter,
+    value_string: Option<str>,
+    value: f64,
+    criteria: FilterCriteria,
+) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    if criteria == FilterCriteria.NotEqualTo {
+        attrs.push(xml_attr_str("operator", "notEqual"))
+    }
+    if criteria == FilterCriteria.GreaterThan {
+        attrs.push(xml_attr_str("operator", "greaterThan"))
+    } else if criteria == FilterCriteria.GreaterThanOrEqualTo {
+        attrs.push(xml_attr_str("operator", "greaterThanOrEqual"))
+    } else if criteria == FilterCriteria.LessThan {
+        attrs.push(xml_attr_str("operator", "lessThan"))
+    } else if criteria == FilterCriteria.LessThanOrEqualTo {
+        attrs.push(xml_attr_str("operator", "lessThanOrEqual"))
+    }
+    if value_string is .Some(s) {
+        attrs.push(xml_attr_str("val", s))
+    } else {
+        attrs.push(xml_attr_dbl("val", value))
+    }
+    xml_empty_tag(mut w, "customFilter", attrs)
+}
+
+/// Escribe `<filters>` de lista (`worksheet.c: _worksheet_write_filter_list`).
+priv fn filter_write_list(mut w: XmlWriter, filter: FilterRuleObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    if filter.has_blanks {
+        attrs.push(xml_attr_str("blank", "1"))
+    }
+    xml_start_tag(mut w, "filters", attrs)
+    for i in 0..filter.list.len() {
+        filter_write_filter(mut w, .Some(filter.list[i].clone()), 0.0, FilterCriteria.EqualTo)
+    }
+    xml_end_tag(mut w, "filters")
+}
+
+/// Escribe `<customFilters>` (`worksheet.c: _worksheet_write_filter_custom`).
+priv fn filter_write_custom(mut w: XmlWriter, filter: FilterRuleObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    if filter.rule_type == FilterType.And {
+        attrs.push(xml_attr_str("and", "1"))
+    }
+    xml_start_tag(mut w, "customFilters", attrs)
+    if filter.rule_type == FilterType.Single {
+        filter_write_custom_filter(mut w, filter.value1_string, filter.value1, filter.criteria1)
+    } else if filter.rule_type == FilterType.And || filter.rule_type == FilterType.Or {
+        filter_write_custom_filter(mut w, filter.value1_string, filter.value1, filter.criteria1)
+        filter_write_custom_filter(mut w, filter.value2_string, filter.value2, filter.criteria2)
+    }
+    xml_end_tag(mut w, "customFilters")
+}
+
+/// Escribe `<filterColumn>` (`worksheet.c: _worksheet_write_filter_column`).
+priv fn filter_write_column(mut w: XmlWriter, filter: FilterRuleObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_int("colId", filter.col_num.to_i32()))
+    xml_start_tag(mut w, "filterColumn", attrs)
+    if !filter.list.is_empty() {
+        filter_write_list(mut w, filter)
+    } else if filter.is_custom {
+        filter_write_custom(mut w, filter)
+    } else {
+        filter_write_standard(mut w, filter)
+    }
+    xml_end_tag(mut w, "filterColumn")
+}
+
+/// Escribe el elemento `<autoFilter>` completo (`worksheet.c: _worksheet_write_auto_filter`).
+priv fn write_auto_filter_xml(mut w: XmlWriter, ws: WorksheetData) {
+    if !ws.autofilter.in_use {
+        return
+    }
+    let range_ref = rowcol_to_range(
+        ws.autofilter.first_row,
+        ws.autofilter.first_col,
+        ws.autofilter.last_row,
+        ws.autofilter.last_col,
+    )
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("ref", range_ref))
+
+    if ws.autofilter.has_rules {
+        xml_start_tag(mut w, "autoFilter", attrs)
+        for i in 0..ws.filter_rules.len() {
+            if ws.filter_rules[i] is .Some(rule) {
+                filter_write_column(mut w, rule)
+            }
+        }
+        xml_end_tag(mut w, "autoFilter")
+    } else {
+        xml_empty_tag(mut w, "autoFilter", attrs)
+    }
+}

@@ -159,11 +159,11 @@ test "worksheet_xml_assemble: autofilter vacio y con filterColumn" {
         first_col: 0,
         last_col: 2,
     }
-    ws2.filter_rules.push(FilterRuleRef { col: 0 })
-    ws2.filter_rules.push(FilterRuleRef { col: 2 })
+    ws2.filter_rules.push(.Some(FilterRuleObj { col_num: 0, rule_type: FilterType.Single, is_custom: false, has_blanks: false, criteria1: FilterCriteria.EqualTo, criteria2: FilterCriteria.None, value1: 0.0, value2: 0.0, value1_string: .None, value2_string: .None, list: Vec.new<str>() }))
+    ws2.filter_rules.push(.Some(FilterRuleObj { col_num: 2, rule_type: FilterType.Single, is_custom: false, has_blanks: false, criteria1: FilterCriteria.EqualTo, criteria2: FilterCriteria.None, value1: 0.0, value2: 0.0, value1_string: .None, value2_string: .None, list: Vec.new<str>() }))
     let w2 = xml_writer_new()
     write_auto_filter(mut w2, ws2)
-    assert xml_writer_str(w2) == "<autoFilter ref=\"A1:C6\"><filterColumn colId=\"0\"/><filterColumn colId=\"2\"/></autoFilter>"
+    assert xml_writer_str(w2) == "<autoFilter ref=\"A1:C6\"><filterColumn colId=\"0\"><filters><filter val=\"0\"/></filters></filterColumn><filterColumn colId=\"2\"><filters><filter val=\"0\"/></filters></filterColumn></autoFilter>"
 }
 
 test "worksheet_xml_assemble: ignoredErrors en orden canonico" {
