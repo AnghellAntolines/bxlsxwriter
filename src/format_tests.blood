@@ -1,0 +1,405 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/format.blood` (`format.c` primera parte, lote F1-01).
+
+test "format_new inicializa valores por defecto de libxlsxwriter" {
+    let fmt = format_new()
+
+    assert fmt.xf_index == LXW_PROPERTY_UNSET
+    assert fmt.dxf_index == LXW_PROPERTY_UNSET
+    assert fmt.xf_index == -1
+    assert fmt.dxf_index == -1
+    assert fmt.xf_id == 0
+
+    assert fmt.num_format == ""
+    assert fmt.font_name == ""
+    assert fmt.font_scheme == ""
+    assert fmt.num_format_index == 0
+    assert fmt.font_index == 0
+    assert !fmt.has_font
+    assert !fmt.has_dxf_font
+    assert fmt.font_size == 11.0
+    assert !fmt.bold
+    assert !fmt.italic
+    assert fmt.font_color == LXW_COLOR_UNSET
+    assert fmt.underline == LXW_UNDERLINE_NONE
+    assert !fmt.font_strikeout
+    assert !fmt.font_outline
+    assert !fmt.font_shadow
+    assert fmt.font_script == 0
+    assert fmt.font_family == LXW_DEFAULT_FONT_FAMILY
+    assert fmt.font_charset == 0
+    assert !fmt.font_condense
+    assert !fmt.font_extend
+    assert fmt.theme == 0
+    assert !fmt.hyperlink
+
+    assert !fmt.hidden
+    assert fmt.locked
+
+    assert fmt.text_h_align == LXW_ALIGN_NONE
+    assert !fmt.text_wrap
+    assert fmt.text_v_align == LXW_ALIGN_NONE
+    assert !fmt.text_justlast
+    assert fmt.rotation == 0
+
+    assert fmt.fg_color == LXW_COLOR_UNSET
+    assert fmt.bg_color == LXW_COLOR_UNSET
+    assert fmt.dxf_fg_color == LXW_COLOR_UNSET
+    assert fmt.dxf_bg_color == LXW_COLOR_UNSET
+    assert fmt.pattern == LXW_PATTERN_NONE
+    assert !fmt.has_fill
+    assert !fmt.has_dxf_fill
+    assert fmt.fill_index == 0
+    assert fmt.fill_count == 0
+
+    assert fmt.border_index == 0
+    assert !fmt.has_border
+    assert !fmt.has_dxf_border
+    assert fmt.border_count == 0
+    assert fmt.bottom == LXW_BORDER_NONE
+    assert fmt.left == LXW_BORDER_NONE
+    assert fmt.right == LXW_BORDER_NONE
+    assert fmt.top == LXW_BORDER_NONE
+    assert fmt.diag_border == LXW_BORDER_NONE
+    assert fmt.diag_type == LXW_BORDER_NONE
+    assert fmt.bottom_color == LXW_COLOR_UNSET
+    assert fmt.left_color == LXW_COLOR_UNSET
+    assert fmt.right_color == LXW_COLOR_UNSET
+    assert fmt.top_color == LXW_COLOR_UNSET
+    assert fmt.diag_color == LXW_COLOR_UNSET
+
+    assert fmt.indent == 0
+    assert !fmt.shrink
+    assert !fmt.merge_range
+    assert fmt.reading_order == 0
+    assert !fmt.just_distrib
+    assert fmt.color_indexed == 0
+    assert !fmt.font_only
+    assert !fmt.quote_prefix
+}
+
+test "format setters de fuente y validaciones de rango" {
+    let fmt = format_new()
+
+    format_set_font_name(mut fmt, "Times New Roman")
+    assert fmt.font_name == "Times New Roman"
+
+    format_set_font_size(mut fmt, 1.0)
+    assert fmt.font_size == 1.0
+    format_set_font_size(mut fmt, 409.0)
+    assert fmt.font_size == 409.0
+    // Fuera de rango: debe ignorarse y mantener 409.0
+    format_set_font_size(mut fmt, 0.5)
+    assert fmt.font_size == 409.0
+    format_set_font_size(mut fmt, 410.0)
+    assert fmt.font_size == 409.0
+
+    format_set_font_color(mut fmt, defined_color_to_rgb(DefinedColor.Red))
+    assert fmt.font_color == 0xFF0000
+
+    format_set_bold(mut fmt)
+    format_set_italic(mut fmt)
+    format_set_font_strikeout(mut fmt)
+    format_set_font_outline(mut fmt)
+    format_set_font_shadow(mut fmt)
+    assert fmt.bold
+    assert fmt.italic
+    assert fmt.font_strikeout
+    assert fmt.font_outline
+    assert fmt.font_shadow
+
+    format_set_underline(mut fmt, LXW_UNDERLINE_DOUBLE_ACCOUNTING)
+    assert fmt.underline == 4
+    // Valores inválidos de subrayado deben ignorarse
+    format_set_underline(mut fmt, 0)
+    assert fmt.underline == 4
+    format_set_underline(mut fmt, 5)
+    assert fmt.underline == 4
+
+    format_set_font_script(mut fmt, LXW_FONT_SUPERSCRIPT)
+    assert fmt.font_script == 1
+    format_set_font_script(mut fmt, LXW_FONT_SUBSCRIPT)
+    assert fmt.font_script == 2
+    // Valores inválidos de script deben ignorarse
+    format_set_font_script(mut fmt, 0)
+    assert fmt.font_script == 2
+    format_set_font_script(mut fmt, 3)
+    assert fmt.font_script == 2
+}
+
+test "format setters de num_format, unlocked, hidden y recorte a LXW_FORMAT_FIELD_LEN - 1" {
+    let fmt = format_new()
+
+    format_set_num_format(mut fmt, "#,##0.00")
+    assert fmt.num_format == "#,##0.00"
+
+    format_set_unlocked(mut fmt)
+    format_set_hidden(mut fmt)
+    assert !fmt.locked
+    assert fmt.hidden
+
+    // Cadena de 140 'a' debe recortarse a 127 bytes (LXW_FORMAT_FIELD_LEN - 1)
+    let larga = ""
+    for i in 0..140 {
+        larga.push("a")
+    }
+    format_set_font_name(mut fmt, larga)
+    format_set_num_format(mut fmt, larga)
+    assert fmt.font_name.len() == 127
+    assert fmt.num_format.len() == 127
+}
+
+test "format_get_font_key, format_get_border_key y format_get_fill_key extraen e igualan claves" {
+    let fmt1 = format_new()
+    format_set_font_name(mut fmt1, "Arial")
+    format_set_font_size(mut fmt1, 14.0)
+    format_set_bold(mut fmt1)
+    format_set_font_color(mut fmt1, 0x112233)
+    format_set_underline(mut fmt1, LXW_UNDERLINE_SINGLE)
+    format_set_font_script(mut fmt1, LXW_FONT_SUPERSCRIPT)
+
+    let fmt2 = format_new()
+    format_set_font_name(mut fmt2, "Arial")
+    format_set_font_size(mut fmt2, 14.0)
+    format_set_bold(mut fmt2)
+    format_set_font_color(mut fmt2, 0x112233)
+    format_set_underline(mut fmt2, LXW_UNDERLINE_SINGLE)
+    format_set_font_script(mut fmt2, LXW_FONT_SUPERSCRIPT)
+    // Propiedades no pertenecientes a la fuente no deben afectar FormatFont
+    format_set_num_format(mut fmt2, "0.00")
+    format_set_unlocked(mut fmt2)
+
+    let fk1 = format_get_font_key(fmt1)
+    let fk2 = format_get_font_key(fmt2)
+    assert fk1 == fk2
+    assert fk1.font_name == "Arial"
+    assert fk1.font_size == 14.0
+    assert fk1.bold
+    assert fk1.font_color == 0x112233
+    assert fk1.underline == 1
+    assert fk1.font_script == 1
+
+    let bk1 = format_get_border_key(fmt1)
+    let bk2 = format_get_border_key(fmt2)
+    assert bk1 == bk2
+    assert bk1.bottom == LXW_BORDER_NONE
+    assert bk1.top_color == LXW_COLOR_UNSET
+
+    let fl1 = format_get_fill_key(fmt1)
+    let fl2 = format_get_fill_key(fmt2)
+    assert fl1 == fl2
+    assert fl1.pattern == LXW_PATTERN_NONE
+    assert fl1.fg_color == LXW_COLOR_UNSET
+    assert fl1.bg_color == LXW_COLOR_UNSET
+}
+
+test "format_set_align y format_set_valign validan rangos horizontal y vertical" {
+    let fmt = format_new()
+
+    // Alineación horizontal válida
+    format_set_align(mut fmt, LXW_ALIGN_CENTER)
+    assert fmt.text_h_align == LXW_ALIGN_CENTER
+    assert fmt.text_v_align == LXW_ALIGN_NONE
+
+    format_set_align(mut fmt, LXW_ALIGN_DISTRIBUTED)
+    assert fmt.text_h_align == LXW_ALIGN_DISTRIBUTED
+
+    // Alineación vertical válida
+    format_set_align(mut fmt, LXW_ALIGN_VERTICAL_CENTER)
+    assert fmt.text_v_align == LXW_ALIGN_VERTICAL_CENTER
+    assert fmt.text_h_align == LXW_ALIGN_DISTRIBUTED
+
+    // Valores inválidos en format_set_align no alteran los campos
+    format_set_align(mut fmt, LXW_ALIGN_NONE)
+    assert fmt.text_h_align == LXW_ALIGN_DISTRIBUTED
+    assert fmt.text_v_align == LXW_ALIGN_VERTICAL_CENTER
+    format_set_align(mut fmt, 99)
+    assert fmt.text_h_align == LXW_ALIGN_DISTRIBUTED
+    assert fmt.text_v_align == LXW_ALIGN_VERTICAL_CENTER
+
+    // format_set_valign acepta hasta LXW_ALIGN_VERTICAL_DISTRIBUTED y rechaza > 12
+    format_set_valign(mut fmt, LXW_ALIGN_VERTICAL_TOP)
+    assert fmt.text_v_align == LXW_ALIGN_VERTICAL_TOP
+    format_set_valign(mut fmt, LXW_ALIGN_VERTICAL_DISTRIBUTED)
+    assert fmt.text_v_align == LXW_ALIGN_VERTICAL_DISTRIBUTED
+    format_set_valign(mut fmt, 13)
+    assert fmt.text_v_align == LXW_ALIGN_VERTICAL_DISTRIBUTED
+}
+
+test "format_set_rotation convierte 270, negativos, positivos y fuera de rango" {
+    let fmt = format_new()
+
+    format_set_rotation(mut fmt, 270)
+    assert fmt.rotation == 255
+
+    format_set_rotation(mut fmt, -45)
+    assert fmt.rotation == 135
+
+    format_set_rotation(mut fmt, -90)
+    assert fmt.rotation == 180
+
+    format_set_rotation(mut fmt, 45)
+    assert fmt.rotation == 45
+
+    format_set_rotation(mut fmt, 90)
+    assert fmt.rotation == 90
+
+    format_set_rotation(mut fmt, 91)
+    assert fmt.rotation == 0
+
+    format_set_rotation(mut fmt, -91)
+    assert fmt.rotation == 0
+}
+
+test "format setters de texto, patrón y colores actualizan clave de relleno" {
+    let fmt = format_new()
+
+    format_set_text_wrap(mut fmt)
+    format_set_indent(mut fmt, 3)
+    format_set_shrink(mut fmt)
+    format_set_text_justlast(mut fmt)
+    assert fmt.text_wrap
+    assert fmt.indent == 3
+    assert fmt.shrink
+    assert fmt.text_justlast
+
+    format_set_pattern(mut fmt, LXW_PATTERN_SOLID)
+    assert fmt.pattern == 1
+    format_set_pattern(mut fmt, LXW_PATTERN_GRAY_0625)
+    assert fmt.pattern == 18
+    // Patrón inválido debe ignorarse
+    format_set_pattern(mut fmt, 19)
+    assert fmt.pattern == 18
+
+    format_set_bg_color(mut fmt, 0xAABBCC)
+    format_set_fg_color(mut fmt, 0x112233)
+    assert fmt.bg_color == 0xAABBCC
+    assert fmt.fg_color == 0x112233
+
+    let fill = format_get_fill_key(fmt)
+    assert fill.pattern == LXW_PATTERN_GRAY_0625
+    assert fill.bg_color == 0xAABBCC
+    assert fill.fg_color == 0x112233
+}
+
+test "format setters de bordes, colores y diagonales validan y actualizan clave de borde" {
+    let fmt = format_new()
+
+    format_set_border(mut fmt, LXW_BORDER_THIN)
+    assert fmt.bottom == LXW_BORDER_THIN
+    assert fmt.top == LXW_BORDER_THIN
+    assert fmt.left == LXW_BORDER_THIN
+    assert fmt.right == LXW_BORDER_THIN
+
+    // Estilo inválido en border debe convertirse a LXW_BORDER_NONE
+    format_set_border(mut fmt, 99)
+    assert fmt.bottom == LXW_BORDER_NONE
+    assert fmt.top == LXW_BORDER_NONE
+    assert fmt.left == LXW_BORDER_NONE
+    assert fmt.right == LXW_BORDER_NONE
+
+    format_set_border_color(mut fmt, 0x445566)
+    assert fmt.bottom_color == 0x445566
+    assert fmt.top_color == 0x445566
+    assert fmt.left_color == 0x445566
+    assert fmt.right_color == 0x445566
+
+    format_set_bottom(mut fmt, LXW_BORDER_MEDIUM)
+    format_set_bottom_color(mut fmt, 0x010101)
+    format_set_left(mut fmt, LXW_BORDER_DASHED)
+    format_set_left_color(mut fmt, 0x020202)
+    format_set_right(mut fmt, LXW_BORDER_DOUBLE)
+    format_set_right_color(mut fmt, 0x030303)
+    format_set_top(mut fmt, LXW_BORDER_SLANT_DASH_DOT)
+    format_set_top_color(mut fmt, 0x040404)
+
+    // Borde individual inválido se convierte a LXW_BORDER_NONE
+    format_set_bottom(mut fmt, 200)
+    assert fmt.bottom == LXW_BORDER_NONE
+    format_set_bottom(mut fmt, LXW_BORDER_MEDIUM)
+
+    format_set_diag_type(mut fmt, LXW_DIAGONAL_BORDER_UP_DOWN)
+    assert fmt.diag_type == 3
+    // diag_type fuera de rango se ignora
+    format_set_diag_type(mut fmt, 0)
+    assert fmt.diag_type == 3
+    format_set_diag_type(mut fmt, 4)
+    assert fmt.diag_type == 3
+
+    format_set_diag_color(mut fmt, 0x050505)
+    format_set_diag_border(mut fmt, LXW_BORDER_HAIR)
+    assert fmt.diag_border == LXW_BORDER_HAIR
+    // diag_border > LXW_BORDER_SLANT_DASH_DOT se ignora
+    format_set_diag_border(mut fmt, 14)
+    assert fmt.diag_border == LXW_BORDER_HAIR
+
+    let bk = format_get_border_key(fmt)
+    assert bk.bottom == LXW_BORDER_MEDIUM
+    assert bk.left == LXW_BORDER_DASHED
+    assert bk.right == LXW_BORDER_DOUBLE
+    assert bk.top == LXW_BORDER_SLANT_DASH_DOT
+    assert bk.diag_type == LXW_DIAGONAL_BORDER_UP_DOWN
+    assert bk.diag_border == LXW_BORDER_HAIR
+    assert bk.bottom_color == 0x010101
+    assert bk.left_color == 0x020202
+    assert bk.right_color == 0x030303
+    assert bk.top_color == 0x040404
+    assert bk.diag_color == 0x050505
+}
+
+test "format setters restantes de fuente, índices, hyperlink y truncado de font_scheme" {
+    let fmt = format_new()
+
+    format_set_num_format_index(mut fmt, 14)
+    assert fmt.num_format_index == 14
+
+    format_set_reading_order(mut fmt, 2)
+    format_set_font_family(mut fmt, 3)
+    format_set_font_charset(mut fmt, 128)
+    format_set_font_condense(mut fmt)
+    format_set_font_extend(mut fmt)
+    format_set_theme(mut fmt, 4)
+    format_set_color_indexed(mut fmt, 7)
+    format_set_font_only(mut fmt)
+    format_set_quote_prefix(mut fmt)
+
+    assert fmt.reading_order == 2
+    assert fmt.font_family == 3
+    assert fmt.font_charset == 128
+    assert fmt.font_condense
+    assert fmt.font_extend
+    assert fmt.theme == 4
+    assert fmt.color_indexed == 7
+    assert fmt.font_only
+    assert fmt.quote_prefix
+
+    let larga = ""
+    for i in 0..140 {
+        larga.push("s")
+    }
+    format_set_font_scheme(mut fmt, larga)
+    assert fmt.font_scheme.len() == 127
+
+    let fk = format_get_font_key(fmt)
+    assert fk.font_family == 3
+    assert fk.font_charset == 128
+    assert fk.font_condense
+    assert fk.font_extend
+    assert fk.theme == 4
+
+    // Hyperlink fija hyperlink, xf_id=1, underline=single y theme=10
+    format_set_hyperlink(mut fmt)
+    assert fmt.hyperlink
+    assert format_xf_id(fmt) == 1
+    assert fmt.underline == LXW_UNDERLINE_SINGLE
+    assert fmt.theme == 10
+
+    // Accessors/mutators de índices xf/dxf/xf_id
+    format_set_xf_index(mut fmt, 5)
+    format_set_dxf_index(mut fmt, 9)
+    format_set_xf_id(mut fmt, 2)
+    assert format_xf_index(fmt) == 5
+    assert format_dxf_index(fmt) == 9
+    assert format_xf_id(fmt) == 2
+}

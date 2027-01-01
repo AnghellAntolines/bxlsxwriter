@@ -1,0 +1,144 @@
+namespace bxlsxwriter
+
+// Gestión de archivos de relaciones OOXML (`.rels`).
+// Portado directo desde `upstream/libxlsxwriter/src/relationships.c` y `relationships.h`.
+// Sustituye `STAILQ` de C por `Vec<RelTuple>` plano en orden de inserción.
+
+/// Tupla de una relación individual dentro de un archivo `.rels` (`relationships.h: struct lxw_rel_tuple`).
+priv struct RelTuple {
+    priv rel_type: str,
+    priv target: str,
+    priv target_mode: str,
+}
+
+/// Contenedor de relaciones de paquete, documento u hoja (`relationships.h: struct lxw_relationships`).
+priv struct Relationships {
+    priv rel_id: u32,
+    priv items: Vec<RelTuple>,
+}
+
+/// Crea un contenedor `Relationships` vacío (`relationships.c: lxw_relationships_new`).
+priv fn relationships_new() -> Relationships {
+    Relationships {
+        rel_id: 0,
+        items: Vec.new<RelTuple>(),
+    }
+}
+
+/// Añade una relación genérica sin `TargetMode` concatenando `schema` y `rel_type` (`relationships.c: _add_relationship`).
+priv fn add_relationship(
+    mut rels: Relationships,
+    schema: str,
+    rel_type: str,
+    target: str,
+) {
+    rels.items.push(RelTuple {
+        rel_type: "${schema}${rel_type}",
+        target: target.clone(),
+        target_mode: "",
+    })
+}
+
+/// Añade una relación de documento usando `LXW_SCHEMA_DOCUMENT` (`relationships.c: lxw_add_document_relationship`).
+priv fn relationships_add_document(mut rels: Relationships, rel_type: str, target: str) {
+    add_relationship(mut rels, LXW_SCHEMA_DOCUMENT, rel_type, target)
+}
+
+/// Añade una relación de paquete usando `LXW_SCHEMA_PACKAGE` (`relationships.c: lxw_add_package_relationship`).
+priv fn relationships_add_package(mut rels: Relationships, rel_type: str, target: str) {
+    add_relationship(mut rels, LXW_SCHEMA_PACKAGE, rel_type, target)
+}
+
+/// Añade una relación de paquete Microsoft usando `LXW_SCHEMA_MS` (`relationships.c: lxw_add_ms_package_relationship`).
+priv fn relationships_add_ms_package(mut rels: Relationships, rel_type: str, target: str) {
+    add_relationship(mut rels, LXW_SCHEMA_MS, rel_type, target)
+}
+
+/// Añade una relación de hoja usando `LXW_SCHEMA_DOCUMENT` y `target_mode` opcional (`relationships.c: lxw_add_worksheet_relationship`).
+/// Si `target_mode` está vacío, no se emite el atributo `TargetMode`.
+priv fn relationships_add_worksheet(
+    mut rels: Relationships,
+    rel_type: str,
+    target: str,
+    target_mode: str,
+) {
+    rels.items.push(RelTuple {
+        rel_type: "${LXW_SCHEMA_DOCUMENT}${rel_type}",
+        target: target.clone(),
+        target_mode: target_mode.clone(),
+    })
+}
+
+/// Añade las cuatro relaciones estándar de `richValue` (`relationships.c: lxw_add_rich_value_relationship`).
+priv fn relationships_add_rich_value(mut rels: Relationships) {
+    add_relationship(
+        mut rels,
+        "http://schemas.microsoft.com/office/2022/10/relationships/",
+        "richValueRel",
+        "richData/richValueRel.xml",
+    )
+    add_relationship(
+        mut rels,
+        "http://schemas.microsoft.com/office/2017/06/relationships/",
+        "rdRichValue",
+        "richData/rdrichvalue.xml",
+    )
+    add_relationship(
+        mut rels,
+        "http://schemas.microsoft.com/office/2017/06/relationships/",
+        "rdRichValueStructure",
+        "richData/rdrichvaluestructure.xml",
+    )
+    add_relationship(
+        mut rels,
+        "http://schemas.microsoft.com/office/2017/06/relationships/",
+        "rdRichValueTypes",
+        "richData/rdRichValueTypes.xml",
+    )
+}
+
+/// Escribe un elemento vacío `<Relationship .../>` (`relationships.c: _write_relationship`).
+priv fn write_relationship(
+    mut w: XmlWriter,
+    rel_id: u32,
+    rel: RelTuple,
+) {
+    let r_id = "rId"
+    std.text.push_u64(mut r_id, rel_id.to_u64())
+
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("Id", r_id),
+        xml_attr_str("Type", rel.rel_type),
+        xml_attr_str("Target", rel.target),
+    ]
+    if !rel.target_mode.is_empty() {
+        attrs.push(xml_attr_str("TargetMode", rel.target_mode))
+    }
+
+    xml_empty_tag(mut w, "Relationship", attrs)
+}
+
+/// Escribe la etiqueta `<Relationships ...>` y todos sus elementos hijos (`relationships.c: _write_relationships`).
+priv fn write_relationships(mut w: XmlWriter, rels: Relationships) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", LXW_SCHEMA_PACKAGE),
+    ]
+    xml_start_tag(mut w, "Relationships", attrs)
+
+    let current_id = rels.rel_id
+    for item in rels.items {
+        current_id += 1
+        write_relationship(mut w, current_id, item)
+    }
+}
+
+/// Ensambla el archivo XML `.rels` completo en memoria (`relationships.c: lxw_relationships_assemble_xml_file`).
+priv fn relationships_assemble_xml_file(rels: Relationships) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(256 + rels.items.len() * 128)
+
+    xml_declaration(mut w)
+    write_relationships(mut w, rels)
+    xml_end_tag(mut w, "Relationships")
+
+    xml_writer_into_bytes(move w)
+}

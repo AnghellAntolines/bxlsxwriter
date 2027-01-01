@@ -1,0 +1,709 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/styles.blood` (lote F1-03).
+// Portado directo desde `upstream/libxlsxwriter/test/unit/styles/test_styles_*.c`.
+
+test "styles_xml_declaration escribe cabecera XML estandar" {
+    let w = xml_writer_new()
+    styles_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "write_style_sheet escribe apertura styleSheet" {
+    let w = xml_writer_new()
+    write_style_sheet(mut w)
+    assert xml_writer_str(w) == "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+}
+
+test "write_font_size escribe sz" {
+    let w = xml_writer_new()
+    write_font_size(mut w, 11.0)
+    assert xml_writer_str(w) == "<sz val=\"11\"/>"
+}
+
+test "write_font_color_theme escribe color theme" {
+    let w = xml_writer_new()
+    write_font_color_theme(mut w, 1)
+    assert xml_writer_str(w) == "<color theme=\"1\"/>"
+}
+
+test "write_font_color_rgb e indexed escriben color exacto" {
+    let w1 = xml_writer_new()
+    write_font_color_rgb(mut w1, defined_color_to_rgb(.Red))
+    assert xml_writer_str(w1) == "<color rgb=\"FFFF0000\"/>"
+
+    let w2 = xml_writer_new()
+    write_font_color_rgb(mut w2, LXW_COLOR_BLACK_FLAG)
+    assert xml_writer_str(w2) == "<color rgb=\"FF000000\"/>"
+
+    let w3 = xml_writer_new()
+    write_font_color_indexed(mut w3, 81)
+    assert xml_writer_str(w3) == "<color indexed=\"81\"/>"
+}
+
+test "write_font_name escribe name y rFont" {
+    let w1 = xml_writer_new()
+    write_font_name(mut w1, "Calibri", false)
+    assert xml_writer_str(w1) == "<name val=\"Calibri\"/>"
+
+    let w2 = xml_writer_new()
+    write_font_name(mut w2, "Arial", true)
+    assert xml_writer_str(w2) == "<rFont val=\"Arial\"/>"
+}
+
+test "write_font_family y write_font_scheme" {
+    let w1 = xml_writer_new()
+    write_font_family(mut w1, 2)
+    assert xml_writer_str(w1) == "<family val=\"2\"/>"
+
+    let w2 = xml_writer_new()
+    write_font_scheme(mut w2, "minor")
+    assert xml_writer_str(w2) == "<scheme val=\"minor\"/>"
+
+    let w3 = xml_writer_new()
+    write_font_scheme(mut w3, "")
+    assert xml_writer_str(w3) == "<scheme val=\"minor\"/>"
+}
+
+test "write_font casos 01 a 08 de upstream" {
+    // write_font01: defecto
+    let s1 = styles_new()
+    let f1 = format_new()
+    let w1 = xml_writer_new()
+    write_font(mut s1, mut w1, f1, false, false)
+    assert xml_writer_str(w1) == "<font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font02: bold
+    let f2 = format_new()
+    format_set_bold(mut f2)
+    let w2 = xml_writer_new()
+    write_font(mut s1, mut w2, f2, false, false)
+    assert xml_writer_str(w2) == "<font><b/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font03: italic
+    let f3 = format_new()
+    format_set_italic(mut f3)
+    let w3 = xml_writer_new()
+    write_font(mut s1, mut w3, f3, false, false)
+    assert xml_writer_str(w3) == "<font><i/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font04: single underline
+    let f4 = format_new()
+    format_set_underline(mut f4, LXW_UNDERLINE_SINGLE)
+    let w4 = xml_writer_new()
+    write_font(mut s1, mut w4, f4, false, false)
+    assert xml_writer_str(w4) == "<font><u/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font05: strikeout
+    let f5 = format_new()
+    format_set_font_strikeout(mut f5)
+    let w5 = xml_writer_new()
+    write_font(mut s1, mut w5, f5, false, false)
+    assert xml_writer_str(w5) == "<font><strike/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font06: superscript
+    let f6 = format_new()
+    format_set_font_script(mut f6, LXW_FONT_SUPERSCRIPT)
+    let w6 = xml_writer_new()
+    write_font(mut s1, mut w6, f6, false, false)
+    assert xml_writer_str(w6) == "<font><vertAlign val=\"superscript\"/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font07: subscript
+    let f7 = format_new()
+    format_set_font_script(mut f7, LXW_FONT_SUBSCRIPT)
+    let w7 = xml_writer_new()
+    write_font(mut s1, mut w7, f7, false, false)
+    assert xml_writer_str(w7) == "<font><vertAlign val=\"subscript\"/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font08: Arial sin scheme
+    let f8 = format_new()
+    format_set_font_name(mut f8, "Arial")
+    let w8 = xml_writer_new()
+    write_font(mut s1, mut w8, f8, false, false)
+    assert xml_writer_str(w8) == "<font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Arial\"/><family val=\"2\"/></font>"
+}
+
+test "write_font casos 09 a 17 de upstream" {
+    let s = styles_new()
+
+    // write_font09: size 12
+    let f9 = format_new()
+    format_set_font_size(mut f9, 12.0)
+    let w9 = xml_writer_new()
+    write_font(mut s, mut w9, f9, false, false)
+    assert xml_writer_str(w9) == "<font><sz val=\"12\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font10: outline
+    let f10 = format_new()
+    format_set_font_outline(mut f10)
+    let w10 = xml_writer_new()
+    write_font(mut s, mut w10, f10, false, false)
+    assert xml_writer_str(w10) == "<font><outline/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font11: shadow
+    let f11 = format_new()
+    format_set_font_shadow(mut f11)
+    let w11 = xml_writer_new()
+    write_font(mut s, mut w11, f11, false, false)
+    assert xml_writer_str(w11) == "<font><shadow/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font12: color red
+    let f12 = format_new()
+    format_set_font_color(mut f12, defined_color_to_rgb(.Red))
+    let w12 = xml_writer_new()
+    write_font(mut s, mut w12, f12, false, false)
+    assert xml_writer_str(w12) == "<font><sz val=\"11\"/><color rgb=\"FFFF0000\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font13: combinado
+    let f13 = format_new()
+    format_set_bold(mut f13)
+    format_set_italic(mut f13)
+    format_set_font_size(mut f13, 12.0)
+    format_set_font_color(mut f13, defined_color_to_rgb(.Red))
+    format_set_font_strikeout(mut f13)
+    format_set_font_outline(mut f13)
+    format_set_font_shadow(mut f13)
+    format_set_font_script(mut f13, LXW_FONT_SUPERSCRIPT)
+    format_set_underline(mut f13, LXW_UNDERLINE_SINGLE)
+    let w13 = xml_writer_new()
+    write_font(mut s, mut w13, f13, false, false)
+    assert xml_writer_str(w13) == "<font><b/><i/><strike/><outline/><shadow/><u/><vertAlign val=\"superscript\"/><sz val=\"12\"/><color rgb=\"FFFF0000\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font14..16: subrayados
+    let f14 = format_new()
+    format_set_underline(mut f14, LXW_UNDERLINE_DOUBLE)
+    let w14 = xml_writer_new()
+    write_font(mut s, mut w14, f14, false, false)
+    assert xml_writer_str(w14) == "<font><u val=\"double\"/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    let f15 = format_new()
+    format_set_underline(mut f15, LXW_UNDERLINE_SINGLE_ACCOUNTING)
+    let w15 = xml_writer_new()
+    write_font(mut s, mut w15, f15, false, false)
+    assert xml_writer_str(w15) == "<font><u val=\"singleAccounting\"/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    let f16 = format_new()
+    format_set_underline(mut f16, LXW_UNDERLINE_DOUBLE_ACCOUNTING)
+    let w16 = xml_writer_new()
+    write_font(mut s, mut w16, f16, false, false)
+    assert xml_writer_str(w16) == "<font><u val=\"doubleAccounting\"/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font>"
+
+    // write_font17: hyperlink sin scheme
+    let f17 = format_new()
+    format_set_underline(mut f17, LXW_UNDERLINE_SINGLE)
+    format_set_theme(mut f17, 10)
+    format_set_hyperlink(mut f17)
+    f17.font_index = 2
+    let w17 = xml_writer_new()
+    write_font(mut s, mut w17, f17, false, false)
+    assert xml_writer_str(w17) == "<font><u/><sz val=\"11\"/><color theme=\"10\"/><name val=\"Calibri\"/><family val=\"2\"/></font>"
+    assert s.has_hyperlink
+    assert s.hyperlink_font_id == 2
+}
+
+test "write_fonts escribe coleccion y comment font" {
+    let s = styles_new()
+    let f = format_new()
+    f.has_font = true
+    s.xf_formats.push(move f)
+    s.font_count = 1
+
+    let w1 = xml_writer_new()
+    write_fonts(mut s, mut w1)
+    assert xml_writer_str(w1) == "<fonts count=\"1\"><font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font></fonts>"
+
+    s.has_comments = true
+    let w2 = xml_writer_new()
+    write_fonts(mut s, mut w2)
+    assert xml_writer_str(w2) == "<fonts count=\"2\"><font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font><font><sz val=\"8\"/><color indexed=\"81\"/><name val=\"Tahoma\"/><family val=\"2\"/></font></fonts>"
+}
+
+test "write_default_fill y write_fills replican upstream" {
+    let w1 = xml_writer_new()
+    write_default_fill(mut w1, "none")
+    assert xml_writer_str(w1) == "<fill><patternFill patternType=\"none\"/></fill>"
+
+    let s = styles_new()
+    s.fill_count = 2
+    let w2 = xml_writer_new()
+    write_fills(s, mut w2)
+    assert xml_writer_str(w2) == "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>"
+}
+
+test "write_fill maneja patron solid, colores y gray0625" {
+    let f1 = format_new()
+    format_set_pattern(mut f1, LXW_PATTERN_SOLID)
+    format_set_fg_color(mut f1, defined_color_to_rgb(.Yellow))
+    let w1 = xml_writer_new()
+    write_fill(mut w1, f1, false)
+    assert xml_writer_str(w1) == "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFFFF00\"/><bgColor indexed=\"64\"/></patternFill></fill>"
+
+    let f2 = format_new()
+    format_set_pattern(mut f2, LXW_PATTERN_GRAY_0625)
+    let w2 = xml_writer_new()
+    write_fill(mut w2, f2, false)
+    assert xml_writer_str(w2) == "<fill><patternFill patternType=\"gray0625\"/></fill>"
+}
+
+test "write_num_fmt y write_num_fmts escriben formatos integrados y personalizados" {
+    let w1 = xml_writer_new()
+    write_num_fmt(mut w1, 13, "")
+    assert xml_writer_str(w1) == "<numFmt numFmtId=\"13\" formatCode=\"# ??/???\"/>"
+
+    let s = styles_new()
+    let f1 = format_new()
+    f1.num_format_index = 14
+    let f2 = format_new()
+    f2.num_format_index = 164
+    f2.num_format = "0.000"
+    let f3 = format_new()
+    f3.num_format_index = 164
+    f3.num_format = "0.000"
+
+    s.xf_formats.push(move f1)
+    s.xf_formats.push(move f2)
+    s.xf_formats.push(move f3)
+    s.num_format_count = 1
+
+    let w2 = xml_writer_new()
+    write_num_fmts(s, mut w2)
+    assert xml_writer_str(w2) == "<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"0.000\"/></numFmts>"
+}
+
+test "styles_write_string_fragment y styles_write_rich_font" {
+    let w1 = xml_writer_new()
+    styles_write_string_fragment(mut w1, " hola ")
+    assert xml_writer_str(w1) == "<t xml:space=\"preserve\"> hola </t>"
+
+    let w2 = xml_writer_new()
+    styles_write_string_fragment(mut w2, "hola")
+    assert xml_writer_str(w2) == "<t>hola</t>"
+
+    let f = format_new()
+    format_set_bold(mut f)
+    let w3 = xml_writer_new()
+    styles_write_rich_font(mut w3, f)
+    assert xml_writer_str(w3) == "<rPr><b/><sz val=\"11\"/><color theme=\"1\"/><rFont val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></rPr>"
+}
+
+// Pruebas de la segunda parte (lote F1-04a).
+
+test "write_border y write_borders replican upstream" {
+    // test_styles_write_border.c
+    let f1 = format_new()
+    let w1 = xml_writer_new()
+    write_border(mut w1, f1, false)
+    assert xml_writer_str(w1) == "<border><left/><right/><top/><bottom/><diagonal/></border>"
+
+    // Bordes con estilos, colores y diagonalUp
+    let f2 = format_new()
+    format_set_left(mut f2, LXW_BORDER_THIN)
+    format_set_left_color(mut f2, defined_color_to_rgb(.Red))
+    format_set_bottom(mut f2, LXW_BORDER_DOUBLE)
+    format_set_diag_type(mut f2, LXW_DIAGONAL_BORDER_UP)
+    let w2 = xml_writer_new()
+    write_border(mut w2, f2, false)
+    assert xml_writer_str(w2) == "<border diagonalUp=\"1\"><left style=\"thin\"><color rgb=\"FFFF0000\"/></left><right/><top/><bottom style=\"double\"><color auto=\"1\"/></bottom><diagonal style=\"thin\"><color auto=\"1\"/></diagonal></border>"
+
+    // Borde DXF incluye vertical/horizontal y omite diagonal
+    let f3 = format_new()
+    format_set_top(mut f3, LXW_BORDER_DASHED)
+    format_set_diag_type(mut f3, LXW_DIAGONAL_BORDER_UP_DOWN)
+    let w3 = xml_writer_new()
+    write_border(mut w3, f3, true)
+    assert xml_writer_str(w3) == "<border diagonalUp=\"1\" diagonalDown=\"1\"><left/><right/><top style=\"dashed\"><color auto=\"1\"/></top><bottom/><vertical/><horizontal/></border>"
+
+    // test_styles_write_borders.c
+    let s = styles_new()
+    let f4 = format_new()
+    f4.has_border = true
+    s.xf_formats.push(move f4)
+    s.border_count = 1
+    let w4 = xml_writer_new()
+    write_borders(s, mut w4)
+    assert xml_writer_str(w4) == "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>"
+}
+
+test "write_style_xf y write_cell_style_xfs replican upstream" {
+    // test_styles_write_style_xf.c
+    let w1 = xml_writer_new()
+    write_style_xf(mut w1, false, 0)
+    assert xml_writer_str(w1) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/>"
+
+    // Hyperlink style xf
+    let w2 = xml_writer_new()
+    write_style_xf(mut w2, true, 2)
+    assert xml_writer_str(w2) == "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"0\" applyNumberFormat=\"0\" applyFill=\"0\" applyBorder=\"0\" applyAlignment=\"0\" applyProtection=\"0\"><alignment vertical=\"top\"/><protection locked=\"0\"/></xf>"
+
+    // test_styles_write_cell_style_xfs.c
+    let s1 = styles_new()
+    let w3 = xml_writer_new()
+    write_cell_style_xfs(s1, mut w3)
+    assert xml_writer_str(w3) == "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>"
+
+    let s2 = styles_new()
+    s2.has_hyperlink = true
+    s2.hyperlink_font_id = 1
+    let w4 = xml_writer_new()
+    write_cell_style_xfs(s2, mut w4)
+    assert xml_writer_str(w4) == "<cellStyleXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/><xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" applyNumberFormat=\"0\" applyFill=\"0\" applyBorder=\"0\" applyAlignment=\"0\" applyProtection=\"0\"><alignment vertical=\"top\"/><protection locked=\"0\"/></xf></cellStyleXfs>"
+}
+
+test "write_cell_xfs, write_cell_style, write_cell_styles, write_dxfs y write_table_styles" {
+    // test_styles_write_cell_xfs.c
+    let s1 = styles_new()
+    let f1 = format_new()
+    s1.xf_formats.push(move f1)
+    s1.xf_count = 1
+    let w1 = xml_writer_new()
+    write_cell_xfs(s1, mut w1)
+    assert xml_writer_str(w1) == "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs>"
+
+    // font_only al final no se cuenta ni se escribe
+    let s_font_only = styles_new()
+    let fa = format_new()
+    let fb = format_new()
+    format_set_font_only(mut fb)
+    s_font_only.xf_formats.push(move fa)
+    s_font_only.xf_formats.push(move fb)
+    s_font_only.xf_count = 2
+    let w_fo = xml_writer_new()
+    write_cell_xfs(s_font_only, mut w_fo)
+    assert xml_writer_str(w_fo) == "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs>"
+
+    // test_styles_write_cell_style.c
+    let w2 = xml_writer_new()
+    write_cell_style(mut w2, "Normal", 0, 0)
+    assert xml_writer_str(w2) == "<cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/>"
+
+    // test_styles_write_cell_styles.c
+    let s2 = styles_new()
+    let w3 = xml_writer_new()
+    write_cell_styles(s2, mut w3)
+    assert xml_writer_str(w3) == "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>"
+
+    s2.has_hyperlink = true
+    let w4 = xml_writer_new()
+    write_cell_styles(s2, mut w4)
+    assert xml_writer_str(w4) == "<cellStyles count=\"2\"><cellStyle name=\"Hyperlink\" xfId=\"1\" builtinId=\"8\"/><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>"
+
+    // test_styles_write_dxfs.c (vacio y con elementos)
+    let s3 = styles_new()
+    let w5 = xml_writer_new()
+    write_dxfs(s3, mut w5)
+    assert xml_writer_str(w5) == "<dxfs count=\"0\"/>"
+
+    let s4 = styles_new()
+    let dxf = format_new()
+    dxf.has_dxf_font = true
+    format_set_bold(mut dxf)
+    dxf.num_format_index = 164
+    dxf.num_format = "0.000"
+    dxf.has_dxf_fill = true
+    dxf.pattern = LXW_PATTERN_SOLID
+    dxf.dxf_fg_color = defined_color_to_rgb(.Yellow)
+    dxf.has_dxf_border = true
+    format_set_left(mut dxf, LXW_BORDER_THIN)
+    s4.dxf_formats.push(move dxf)
+    s4.dxf_count = 1
+    let w6 = xml_writer_new()
+    write_dxfs(s4, mut w6)
+    assert xml_writer_str(w6) == "<dxfs count=\"1\"><dxf><font><b/></font><numFmt numFmtId=\"164\" formatCode=\"0.000\"/><fill><patternFill><fgColor rgb=\"FFFFFF00\"/><bgColor indexed=\"64\"/></patternFill></fill><border><left style=\"thin\"><color auto=\"1\"/></left><right/><top/><bottom/><vertical/><horizontal/></border></dxf></dxfs>"
+
+    // test_styles_write_table_styles.c
+    let w7 = xml_writer_new()
+    write_table_styles(mut w7)
+    assert xml_writer_str(w7) == "<tableStyles count=\"0\" defaultTableStyle=\"TableStyleMedium9\" defaultPivotStyle=\"PivotStyleLight16\"/>"
+}
+
+test "write_xf casos 01 a 18 de upstream" {
+    // write_xf01: defecto
+    let f1 = format_new()
+    let w1 = xml_writer_new()
+    write_xf(mut w1, f1)
+    assert xml_writer_str(w1) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"
+
+    // write_xf02: has_font pero fontId=0
+    let f2 = format_new()
+    f2.has_font = true
+    let w2 = xml_writer_new()
+    write_xf(mut w2, f2)
+    assert xml_writer_str(w2) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"
+
+    // write_xf03: font_index=1
+    let f3 = format_new()
+    f3.has_font = true
+    f3.font_index = 1
+    let w3 = xml_writer_new()
+    write_xf(mut w3, f3)
+    assert xml_writer_str(w3) == "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/>"
+
+    // write_xf04: num_format_index=2
+    let f4 = format_new()
+    format_set_num_format_index(mut f4, 2)
+    let w4 = xml_writer_new()
+    write_xf(mut w4, f4)
+    assert xml_writer_str(w4) == "<xf numFmtId=\"2\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>"
+
+    // write_xf05: num_format_index=2 + font_index=1
+    let f5 = format_new()
+    format_set_num_format_index(mut f5, 2)
+    f5.has_font = true
+    f5.font_index = 1
+    let w5 = xml_writer_new()
+    write_xf(mut w5, f5)
+    assert xml_writer_str(w5) == "<xf numFmtId=\"2\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\"/>"
+
+    // write_xf06..10: alineacion vertical
+    let f6 = format_new()
+    format_set_align(mut f6, LXW_ALIGN_VERTICAL_TOP)
+    let w6 = xml_writer_new()
+    write_xf(mut w6, f6)
+    assert xml_writer_str(w6) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"top\"/></xf>"
+
+    let f7 = format_new()
+    format_set_align(mut f7, LXW_ALIGN_VERTICAL_CENTER)
+    let w7 = xml_writer_new()
+    write_xf(mut w7, f7)
+    assert xml_writer_str(w7) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"center\"/></xf>"
+
+    let f8 = format_new()
+    format_set_align(mut f8, LXW_ALIGN_VERTICAL_BOTTOM)
+    let w8 = xml_writer_new()
+    write_xf(mut w8, f8)
+    assert xml_writer_str(w8) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"/>"
+
+    let f9 = format_new()
+    format_set_align(mut f9, LXW_ALIGN_VERTICAL_JUSTIFY)
+    let w9 = xml_writer_new()
+    write_xf(mut w9, f9)
+    assert xml_writer_str(w9) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"justify\"/></xf>"
+
+    let f10 = format_new()
+    format_set_align(mut f10, LXW_ALIGN_VERTICAL_DISTRIBUTED)
+    let w10 = xml_writer_new()
+    write_xf(mut w10, f10)
+    assert xml_writer_str(w10) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"distributed\"/></xf>"
+
+    // write_xf11..18: alineacion horizontal
+    let f11 = format_new()
+    format_set_align(mut f11, LXW_ALIGN_LEFT)
+    let w11 = xml_writer_new()
+    write_xf(mut w11, f11)
+    assert xml_writer_str(w11) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"left\"/></xf>"
+
+    let f12 = format_new()
+    format_set_align(mut f12, LXW_ALIGN_CENTER)
+    let w12 = xml_writer_new()
+    write_xf(mut w12, f12)
+    assert xml_writer_str(w12) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\"/></xf>"
+
+    let f13 = format_new()
+    format_set_align(mut f13, LXW_ALIGN_RIGHT)
+    let w13 = xml_writer_new()
+    write_xf(mut w13, f13)
+    assert xml_writer_str(w13) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"right\"/></xf>"
+
+    let f14 = format_new()
+    format_set_align(mut f14, LXW_ALIGN_LEFT)
+    f14.indent = 1
+    let w14 = xml_writer_new()
+    write_xf(mut w14, f14)
+    assert xml_writer_str(w14) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"left\" indent=\"1\"/></xf>"
+
+    let f15 = format_new()
+    format_set_align(mut f15, LXW_ALIGN_RIGHT)
+    format_set_indent(mut f15, 1)
+    let w15 = xml_writer_new()
+    write_xf(mut w15, f15)
+    assert xml_writer_str(w15) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"right\" indent=\"1\"/></xf>"
+
+    let f16 = format_new()
+    format_set_align(mut f16, LXW_ALIGN_FILL)
+    let w16 = xml_writer_new()
+    write_xf(mut w16, f16)
+    assert xml_writer_str(w16) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"fill\"/></xf>"
+
+    let f17 = format_new()
+    format_set_align(mut f17, LXW_ALIGN_JUSTIFY)
+    let w17 = xml_writer_new()
+    write_xf(mut w17, f17)
+    assert xml_writer_str(w17) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"justify\"/></xf>"
+
+    let f18 = format_new()
+    format_set_align(mut f18, LXW_ALIGN_CENTER_ACROSS)
+    let w18 = xml_writer_new()
+    write_xf(mut w18, f18)
+    assert xml_writer_str(w18) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"centerContinuous\"/></xf>"
+}
+
+test "write_xf casos 19 a 36 de upstream" {
+    let f19 = format_new()
+    format_set_align(mut f19, LXW_ALIGN_DISTRIBUTED)
+    let w19 = xml_writer_new()
+    write_xf(mut w19, f19)
+    assert xml_writer_str(w19) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"distributed\"/></xf>"
+
+    let f20 = format_new()
+    format_set_align(mut f20, LXW_ALIGN_DISTRIBUTED)
+    format_set_indent(mut f20, 1)
+    let w20 = xml_writer_new()
+    write_xf(mut w20, f20)
+    assert xml_writer_str(w20) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"distributed\" indent=\"1\"/></xf>"
+
+    let f21 = format_new()
+    format_set_align(mut f21, LXW_ALIGN_DISTRIBUTED)
+    f21.just_distrib = true
+    let w21 = xml_writer_new()
+    write_xf(mut w21, f21)
+    assert xml_writer_str(w21) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"distributed\" justifyLastLine=\"1\"/></xf>"
+
+    let f22 = format_new()
+    format_set_indent(mut f22, 1)
+    let w22 = xml_writer_new()
+    write_xf(mut w22, f22)
+    assert xml_writer_str(w22) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"left\" indent=\"1\"/></xf>"
+
+    let f23 = format_new()
+    format_set_align(mut f23, LXW_ALIGN_DISTRIBUTED)
+    f23.just_distrib = true
+    format_set_indent(mut f23, 1)
+    let w23 = xml_writer_new()
+    write_xf(mut w23, f23)
+    assert xml_writer_str(w23) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"distributed\" indent=\"1\"/></xf>"
+
+    let f24 = format_new()
+    format_set_text_wrap(mut f24)
+    let w24 = xml_writer_new()
+    write_xf(mut w24, f24)
+    assert xml_writer_str(w24) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment wrapText=\"1\"/></xf>"
+
+    let f25 = format_new()
+    format_set_shrink(mut f25)
+    let w25 = xml_writer_new()
+    write_xf(mut w25, f25)
+    assert xml_writer_str(w25) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment shrinkToFit=\"1\"/></xf>"
+
+    let f26 = format_new()
+    format_set_reading_order(mut f26, 1)
+    let w26 = xml_writer_new()
+    write_xf(mut w26, f26)
+    assert xml_writer_str(w26) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment readingOrder=\"1\"/></xf>"
+
+    let f27 = format_new()
+    format_set_reading_order(mut f27, 2)
+    let w27 = xml_writer_new()
+    write_xf(mut w27, f27)
+    assert xml_writer_str(w27) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment readingOrder=\"2\"/></xf>"
+
+    let f28 = format_new()
+    format_set_rotation(mut f28, 45)
+    let w28 = xml_writer_new()
+    write_xf(mut w28, f28)
+    assert xml_writer_str(w28) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment textRotation=\"45\"/></xf>"
+
+    let f29 = format_new()
+    format_set_rotation(mut f29, -45)
+    let w29 = xml_writer_new()
+    write_xf(mut w29, f29)
+    assert xml_writer_str(w29) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment textRotation=\"135\"/></xf>"
+
+    let f30 = format_new()
+    format_set_rotation(mut f30, 270)
+    let w30 = xml_writer_new()
+    write_xf(mut w30, f30)
+    assert xml_writer_str(w30) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment textRotation=\"255\"/></xf>"
+
+    let f31 = format_new()
+    format_set_rotation(mut f31, 90)
+    let w31 = xml_writer_new()
+    write_xf(mut w31, f31)
+    assert xml_writer_str(w31) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment textRotation=\"90\"/></xf>"
+
+    let f32 = format_new()
+    format_set_rotation(mut f32, -90)
+    let w32 = xml_writer_new()
+    write_xf(mut w32, f32)
+    assert xml_writer_str(w32) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment textRotation=\"180\"/></xf>"
+
+    let f33 = format_new()
+    format_set_unlocked(mut f33)
+    let w33 = xml_writer_new()
+    write_xf(mut w33, f33)
+    assert xml_writer_str(w33) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyProtection=\"1\"><protection locked=\"0\"/></xf>"
+
+    let f34 = format_new()
+    format_set_hidden(mut f34)
+    let w34 = xml_writer_new()
+    write_xf(mut w34, f34)
+    assert xml_writer_str(w34) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyProtection=\"1\"><protection hidden=\"1\"/></xf>"
+
+    let f35 = format_new()
+    format_set_unlocked(mut f35)
+    format_set_hidden(mut f35)
+    let w35 = xml_writer_new()
+    write_xf(mut w35, f35)
+    assert xml_writer_str(w35) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyProtection=\"1\"><protection locked=\"0\" hidden=\"1\"/></xf>"
+
+    let f36 = format_new()
+    format_set_align(mut f36, LXW_ALIGN_RIGHT)
+    format_set_unlocked(mut f36)
+    format_set_hidden(mut f36)
+    let w36 = xml_writer_new()
+    write_xf(mut w36, f36)
+    assert xml_writer_str(w36) == "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\" applyProtection=\"1\"><alignment horizontal=\"right\"/><protection locked=\"0\" hidden=\"1\"/></xf>"
+}
+
+test "styles_assemble_xml_file replica styles01 y styles02 de upstream" {
+    // test_styles.c: styles01
+    let s1 = styles_new()
+    let f1 = format_new()
+    f1.has_font = true
+    f1.has_border = true
+    s1.font_count = 1
+    s1.border_count = 1
+    s1.fill_count = 2
+    s1.xf_count = 1
+    s1.xf_formats.push(move f1)
+
+    let out1 = styles_assemble_xml_file(s1)
+    let str1 = out1.to_str() catch { std.Malformed { .. } => std.text.from_utf8_lossy(out1.view_of()) }
+    let exp1 = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"1\"><font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles><dxfs count=\"0\"/><tableStyles count=\"0\" defaultTableStyle=\"TableStyleMedium9\" defaultPivotStyle=\"PivotStyleLight16\"/></styleSheet>"
+    assert str1 == exp1
+
+    // test_styles.c: styles02
+    let s2 = styles_new()
+    let fa = format_new()
+    fa.has_font = true
+    fa.has_border = true
+
+    let fb = format_new()
+    format_set_bold(mut fb)
+    fb.font_index = 1
+    fb.has_font = true
+
+    let fc = format_new()
+    format_set_italic(mut fc)
+    fc.font_index = 2
+    fc.has_font = true
+
+    let fd = format_new()
+    format_set_bold(mut fd)
+    format_set_italic(mut fd)
+    fd.font_index = 3
+    fd.has_font = true
+
+    s2.font_count = 4
+    s2.border_count = 1
+    s2.fill_count = 2
+    s2.xf_count = 4
+    s2.xf_formats.push(move fa)
+    s2.xf_formats.push(move fb)
+    s2.xf_formats.push(move fc)
+    s2.xf_formats.push(move fd)
+
+    let out2 = styles_assemble_xml_file(s2)
+    let str2 = out2.to_str() catch { std.Malformed { .. } => std.text.from_utf8_lossy(out2.view_of()) }
+    let exp2 = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"4\"><font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font><font><b/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font><font><i/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font><font><b/><i/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"4\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/><xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/><xf numFmtId=\"0\" fontId=\"3\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles><dxfs count=\"0\"/><tableStyles count=\"0\" defaultTableStyle=\"TableStyleMedium9\" defaultPivotStyle=\"PivotStyleLight16\"/></styleSheet>"
+    assert str2 == exp2
+}

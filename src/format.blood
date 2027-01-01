@@ -1,0 +1,663 @@
+namespace bxlsxwriter
+
+// Modelo y propiedades de formato de celda (`format.h` y `format.c` primera parte, lote F1-01).
+// Portado directo desde `upstream/libxlsxwriter/include/xlsxwriter/format.h`
+// y `upstream/libxlsxwriter/src/format.c` líneas 1-470.
+
+/// Valor centinela para propiedades numéricas de formato no asignadas (`format.h: LXW_PROPERTY_UNSET`).
+priv const LXW_PROPERTY_UNSET: i32 = -1
+
+/// Longitud máxima de campos de texto en formato, incluyendo terminador en C (`format.h: LXW_FORMAT_FIELD_LEN`).
+priv const LXW_FORMAT_FIELD_LEN: u64 = 128
+
+/// Constantes numéricas de subrayado (`format.h: enum lxw_format_underlines`).
+priv const LXW_UNDERLINE_NONE: u8 = 0
+priv const LXW_UNDERLINE_SINGLE: u8 = 1
+priv const LXW_UNDERLINE_DOUBLE: u8 = 2
+priv const LXW_UNDERLINE_SINGLE_ACCOUNTING: u8 = 3
+priv const LXW_UNDERLINE_DOUBLE_ACCOUNTING: u8 = 4
+
+/// Constantes numéricas de script de fuente (`format.h: enum lxw_format_scripts`).
+priv const LXW_FONT_SUPERSCRIPT: u8 = 1
+priv const LXW_FONT_SUBSCRIPT: u8 = 2
+
+/// Constantes numéricas de alineación (`format.h: enum lxw_format_alignments`).
+priv const LXW_ALIGN_NONE: u8 = 0
+priv const LXW_ALIGN_LEFT: u8 = 1
+priv const LXW_ALIGN_CENTER: u8 = 2
+priv const LXW_ALIGN_RIGHT: u8 = 3
+priv const LXW_ALIGN_FILL: u8 = 4
+priv const LXW_ALIGN_JUSTIFY: u8 = 5
+priv const LXW_ALIGN_CENTER_ACROSS: u8 = 6
+priv const LXW_ALIGN_DISTRIBUTED: u8 = 7
+priv const LXW_ALIGN_VERTICAL_TOP: u8 = 8
+priv const LXW_ALIGN_VERTICAL_BOTTOM: u8 = 9
+priv const LXW_ALIGN_VERTICAL_CENTER: u8 = 10
+priv const LXW_ALIGN_VERTICAL_JUSTIFY: u8 = 11
+priv const LXW_ALIGN_VERTICAL_DISTRIBUTED: u8 = 12
+
+/// Constantes numéricas de tipo de borde diagonal (`format.h: enum lxw_format_diagonal_types`).
+priv const LXW_DIAGONAL_BORDER_UP: u8 = 1
+priv const LXW_DIAGONAL_BORDER_DOWN: u8 = 2
+priv const LXW_DIAGONAL_BORDER_UP_DOWN: u8 = 3
+
+/// Constantes numéricas de patrón de relleno (`format.h: enum lxw_format_patterns`).
+priv const LXW_PATTERN_NONE: u8 = 0
+priv const LXW_PATTERN_SOLID: u8 = 1
+priv const LXW_PATTERN_MEDIUM_GRAY: u8 = 2
+priv const LXW_PATTERN_DARK_GRAY: u8 = 3
+priv const LXW_PATTERN_LIGHT_GRAY: u8 = 4
+priv const LXW_PATTERN_DARK_HORIZONTAL: u8 = 5
+priv const LXW_PATTERN_DARK_VERTICAL: u8 = 6
+priv const LXW_PATTERN_DARK_DOWN: u8 = 7
+priv const LXW_PATTERN_DARK_UP: u8 = 8
+priv const LXW_PATTERN_DARK_GRID: u8 = 9
+priv const LXW_PATTERN_DARK_TRELLIS: u8 = 10
+priv const LXW_PATTERN_LIGHT_HORIZONTAL: u8 = 11
+priv const LXW_PATTERN_LIGHT_VERTICAL: u8 = 12
+priv const LXW_PATTERN_LIGHT_DOWN: u8 = 13
+priv const LXW_PATTERN_LIGHT_UP: u8 = 14
+priv const LXW_PATTERN_LIGHT_GRID: u8 = 15
+priv const LXW_PATTERN_LIGHT_TRELLIS: u8 = 16
+priv const LXW_PATTERN_GRAY_125: u8 = 17
+priv const LXW_PATTERN_GRAY_0625: u8 = 18
+
+/// Constantes numéricas de estilo de borde (`format.h: enum lxw_format_borders`).
+priv const LXW_BORDER_NONE: u8 = 0
+priv const LXW_BORDER_THIN: u8 = 1
+priv const LXW_BORDER_MEDIUM: u8 = 2
+priv const LXW_BORDER_DASHED: u8 = 3
+priv const LXW_BORDER_DOTTED: u8 = 4
+priv const LXW_BORDER_THICK: u8 = 5
+priv const LXW_BORDER_DOUBLE: u8 = 6
+priv const LXW_BORDER_HAIR: u8 = 7
+priv const LXW_BORDER_MEDIUM_DASHED: u8 = 8
+priv const LXW_BORDER_DASH_DOT: u8 = 9
+priv const LXW_BORDER_MEDIUM_DASH_DOT: u8 = 10
+priv const LXW_BORDER_DASH_DOT_DOT: u8 = 11
+priv const LXW_BORDER_MEDIUM_DASH_DOT_DOT: u8 = 12
+priv const LXW_BORDER_SLANT_DASH_DOT: u8 = 13
+
+/// Propiedades completas de un formato de celda (`format.h: struct lxw_format`).
+@derive(Eq)
+priv struct Format {
+    priv xf_index: i32,
+    priv dxf_index: i32,
+    priv xf_id: i32,
+
+    priv num_format: str,
+    priv font_name: str,
+    priv font_scheme: str,
+    priv num_format_index: u16,
+    priv font_index: u16,
+    priv has_font: bool,
+    priv has_dxf_font: bool,
+    priv font_size: f64,
+    priv bold: bool,
+    priv italic: bool,
+    priv font_color: ColorRgb,
+    priv underline: u8,
+    priv font_strikeout: bool,
+    priv font_outline: bool,
+    priv font_shadow: bool,
+    priv font_script: u8,
+    priv font_family: u8,
+    priv font_charset: u8,
+    priv font_condense: bool,
+    priv font_extend: bool,
+    priv theme: u8,
+    priv hyperlink: bool,
+
+    priv hidden: bool,
+    priv locked: bool,
+
+    priv text_h_align: u8,
+    priv text_wrap: bool,
+    priv text_v_align: u8,
+    priv text_justlast: bool,
+    priv rotation: i16,
+
+    priv fg_color: ColorRgb,
+    priv bg_color: ColorRgb,
+    priv dxf_fg_color: ColorRgb,
+    priv dxf_bg_color: ColorRgb,
+    priv pattern: u8,
+    priv has_fill: bool,
+    priv has_dxf_fill: bool,
+    priv fill_index: i32,
+    priv fill_count: i32,
+
+    priv border_index: i32,
+    priv has_border: bool,
+    priv has_dxf_border: bool,
+    priv border_count: i32,
+
+    priv bottom: u8,
+    priv diag_border: u8,
+    priv diag_type: u8,
+    priv left: u8,
+    priv right: u8,
+    priv top: u8,
+    priv bottom_color: ColorRgb,
+    priv diag_color: ColorRgb,
+    priv left_color: ColorRgb,
+    priv right_color: ColorRgb,
+    priv top_color: ColorRgb,
+
+    priv indent: u8,
+    priv shrink: bool,
+    priv merge_range: bool,
+    priv reading_order: u8,
+    priv just_distrib: bool,
+    priv color_indexed: u8,
+    priv font_only: bool,
+
+    priv quote_prefix: bool,
+}
+
+/// Clave de fuente para deduplicación en estilos (`format.h: struct lxw_font`).
+@derive(Eq)
+priv struct FormatFont {
+    priv font_name: str,
+    priv font_size: f64,
+    priv bold: bool,
+    priv italic: bool,
+    priv underline: u8,
+    priv theme: u8,
+    priv font_strikeout: bool,
+    priv font_outline: bool,
+    priv font_shadow: bool,
+    priv font_script: u8,
+    priv font_family: u8,
+    priv font_charset: u8,
+    priv font_condense: bool,
+    priv font_extend: bool,
+    priv font_color: ColorRgb,
+}
+
+/// Clave de borde para deduplicación en estilos (`format.h: struct lxw_border`).
+/// Se nombra `FormatBorderKey` para no colisionar con el enum `FormatBorder` de `src/types.blood`.
+@derive(Copy, Eq)
+priv struct FormatBorderKey {
+    priv bottom: u8,
+    priv diag_border: u8,
+    priv diag_type: u8,
+    priv left: u8,
+    priv right: u8,
+    priv top: u8,
+
+    priv bottom_color: ColorRgb,
+    priv diag_color: ColorRgb,
+    priv left_color: ColorRgb,
+    priv right_color: ColorRgb,
+    priv top_color: ColorRgb,
+}
+
+/// Clave de relleno para deduplicación en estilos (`format.h: struct lxw_fill`).
+@derive(Copy, Eq)
+priv struct FormatFill {
+    priv fg_color: ColorRgb,
+    priv bg_color: ColorRgb,
+    priv pattern: u8,
+}
+
+/// Copia una cadena truncando a `LXW_FORMAT_FIELD_LEN - 1` bytes respetando límites UTF-8 (`format.h: LXW_FORMAT_FIELD_COPY`).
+priv fn format_copy_field(src: str) -> str {
+    let max_len = LXW_FORMAT_FIELD_LEN - 1
+    if src.len() <= max_len {
+        return src.clone()
+    }
+    let end = src.floor_char_boundary(max_len)
+    src[0..end].clone()
+}
+
+/// Crea un nuevo `Format` con los valores por defecto de Excel (`format.c: lxw_format_new`).
+priv fn format_new() -> Format {
+    Format {
+        xf_index: LXW_PROPERTY_UNSET,
+        dxf_index: LXW_PROPERTY_UNSET,
+        xf_id: 0,
+
+        num_format: "",
+        font_name: "",
+        font_scheme: "",
+        num_format_index: 0,
+        font_index: 0,
+        has_font: false,
+        has_dxf_font: false,
+        font_size: 11.0,
+        bold: false,
+        italic: false,
+        font_color: LXW_COLOR_UNSET,
+        underline: LXW_UNDERLINE_NONE,
+        font_strikeout: false,
+        font_outline: false,
+        font_shadow: false,
+        font_script: 0,
+        font_family: LXW_DEFAULT_FONT_FAMILY,
+        font_charset: 0,
+        font_condense: false,
+        font_extend: false,
+        theme: 0,
+        hyperlink: false,
+
+        hidden: false,
+        locked: true,
+
+        text_h_align: LXW_ALIGN_NONE,
+        text_wrap: false,
+        text_v_align: LXW_ALIGN_NONE,
+        text_justlast: false,
+        rotation: 0,
+
+        fg_color: LXW_COLOR_UNSET,
+        bg_color: LXW_COLOR_UNSET,
+        dxf_fg_color: LXW_COLOR_UNSET,
+        dxf_bg_color: LXW_COLOR_UNSET,
+        pattern: LXW_PATTERN_NONE,
+        has_fill: false,
+        has_dxf_fill: false,
+        fill_index: 0,
+        fill_count: 0,
+
+        border_index: 0,
+        has_border: false,
+        has_dxf_border: false,
+        border_count: 0,
+
+        bottom: LXW_BORDER_NONE,
+        diag_border: LXW_BORDER_NONE,
+        diag_type: LXW_BORDER_NONE,
+        left: LXW_BORDER_NONE,
+        right: LXW_BORDER_NONE,
+        top: LXW_BORDER_NONE,
+        bottom_color: LXW_COLOR_UNSET,
+        diag_color: LXW_COLOR_UNSET,
+        left_color: LXW_COLOR_UNSET,
+        right_color: LXW_COLOR_UNSET,
+        top_color: LXW_COLOR_UNSET,
+
+        indent: 0,
+        shrink: false,
+        merge_range: false,
+        reading_order: 0,
+        just_distrib: false,
+        color_indexed: 0,
+        font_only: false,
+
+        quote_prefix: false,
+    }
+}
+
+/// Extrae la clave de fuente de un `Format` (`format.c: lxw_format_get_font_key`).
+priv fn format_get_font_key(fmt: Format) -> FormatFont {
+    FormatFont {
+        font_name: format_copy_field(fmt.font_name),
+        font_size: fmt.font_size,
+        bold: fmt.bold,
+        italic: fmt.italic,
+        underline: fmt.underline,
+        theme: fmt.theme,
+        font_strikeout: fmt.font_strikeout,
+        font_outline: fmt.font_outline,
+        font_shadow: fmt.font_shadow,
+        font_script: fmt.font_script,
+        font_family: fmt.font_family,
+        font_charset: fmt.font_charset,
+        font_condense: fmt.font_condense,
+        font_extend: fmt.font_extend,
+        font_color: fmt.font_color,
+    }
+}
+
+/// Extrae la clave de borde de un `Format` (`format.c: lxw_format_get_border_key`).
+priv fn format_get_border_key(fmt: Format) -> FormatBorderKey {
+    FormatBorderKey {
+        bottom: fmt.bottom,
+        diag_border: fmt.diag_border,
+        diag_type: fmt.diag_type,
+        left: fmt.left,
+        right: fmt.right,
+        top: fmt.top,
+        bottom_color: fmt.bottom_color,
+        diag_color: fmt.diag_color,
+        left_color: fmt.left_color,
+        right_color: fmt.right_color,
+        top_color: fmt.top_color,
+    }
+}
+
+/// Extrae la clave de relleno de un `Format` (`format.c: lxw_format_get_fill_key`).
+priv fn format_get_fill_key(fmt: Format) -> FormatFill {
+    FormatFill {
+        fg_color: fmt.fg_color,
+        bg_color: fmt.bg_color,
+        pattern: fmt.pattern,
+    }
+}
+
+/// Establece el nombre de la fuente truncado a `LXW_FORMAT_FIELD_LEN - 1` bytes (`format.c: format_set_font_name`).
+priv fn format_set_font_name(mut fmt: Format, font_name: str) {
+    fmt.font_name = format_copy_field(font_name)
+}
+
+/// Establece el tamaño de fuente si está dentro de `[LXW_MIN_FONT_SIZE, LXW_MAX_FONT_SIZE]` (`format.c: format_set_font_size`).
+priv fn format_set_font_size(mut fmt: Format, size: f64) {
+    if size >= LXW_MIN_FONT_SIZE && size <= LXW_MAX_FONT_SIZE {
+        fmt.font_size = size
+    }
+}
+
+/// Establece el color de fuente (`format.c: format_set_font_color`).
+priv fn format_set_font_color(mut fmt: Format, color: ColorRgb) {
+    fmt.font_color = color
+}
+
+/// Activa negrita en la fuente (`format.c: format_set_bold`).
+priv fn format_set_bold(mut fmt: Format) {
+    fmt.bold = true
+}
+
+/// Activa cursiva en la fuente (`format.c: format_set_italic`).
+priv fn format_set_italic(mut fmt: Format) {
+    fmt.italic = true
+}
+
+/// Establece el estilo de subrayado si está en el rango válido (`format.c: format_set_underline`).
+priv fn format_set_underline(mut fmt: Format, style: u8) {
+    if style >= LXW_UNDERLINE_SINGLE && style <= LXW_UNDERLINE_DOUBLE_ACCOUNTING {
+        fmt.underline = style
+    }
+}
+
+/// Activa tachado en la fuente (`format.c: format_set_font_strikeout`).
+priv fn format_set_font_strikeout(mut fmt: Format) {
+    fmt.font_strikeout = true
+}
+
+/// Establece superíndice o subíndice si está en el rango válido (`format.c: format_set_font_script`).
+priv fn format_set_font_script(mut fmt: Format, style: u8) {
+    if style >= LXW_FONT_SUPERSCRIPT && style <= LXW_FONT_SUBSCRIPT {
+        fmt.font_script = style
+    }
+}
+
+/// Activa contorno en la fuente (`format.c: format_set_font_outline`).
+priv fn format_set_font_outline(mut fmt: Format) {
+    fmt.font_outline = true
+}
+
+/// Activa sombra en la fuente (`format.c: format_set_font_shadow`).
+priv fn format_set_font_shadow(mut fmt: Format) {
+    fmt.font_shadow = true
+}
+
+/// Establece la cadena de formato numérico truncada a `LXW_FORMAT_FIELD_LEN - 1` bytes (`format.c: format_set_num_format`).
+priv fn format_set_num_format(mut fmt: Format, num_format: str) {
+    fmt.num_format = format_copy_field(num_format)
+}
+
+/// Desbloquea la celda (`format.c: format_set_unlocked`).
+priv fn format_set_unlocked(mut fmt: Format) {
+    fmt.locked = false
+}
+
+/// Oculta las fórmulas de la celda (`format.c: format_set_hidden`).
+priv fn format_set_hidden(mut fmt: Format) {
+    fmt.hidden = true
+}
+
+/// Valida un estilo de borde y devuelve `LXW_BORDER_NONE` si está fuera de rango (`format.c: _check_border`).
+priv fn format_check_border(border: u8) -> u8 {
+    if border >= LXW_BORDER_THIN && border <= LXW_BORDER_SLANT_DASH_DOT {
+        border
+    } else {
+        LXW_BORDER_NONE
+    }
+}
+
+/// Devuelve el índice `xf_index` asignado al formato.
+/// Nota: en C (`format.c: lxw_format_get_xf_index`), este getter consulta una tabla hash;
+/// en Blood la deduplicación con `Map` se realiza en `workbook`/`styles`.
+priv fn format_xf_index(fmt: Format) -> i32 {
+    fmt.xf_index
+}
+
+/// Asigna el índice `xf_index` calculado en `workbook`/`styles` (`format.c: lxw_format_get_xf_index`).
+priv fn format_set_xf_index(mut fmt: Format, idx: i32) {
+    fmt.xf_index = idx
+}
+
+/// Devuelve el índice `dxf_index` asignado al formato.
+/// Nota: en C (`format.c: lxw_format_get_dxf_index`), este getter consulta una tabla hash;
+/// en Blood la deduplicación con `Map` se realiza en `workbook`/`styles`.
+priv fn format_dxf_index(fmt: Format) -> i32 {
+    fmt.dxf_index
+}
+
+/// Asigna el índice `dxf_index` calculado en `workbook`/`styles` (`format.c: lxw_format_get_dxf_index`).
+priv fn format_set_dxf_index(mut fmt: Format, idx: i32) {
+    fmt.dxf_index = idx
+}
+
+/// Devuelve el identificador `xf_id` del formato (`format.h: lxw_format.xf_id`).
+priv fn format_xf_id(fmt: Format) -> i32 {
+    fmt.xf_id
+}
+
+/// Asigna el identificador `xf_id` del formato (`format.h: lxw_format.xf_id`).
+priv fn format_set_xf_id(mut fmt: Format, id: i32) {
+    fmt.xf_id = id
+}
+
+/// Establece la alineación horizontal o vertical si `value` pertenece a un rango válido (`format.c: format_set_align`).
+priv fn format_set_align(mut fmt: Format, value: u8) {
+    if value >= LXW_ALIGN_LEFT && value <= LXW_ALIGN_DISTRIBUTED {
+        fmt.text_h_align = value
+    }
+
+    if value >= LXW_ALIGN_VERTICAL_TOP && value <= LXW_ALIGN_VERTICAL_DISTRIBUTED {
+        fmt.text_v_align = value
+    }
+}
+
+/// Activa el ajuste de texto en la celda (`format.c: format_set_text_wrap`).
+priv fn format_set_text_wrap(mut fmt: Format) {
+    fmt.text_wrap = true
+}
+
+/// Establece el ángulo de rotación de texto convirtiendo al rango de Excel (`format.c: format_set_rotation`).
+priv fn format_set_rotation(mut fmt: Format, angle: i16) {
+    if angle == 270 {
+        fmt.rotation = 255
+    } else if angle >= -90 && angle <= 90 {
+        if angle < 0 {
+            fmt.rotation = -angle + 90
+        } else {
+            fmt.rotation = angle
+        }
+    } else {
+        fmt.rotation = 0
+    }
+}
+
+/// Establece el nivel de sangría de la celda (`format.c: format_set_indent`).
+priv fn format_set_indent(mut fmt: Format, value: u8) {
+    fmt.indent = value
+}
+
+/// Activa la reducción automática de texto para ajustar a la celda (`format.c: format_set_shrink`).
+priv fn format_set_shrink(mut fmt: Format) {
+    fmt.shrink = true
+}
+
+/// Activa la justificación de la última línea (`format.c: format_set_text_justlast`).
+priv fn format_set_text_justlast(mut fmt: Format) {
+    fmt.text_justlast = true
+}
+
+/// Establece el patrón de relleno si está dentro del rango válido (`format.c: format_set_pattern`).
+priv fn format_set_pattern(mut fmt: Format, value: u8) {
+    if value > LXW_PATTERN_GRAY_0625 {
+        return
+    }
+    fmt.pattern = value
+}
+
+/// Establece el color de fondo del relleno (`format.c: format_set_bg_color`).
+priv fn format_set_bg_color(mut fmt: Format, color: ColorRgb) {
+    fmt.bg_color = color
+}
+
+/// Establece el color de primer plano del relleno (`format.c: format_set_fg_color`).
+priv fn format_set_fg_color(mut fmt: Format, color: ColorRgb) {
+    fmt.fg_color = color
+}
+
+/// Establece el estilo de los cuatro bordes tras validar con `format_check_border` (`format.c: format_set_border`).
+priv fn format_set_border(mut fmt: Format, style: u8) {
+    let checked = format_check_border(style)
+    fmt.bottom = checked
+    fmt.top = checked
+    fmt.left = checked
+    fmt.right = checked
+}
+
+/// Establece el color de los cuatro bordes (`format.c: format_set_border_color`).
+priv fn format_set_border_color(mut fmt: Format, color: ColorRgb) {
+    fmt.bottom_color = color
+    fmt.top_color = color
+    fmt.left_color = color
+    fmt.right_color = color
+}
+
+/// Establece el estilo del borde inferior tras validar con `format_check_border` (`format.c: format_set_bottom`).
+priv fn format_set_bottom(mut fmt: Format, style: u8) {
+    fmt.bottom = format_check_border(style)
+}
+
+/// Establece el color del borde inferior (`format.c: format_set_bottom_color`).
+priv fn format_set_bottom_color(mut fmt: Format, color: ColorRgb) {
+    fmt.bottom_color = color
+}
+
+/// Establece el estilo del borde izquierdo tras validar con `format_check_border` (`format.c: format_set_left`).
+priv fn format_set_left(mut fmt: Format, style: u8) {
+    fmt.left = format_check_border(style)
+}
+
+/// Establece el color del borde izquierdo (`format.c: format_set_left_color`).
+priv fn format_set_left_color(mut fmt: Format, color: ColorRgb) {
+    fmt.left_color = color
+}
+
+/// Establece el estilo del borde derecho tras validar con `format_check_border` (`format.c: format_set_right`).
+priv fn format_set_right(mut fmt: Format, style: u8) {
+    fmt.right = format_check_border(style)
+}
+
+/// Establece el color del borde derecho (`format.c: format_set_right_color`).
+priv fn format_set_right_color(mut fmt: Format, color: ColorRgb) {
+    fmt.right_color = color
+}
+
+/// Establece el estilo del borde superior tras validar con `format_check_border` (`format.c: format_set_top`).
+priv fn format_set_top(mut fmt: Format, style: u8) {
+    fmt.top = format_check_border(style)
+}
+
+/// Establece el color del borde superior (`format.c: format_set_top_color`).
+priv fn format_set_top_color(mut fmt: Format, color: ColorRgb) {
+    fmt.top_color = color
+}
+
+/// Establece el tipo de borde diagonal si está dentro del rango válido (`format.c: format_set_diag_type`).
+priv fn format_set_diag_type(mut fmt: Format, diag_type: u8) {
+    if diag_type >= LXW_DIAGONAL_BORDER_UP && diag_type <= LXW_DIAGONAL_BORDER_UP_DOWN {
+        fmt.diag_type = diag_type
+    }
+}
+
+/// Establece el color del borde diagonal (`format.c: format_set_diag_color`).
+priv fn format_set_diag_color(mut fmt: Format, color: ColorRgb) {
+    fmt.diag_color = color
+}
+
+/// Establece el estilo del borde diagonal si no excede `LXW_BORDER_SLANT_DASH_DOT` (`format.c: format_set_diag_border`).
+priv fn format_set_diag_border(mut fmt: Format, style: u8) {
+    if style > LXW_BORDER_SLANT_DASH_DOT {
+        return
+    }
+    fmt.diag_border = style
+}
+
+/// Establece el índice de formato numérico predefinido (`format.c: format_set_num_format_index`).
+priv fn format_set_num_format_index(mut fmt: Format, value: u8) {
+    fmt.num_format_index = value.to_u16()
+}
+
+/// Establece la alineación vertical si no excede `LXW_ALIGN_VERTICAL_DISTRIBUTED` (`format.c: format_set_valign`).
+priv fn format_set_valign(mut fmt: Format, value: u8) {
+    if value > LXW_ALIGN_VERTICAL_DISTRIBUTED {
+        return
+    }
+    fmt.text_v_align = value
+}
+
+/// Establece el orden de lectura de la celda (`format.c: format_set_reading_order`).
+priv fn format_set_reading_order(mut fmt: Format, value: u8) {
+    fmt.reading_order = value
+}
+
+/// Establece la familia de fuente (`format.c: format_set_font_family`).
+priv fn format_set_font_family(mut fmt: Format, value: u8) {
+    fmt.font_family = value
+}
+
+/// Establece el conjunto de caracteres de la fuente (`format.c: format_set_font_charset`).
+priv fn format_set_font_charset(mut fmt: Format, value: u8) {
+    fmt.font_charset = value
+}
+
+/// Establece el esquema de fuente truncado a `LXW_FORMAT_FIELD_LEN - 1` bytes (`format.c: format_set_font_scheme`).
+priv fn format_set_font_scheme(mut fmt: Format, font_scheme: str) {
+    fmt.font_scheme = format_copy_field(font_scheme)
+}
+
+/// Activa el condensado de fuente (`format.c: format_set_font_condense`).
+priv fn format_set_font_condense(mut fmt: Format) {
+    fmt.font_condense = true
+}
+
+/// Activa la extensión de fuente (`format.c: format_set_font_extend`).
+priv fn format_set_font_extend(mut fmt: Format) {
+    fmt.font_extend = true
+}
+
+/// Establece el índice de tema de color de fuente (`format.c: format_set_theme`).
+priv fn format_set_theme(mut fmt: Format, value: u8) {
+    fmt.theme = value
+}
+
+/// Establece el índice de color indexado (`format.c: format_set_color_indexed`).
+priv fn format_set_color_indexed(mut fmt: Format, value: u8) {
+    fmt.color_indexed = value
+}
+
+/// Marca el formato como solo de fuente (`format.c: format_set_font_only`).
+priv fn format_set_font_only(mut fmt: Format) {
+    fmt.font_only = true
+}
+
+/// Configura el formato con el estilo estándar de hipervínculo (`format.c: format_set_hyperlink`).
+priv fn format_set_hyperlink(mut fmt: Format) {
+    fmt.hyperlink = true
+    fmt.xf_id = 1
+    fmt.underline = LXW_UNDERLINE_SINGLE
+    fmt.theme = 10
+}
+
+/// Activa el prefijo de comilla simple para texto (`format.c: format_set_quote_prefix`).
+priv fn format_set_quote_prefix(mut fmt: Format) {
+    fmt.quote_prefix = true
+}

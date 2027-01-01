@@ -1,0 +1,313 @@
+namespace bxlsxwriter
+
+// Generación de `docProps/core.xml` (metadatos principales del documento OOXML).
+// Portado directo desde `upstream/libxlsxwriter/src/core.c` y `include/xlsxwriter/core.h`.
+
+/// Propiedades estándar de documento (`workbook.h: struct lxw_doc_properties`).
+///
+/// Todos los campos son opcionales (`.None` equivale a `NULL` en C).
+/// `created` y `modified` usan `DateTime`; si `modified` es `.None`, se reutiliza
+/// `created` al ensamblar `core.xml` (comportamiento exacto de `core.c`).
+priv struct DocProperties {
+    priv title: Option<str>,
+    priv subject: Option<str>,
+    priv author: Option<str>,
+    priv manager: Option<str>,
+    priv company: Option<str>,
+    priv category: Option<str>,
+    priv keywords: Option<str>,
+    priv comments: Option<str>,
+    priv status: Option<str>,
+    priv hyperlink_base: Option<str>,
+    priv created: Option<DateTime>,
+    priv modified: Option<DateTime>,
+}
+
+/// Crea un `DocProperties` con todos los campos sin definir (`.None`).
+priv fn doc_properties_new() -> DocProperties {
+    DocProperties {
+        title: .None,
+        subject: .None,
+        author: .None,
+        manager: .None,
+        company: .None,
+        category: .None,
+        keywords: .None,
+        comments: .None,
+        status: .None,
+        hyperlink_base: .None,
+        created: .None,
+        modified: .None,
+    }
+}
+
+/// Estado del generador de `docProps/core.xml` (`core.h: struct lxw_core`).
+priv struct Core {
+    priv properties: DocProperties,
+}
+
+/// Crea un objeto `Core` con propiedades vacías (`core.c: lxw_core_new`).
+priv fn core_new() -> Core {
+    Core {
+        properties: doc_properties_new(),
+    }
+}
+
+/// Clona una `Option<str>` para almacenamiento interno.
+priv fn clone_opt_str(opt: Option<str>) -> Option<str> {
+    match opt {
+        .Some(s) => .Some(s.clone()),
+        .None => .None,
+    }
+}
+
+/// Asigna todas las propiedades de documento al objeto `Core`.
+priv fn core_set_properties(mut core: Core, props: DocProperties) {
+    core.properties = DocProperties {
+        title: clone_opt_str(props.title),
+        subject: clone_opt_str(props.subject),
+        author: clone_opt_str(props.author),
+        manager: clone_opt_str(props.manager),
+        company: clone_opt_str(props.company),
+        category: clone_opt_str(props.category),
+        keywords: clone_opt_str(props.keywords),
+        comments: clone_opt_str(props.comments),
+        status: clone_opt_str(props.status),
+        hyperlink_base: clone_opt_str(props.hyperlink_base),
+        created: props.created,
+        modified: props.modified,
+    }
+}
+
+/// Establece el título del documento (`<dc:title>`).
+priv fn core_set_title(mut core: Core, title: str) {
+    core.properties.title = .Some(title.clone())
+}
+
+/// Establece el asunto del documento (`<dc:subject>`).
+priv fn core_set_subject(mut core: Core, subject: str) {
+    core.properties.subject = .Some(subject.clone())
+}
+
+/// Establece el autor del documento (`<dc:creator>` y `<cp:lastModifiedBy>`).
+priv fn core_set_author(mut core: Core, author: str) {
+    core.properties.author = .Some(author.clone())
+}
+
+/// Establece el campo administrador (`manager`, usado en `app.xml`).
+priv fn core_set_manager(mut core: Core, manager: str) {
+    core.properties.manager = .Some(manager.clone())
+}
+
+/// Establece el campo empresa (`company`, usado en `app.xml`).
+priv fn core_set_company(mut core: Core, company: str) {
+    core.properties.company = .Some(company.clone())
+}
+
+/// Establece la categoría del documento (`<cp:category>`).
+priv fn core_set_category(mut core: Core, category: str) {
+    core.properties.category = .Some(category.clone())
+}
+
+/// Establece las palabras clave del documento (`<cp:keywords>`).
+priv fn core_set_keywords(mut core: Core, keywords: str) {
+    core.properties.keywords = .Some(keywords.clone())
+}
+
+/// Establece los comentarios/descripción del documento (`<dc:description>`).
+priv fn core_set_comments(mut core: Core, comments: str) {
+    core.properties.comments = .Some(comments.clone())
+}
+
+/// Establece el estado del contenido (`<cp:contentStatus>`).
+priv fn core_set_status(mut core: Core, status: str) {
+    core.properties.status = .Some(status.clone())
+}
+
+/// Establece la URL base de hipervínculos (`hyperlink_base`, usado en `app.xml`).
+priv fn core_set_hyperlink_base(mut core: Core, hyperlink_base: str) {
+    core.properties.hyperlink_base = .Some(hyperlink_base.clone())
+}
+
+/// Establece la fecha de creación del documento (`<dcterms:created>`).
+priv fn core_set_created(mut core: Core, created: DateTime) {
+    core.properties.created = .Some(created)
+}
+
+/// Establece la fecha de modificación del documento (`<dcterms:modified>`).
+/// Si no se establece, `core_assemble_xml_file` usa `created` igual que `core.c`.
+priv fn core_set_modified(mut core: Core, modified: DateTime) {
+    core.properties.modified = .Some(modified)
+}
+
+/// Añade un entero de 2 dígitos con cero inicial si es menor que 10.
+priv fn push_two_digits(mut out: str, val: i32) {
+    let v = if val < 0 { 0 } else if val > 99 { 99 } else { val }
+    if v < 10 {
+        out.push("0")
+    }
+    std.text.push_i64(mut out, v.to_i64())
+}
+
+/// Añade un año de 4 dígitos con ceros iniciales.
+priv fn push_four_digits(mut out: str, val: i32) {
+    let v = if val < 0 { 0 } else if val > 9999 { 9999 } else { val }
+    if v < 1000 {
+        out.push("0")
+    }
+    if v < 100 {
+        out.push("0")
+    }
+    if v < 10 {
+        out.push("0")
+    }
+    std.text.push_i64(mut out, v.to_i64())
+}
+
+/// Convierte un `DateTime` al formato ISO 8601 `YYYY-MM-DDTHH:MM:SSZ` (`core.c: _datetime_to_iso8601_date`).
+priv fn datetime_to_iso8601(dt: DateTime) -> str {
+    let out = ""
+    push_four_digits(mut out, dt.year)
+    out.push("-")
+    push_two_digits(mut out, dt.month)
+    out.push("-")
+    push_two_digits(mut out, dt.day)
+    out.push("T")
+    push_two_digits(mut out, dt.hour)
+    out.push(":")
+    push_two_digits(mut out, dt.min)
+    out.push(":")
+    push_two_digits(mut out, dt.sec.to_i32())
+    out.push("Z")
+    out
+}
+
+/// Formatea una fecha opcional en ISO 8601, usando `"1970-01-01T00:00:00Z"` como respaldo determinista si es `.None`.
+priv fn format_core_datetime(dt_opt: Option<DateTime>) -> str {
+    match dt_opt {
+        .Some(dt) => datetime_to_iso8601(dt),
+        .None => "1970-01-01T00:00:00Z",
+    }
+}
+
+/// Escribe la declaración XML de `core.xml` (`core.c: _core_xml_declaration`).
+priv fn core_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe la etiqueta raíz `<cp:coreProperties ...>` (`core.c: _write_cp_core_properties`).
+priv fn write_cp_core_properties(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns:cp", "http://schemas.openxmlformats.org/package/2006/metadata/core-properties"),
+        xml_attr_str("xmlns:dc", "http://purl.org/dc/elements/1.1/"),
+        xml_attr_str("xmlns:dcterms", "http://purl.org/dc/terms/"),
+        xml_attr_str("xmlns:dcmitype", "http://purl.org/dc/dcmitype/"),
+        xml_attr_str("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance"),
+    ]
+    xml_start_tag(mut w, "cp:coreProperties", attrs)
+}
+
+/// Escribe `<dc:title>` si `title` está definido (`core.c: _write_dc_title`).
+priv fn write_dc_title(core: Core, mut w: XmlWriter) {
+    if core.properties.title is .Some(v) {
+        xml_data_element(mut w, "dc:title", v, [])
+    }
+}
+
+/// Escribe `<dc:subject>` si `subject` está definido (`core.c: _write_dc_subject`).
+priv fn write_dc_subject(core: Core, mut w: XmlWriter) {
+    if core.properties.subject is .Some(v) {
+        xml_data_element(mut w, "dc:subject", v, [])
+    }
+}
+
+/// Escribe `<dc:creator>` siempre; vacío si `author` es `.None` (`core.c: _write_dc_creator`).
+priv fn write_dc_creator(core: Core, mut w: XmlWriter) {
+    let author = match core.properties.author {
+        .Some(v) => v,
+        .None => "",
+    }
+    xml_data_element(mut w, "dc:creator", author, [])
+}
+
+/// Escribe `<cp:keywords>` si `keywords` está definido (`core.c: _write_cp_keywords`).
+priv fn write_cp_keywords(core: Core, mut w: XmlWriter) {
+    if core.properties.keywords is .Some(v) {
+        xml_data_element(mut w, "cp:keywords", v, [])
+    }
+}
+
+/// Escribe `<dc:description>` si `comments` está definido (`core.c: _write_dc_description`).
+priv fn write_dc_description(core: Core, mut w: XmlWriter) {
+    if core.properties.comments is .Some(v) {
+        xml_data_element(mut w, "dc:description", v, [])
+    }
+}
+
+/// Escribe `<cp:lastModifiedBy>` siempre; vacío si `author` es `.None` (`core.c: _write_cp_last_modified_by`).
+priv fn write_cp_last_modified_by(core: Core, mut w: XmlWriter) {
+    let author = match core.properties.author {
+        .Some(v) => v,
+        .None => "",
+    }
+    xml_data_element(mut w, "cp:lastModifiedBy", author, [])
+}
+
+/// Escribe `<dcterms:created xsi:type="dcterms:W3CDTF">` (`core.c: _write_dcterms_created`).
+priv fn write_dcterms_created(core: Core, mut w: XmlWriter) {
+    let iso = format_core_datetime(core.properties.created)
+    xml_data_element(mut w, "dcterms:created", iso, [
+        xml_attr_str("xsi:type", "dcterms:W3CDTF"),
+    ])
+}
+
+/// Escribe `<dcterms:modified xsi:type="dcterms:W3CDTF">` (`core.c: _write_dcterms_modified`).
+/// Si `modified` es `.None`, reutiliza `created` igual que en `core.c`.
+priv fn write_dcterms_modified(core: Core, mut w: XmlWriter) {
+    let dt_opt: Option<DateTime> = match core.properties.modified {
+        .Some(m) => .Some(m),
+        .None => core.properties.created,
+    }
+    let iso = format_core_datetime(dt_opt)
+    xml_data_element(mut w, "dcterms:modified", iso, [
+        xml_attr_str("xsi:type", "dcterms:W3CDTF"),
+    ])
+}
+
+/// Escribe `<cp:category>` si `category` está definido (`core.c: _write_cp_category`).
+priv fn write_cp_category(core: Core, mut w: XmlWriter) {
+    if core.properties.category is .Some(v) {
+        xml_data_element(mut w, "cp:category", v, [])
+    }
+}
+
+/// Escribe `<cp:contentStatus>` si `status` está definido (`core.c: _write_cp_content_status`).
+priv fn write_cp_content_status(core: Core, mut w: XmlWriter) {
+    if core.properties.status is .Some(v) {
+        xml_data_element(mut w, "cp:contentStatus", v, [])
+    }
+}
+
+/// Ensambla `docProps/core.xml` dentro de un `XmlWriter` existente (`core.c: lxw_core_assemble_xml_file`).
+priv fn core_assemble_xml_into(core: Core, mut w: XmlWriter) {
+    core_xml_declaration(mut w)
+    write_cp_core_properties(mut w)
+    write_dc_title(core, mut w)
+    write_dc_subject(core, mut w)
+    write_dc_creator(core, mut w)
+    write_cp_keywords(core, mut w)
+    write_dc_description(core, mut w)
+    write_cp_last_modified_by(core, mut w)
+    write_dcterms_created(core, mut w)
+    write_dcterms_modified(core, mut w)
+    write_cp_category(core, mut w)
+    write_cp_content_status(core, mut w)
+    xml_end_tag(mut w, "cp:coreProperties")
+}
+
+/// Ensambla el archivo XML completo `docProps/core.xml` y devuelve sus bytes (`core.c: lxw_core_assemble_xml_file`).
+priv fn core_assemble_xml_file(core: Core) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(512)
+    core_assemble_xml_into(core, mut w)
+    xml_writer_into_bytes(move w)
+}

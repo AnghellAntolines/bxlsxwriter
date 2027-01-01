@@ -45,13 +45,13 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 | Archivo C (`upstream`) | Líneas C | Módulo destino (`src/`) | Responsabilidad principal | Estado | Notas de rendimiento en Blood |
 |---|---:|---|---|---|---|
 | `src/format.c` | 832 | `src/format.blood` | Propiedades de formato de celda (fuente, borde, relleno, alineación, número) | `[ ] Pendiente` | Structs compactos `Copy`/valor con hash rápido |
-| `src/styles.c` | 1,454 | `src/styles.blood` | Generación de `xl/styles.xml` (`fonts`, `fills`, `borders`, `cellXfs`, `dxfs`) | `[ ] Pendiente` | Deduplicación de formatos sin listas enlazadas |
-| `src/theme.c` | 349 | `src/theme.blood` | Generación de `xl/theme/theme1.xml` | `[ ] Pendiente` | Bloque estático/slice prearmado |
-| `src/relationships.c` | 269 | `src/relationships.blood` | Archivos `.rels` de paquete, workbook y hojas | `[ ] Pendiente` | `Vec` plano de relaciones |
-| `src/content_types.c` | 413 | `src/content_types.blood` | `[Content_Types].xml` | `[ ] Pendiente` | `Vec` plano de overrides/defaults |
-| `src/core.c` | 294 | `src/core.blood` | `docProps/core.xml` (título, autor, fechas) | `[ ] Pendiente` | Buffer XML directo |
-| `src/app.c` | 447 | `src/app.blood` | `docProps/app.xml` (propiedades de aplicación y hojas) | `[ ] Pendiente` | Buffer XML directo |
-| `src/custom.c` | 225 | `src/custom.blood` | `docProps/custom.xml` (propiedades personalizadas) | `[ ] Pendiente` | `Vec` de propiedades |
+| `src/styles.c` | 1,454 | `src/styles.blood` | Generación de `xl/styles.xml` (`fonts`, `fills`, `borders`, `cellXfs`, `dxfs`) | `[x] Portado` | F1-03/F1-04a: `Styles` con `Vec<Format>`, fuentes/rellenos/bordes/xf/alineación/protección/dxfs/tableStyles y ensamblado completo; pruebas exactas de upstream en `styles_tests.blood` |
+| `src/theme.c` | 349 | `src/theme.blood` | Generación de `xl/theme/theme1.xml` | `[x] Portado` | F1-04b: XML exacto de 6995 bytes verificado por SHA-256 contra `theme.c`; pruebas en `theme_tests.blood` |
+| `src/relationships.c` | 269 | `src/relationships.blood` | Archivos `.rels` de paquete, workbook y hojas | `[x] Portado` | F1-05a: `Relationships` con `Vec<RelTuple>`, rId secuencial y rich values; pruebas en `relationships_tests.blood` |
+| `src/content_types.c` | 413 | `src/content_types.blood` | `[Content_Types].xml` | `[x] Portado` | F1-05b: `ContentTypes` con `Vec` de defaults/overrides y helpers de partes; pruebas en `content_types_tests.blood` |
+| `src/core.c` | 294 | `src/core.blood` | `docProps/core.xml` (título, autor, fechas) | `[x] Portado` | F1-05c: `DocProperties`/`Core`, XML exacto con namespaces y fechas ISO; pruebas en `core_xml_tests.blood` |
+| `src/app.c` | 447 | `src/app.blood` | `docProps/app.xml` (propiedades de aplicación y hojas) | `[x] Portado` | F1-05d: `App` con `HeadingPairs`/`TitlesOfParts`/Company/HyperlinkBase; pruebas exactas en `app_tests.blood` |
+| `src/custom.c` | 225 | `src/custom.blood` | `docProps/custom.xml` (propiedades personalizadas) | `[x] Portado` | F1-05e: `Custom` con `Vec<CustomProperty>`, tipos string/double/int/bool/datetime y pid desde 2; pruebas en `custom_tests.blood` |
 | `src/workbook.c` | 2,913 | `src/workbook.blood` | Gestión de libro, hojas, nombres definidos, caché de formatos | `[ ] Pendiente` | Índices `u64` en lugar de punteros/listas C |
 | `src/worksheet.c` | 11,837 | `src/worksheet.blood` | Celdas, filas, columnas, rangos combinados, validación, autofiltro, formato condicional, imágenes, impresión | `[ ] Pendiente` | Estructura de filas/celdas contigua; modo streaming (`constant_memory`) sin allocations por celda |
 
@@ -98,6 +98,7 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 - **2027-01-01**: Creación inicial de `bxlsxwriter`, clonado de `upstream/libxlsxwriter` `v1.2.5` (34,552 líneas C), estructura de carpetas, documentación (`AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `PORT_REGISTRY.md`) y medidores comparativos (`bench/`).
 - **2027-01-01**: Se añade `PLAN_MIGRACION.md` con la cola de lotes cortos (F0–F5), reglas de tamaño para IAs pequeñas, contratos congelados, arquitectura destino de archivos y diseño de la fachada amigable. Sin cambios de código todavía.
+- **2027-01-01 — Fase 1 (F1-01..F1-06)**: Portados completos `format.c`, `styles.c`, `theme.c`, `relationships.c`, `content_types.c`, `core.c`, `app.c` y `custom.c` con pruebas unitarias exactas de upstream; 118 pruebas Blood en verde y lint limpio. Fase 1 cerrada.
 - **2027-01-01 — F0-09/F0-10**: Creado `scripts/compare_xlsx.py` (comparador dorado de `.xlsx` con auto-prueba 5/5 y CLI). Fase 0 cerrada: 58 pruebas Blood en verde, contratos congelados documentados. Los lotes F0-06b corrigieron errores de compresión, duplicados/NUL y añadieron pruebas de 0 entradas, datos binarios y 65535 entradas.
 - **2027-01-01 — F0-06b/F0-07/F0-08**: Endurecido ZIP (errores de compresión, duplicados/NUL, casos borde y 65535 entradas), decidido reemplazo de `hash_table.c` por `Map`/`Set` de `std`, y portado `shared_strings.c` con XML exacto validado contra pruebas upstream. 58 pruebas en verde.
 - **2027-01-01 — F0-06a**: Portado escritor ZIP en memoria (`src/zip_writer.blood`, `src/zip_writer_tests.blood`) con CRC32, deflate raw vía `std.compress.deflate`, ZIP32/ZIP64 y fechas DOS deterministas; validado externamente con Python `zipfile` (ZIP32 y ZIP64 forzado, `testzip()` correcto).

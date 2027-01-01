@@ -1,0 +1,94 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/app.blood` (`app.c`).
+// Portado directo desde `upstream/libxlsxwriter/test/unit/app/test_app.c`
+// y `upstream/libxlsxwriter/test/unit/app/test_app_xml_declaration.c`.
+
+/// Convierte `Bytes` de salida XML a `str` para aserciones exactas en pruebas.
+priv fn app_bytes_to_str(move b: std.bytes.Bytes) -> str {
+    b.into_str() catch {
+        std.Malformed { .. } => "__MALFORMED_UTF8__",
+    }
+}
+
+test "app_xml_declaration escribe cabecera XML estandar" {
+    let w = xml_writer_new()
+    app_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "app01 ensambla app.xml con una hoja simple" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Microsoft Excel</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop><HeadingPairs><vt:vector size=\"2\" baseType=\"variant\"><vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant><vt:variant><vt:i4>1</vt:i4></vt:variant></vt:vector></HeadingPairs><TitlesOfParts><vt:vector size=\"1\" baseType=\"lpstr\"><vt:lpstr>Sheet1</vt:lpstr></vt:vector></TitlesOfParts><Company></Company><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>12.0000</AppVersion></Properties>"
+
+    let app = app_new()
+    app_add_part_name(mut app, "Sheet1")
+    app_add_heading_pair(mut app, "Worksheets", "1")
+
+    let got = app_bytes_to_str(app_assemble_xml_file(app))
+    assert got == exp
+}
+
+test "app02 ensambla app.xml con varias hojas" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Microsoft Excel</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop><HeadingPairs><vt:vector size=\"2\" baseType=\"variant\"><vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant><vt:variant><vt:i4>2</vt:i4></vt:variant></vt:vector></HeadingPairs><TitlesOfParts><vt:vector size=\"2\" baseType=\"lpstr\"><vt:lpstr>Sheet1</vt:lpstr><vt:lpstr>Sheet2</vt:lpstr></vt:vector></TitlesOfParts><Company></Company><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>12.0000</AppVersion></Properties>"
+
+    let app = app_new()
+    app_add_part_name(mut app, "Sheet1")
+    app_add_part_name(mut app, "Sheet2")
+    app_add_heading_pair(mut app, "Worksheets", "2")
+
+    let got = app_bytes_to_str(app_assemble_xml_file(app))
+    assert got == exp
+}
+
+test "app03 ensambla app.xml con hoja y rangos con nombre" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Microsoft Excel</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop><HeadingPairs><vt:vector size=\"4\" baseType=\"variant\"><vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant><vt:variant><vt:i4>1</vt:i4></vt:variant><vt:variant><vt:lpstr>Named Ranges</vt:lpstr></vt:variant><vt:variant><vt:i4>1</vt:i4></vt:variant></vt:vector></HeadingPairs><TitlesOfParts><vt:vector size=\"2\" baseType=\"lpstr\"><vt:lpstr>Sheet1</vt:lpstr><vt:lpstr>Sheet1!Print_Titles</vt:lpstr></vt:vector></TitlesOfParts><Company></Company><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>12.0000</AppVersion></Properties>"
+
+    let app = app_new()
+    app_add_part_name(mut app, "Sheet1")
+    app_add_part_name(mut app, "Sheet1!Print_Titles")
+    app_add_heading_pair(mut app, "Worksheets", "1")
+    app_add_heading_pair(mut app, "Named Ranges", "1")
+
+    let got = app_bytes_to_str(app_assemble_xml_file(app))
+    assert got == exp
+}
+
+test "app escribe manager company hyperlink_base doc_security y escapa XML" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Microsoft Excel</Application><DocSecurity>2</DocSecurity><ScaleCrop>false</ScaleCrop><HeadingPairs><vt:vector size=\"2\" baseType=\"variant\"><vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant><vt:variant><vt:i4>1</vt:i4></vt:variant></vt:vector></HeadingPairs><TitlesOfParts><vt:vector size=\"1\" baseType=\"lpstr\"><vt:lpstr>A &amp; B</vt:lpstr></vt:vector></TitlesOfParts><Manager>J. &lt;Mgr&gt;</Manager><Company>Acme &amp; Co</Company><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinkBase>https://example.com/?a=1&amp;b=2</HyperlinkBase><HyperlinksChanged>false</HyperlinksChanged><AppVersion>12.0000</AppVersion></Properties>"
+
+    let app = app_new()
+    let props = DocProperties {
+        title: .None,
+        subject: .None,
+        author: .None,
+        manager: .Some("J. <Mgr>"),
+        company: .Some("Acme & Co"),
+        category: .None,
+        keywords: .None,
+        comments: .None,
+        status: .None,
+        hyperlink_base: .Some("https://example.com/?a=1&b=2"),
+        created: .None,
+        modified: .None,
+    }
+    app_set_properties(mut app, props)
+    app_set_doc_security(mut app, 2)
+    app_add_part_name(mut app, "A & B")
+    app_add_heading_pair(mut app, "Worksheets", "1")
+
+    let got = app_bytes_to_str(app_assemble_xml_file(app))
+    assert got == exp
+}
+
+test "app setters individuales de manager company y hyperlink_base" {
+    let app = app_new()
+    app_set_manager(mut app, "Ana")
+    app_set_company(mut app, "Wolves")
+    app_set_hyperlink_base(mut app, "https://example.org")
+    app_add_part_name(mut app, "Sheet1")
+    app_add_heading_pair(mut app, "Worksheets", "1")
+
+    let got = app_bytes_to_str(app_assemble_xml_file(app))
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Microsoft Excel</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop><HeadingPairs><vt:vector size=\"2\" baseType=\"variant\"><vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant><vt:variant><vt:i4>1</vt:i4></vt:variant></vt:vector></HeadingPairs><TitlesOfParts><vt:vector size=\"1\" baseType=\"lpstr\"><vt:lpstr>Sheet1</vt:lpstr></vt:vector></TitlesOfParts><Manager>Ana</Manager><Company>Wolves</Company><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinkBase>https://example.org</HyperlinkBase><HyperlinksChanged>false</HyperlinksChanged><AppVersion>12.0000</AppVersion></Properties>"
+    assert got == exp
+}

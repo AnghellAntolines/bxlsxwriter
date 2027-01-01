@@ -1,0 +1,109 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/content_types.blood` (`content_types.c`).
+// Portado desde `upstream/libxlsxwriter/test/unit/content_types/`.
+
+/// Convierte el resultado de `content_types_assemble_xml_file` a `str` para aserciones.
+priv fn content_types_xml_str(ct: ContentTypes) -> str fails { std.Malformed } {
+    content_types_assemble_xml_file(ct).into_str()?
+}
+
+test "content_types xml_declaration coincide con upstream" {
+    let w = xml_writer_new()
+    xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "content_types write_default coincide con upstream" {
+    let w = xml_writer_new()
+    write_ct_default(mut w, "xml", "application/xml")
+    assert xml_writer_str(w) == "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+}
+
+test "content_types write_override coincide con upstream" {
+    let w = xml_writer_new()
+    write_ct_override(mut w, "/docProps/core.xml", "app...")
+    assert xml_writer_str(w) == "<Override PartName=\"/docProps/core.xml\" ContentType=\"app...\"/>"
+}
+
+test "content_types_new incluye defaults y overrides iniciales exactos" {
+    let ct = content_types_new()
+
+    assert ct.defaults.len() == 2
+    assert ct.defaults[0].key == "rels"
+    assert ct.defaults[0].value == "application/vnd.openxmlformats-package.relationships+xml"
+    assert ct.defaults[1].key == "xml"
+    assert ct.defaults[1].value == "application/xml"
+
+    assert ct.overrides.len() == 4
+    assert ct.overrides[0].key == "/docProps/app.xml"
+    assert ct.overrides[0].value == "application/vnd.openxmlformats-officedocument.extended-properties+xml"
+    assert ct.overrides[1].key == "/docProps/core.xml"
+    assert ct.overrides[1].value == "application/vnd.openxmlformats-package.core-properties+xml"
+    assert ct.overrides[2].key == "/xl/styles.xml"
+    assert ct.overrides[2].value == "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"
+    assert ct.overrides[3].key == "/xl/theme/theme1.xml"
+    assert ct.overrides[3].value == "application/vnd.openxmlformats-officedocument.theme+xml"
+}
+
+test "content_types01 replica XML exacto de upstream" {
+    let ct = content_types_new()
+
+    content_types_add_override(
+        mut ct,
+        "/xl/workbook.xml",
+        "${LXW_APP_DOCUMENT}spreadsheetml.sheet.main+xml",
+    )
+    content_types_add_worksheet_name(mut ct, "/xl/worksheets/sheet1.xml")
+    content_types_add_default(mut ct, "jpeg", "image/jpeg")
+    content_types_add_shared_strings(mut ct)
+    content_types_add_calc_chain(mut ct)
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">")
+    exp.push("<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>")
+    exp.push("<Default Extension=\"xml\" ContentType=\"application/xml\"/>")
+    exp.push("<Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/>")
+    exp.push("<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>")
+    exp.push("<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>")
+    exp.push("<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>")
+    exp.push("<Override PartName=\"/xl/theme/theme1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/>")
+    exp.push("<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>")
+    exp.push("<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>")
+    exp.push("<Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml\"/>")
+    exp.push("<Override PartName=\"/xl/calcChain.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml\"/>")
+    exp.push("</Types>")
+
+    assert content_types_xml_str(ct)? == exp
+}
+
+test "content_types helpers restantes añaden entradas en orden" {
+    let ct = content_types_new()
+
+    content_types_add_chartsheet_name(mut ct, "/xl/chartsheets/sheet1.xml")
+    content_types_add_chart_name(mut ct, "/xl/charts/chart1.xml")
+    content_types_add_drawing_name(mut ct, "/xl/drawings/drawing1.xml")
+    content_types_add_table_name(mut ct, "/xl/tables/table1.xml")
+    content_types_add_vml_name(mut ct)
+    content_types_add_comment_name(mut ct, "/xl/comments1.xml")
+    content_types_add_custom_properties(mut ct)
+    content_types_add_metadata(mut ct)
+    content_types_add_rich_value(mut ct)
+
+    assert ct.defaults.len() == 3
+    assert ct.defaults[2].key == "vml"
+    assert ct.defaults[2].value == "application/vnd.openxmlformats-officedocument.vmlDrawing"
+
+    assert ct.overrides.len() == 15
+    assert ct.overrides[4].key == "/xl/chartsheets/sheet1.xml"
+    assert ct.overrides[5].key == "/xl/charts/chart1.xml"
+    assert ct.overrides[6].key == "/xl/drawings/drawing1.xml"
+    assert ct.overrides[7].key == "/xl/tables/table1.xml"
+    assert ct.overrides[8].key == "/xl/comments1.xml"
+    assert ct.overrides[9].key == "/docProps/custom.xml"
+    assert ct.overrides[10].key == "/xl/metadata.xml"
+    assert ct.overrides[11].key == "/xl/richData/rdRichValueTypes.xml"
+    assert ct.overrides[12].key == "/xl/richData/rdrichvalue.xml"
+    assert ct.overrides[13].key == "/xl/richData/rdrichvaluestructure.xml"
+    assert ct.overrides[14].key == "/xl/richData/richValueRel.xml"
+}

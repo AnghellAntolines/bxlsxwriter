@@ -1,0 +1,103 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/relationships.blood` (`relationships.c`).
+// Portado directo desde `upstream/libxlsxwriter/test/unit/relationships/`.
+
+/// Convierte el resultado de `relationships_assemble_xml_file` a `str` para aserciones en pruebas.
+priv fn rels_xml_str(rels: Relationships) -> str fails { std.Malformed } {
+    relationships_assemble_xml_file(rels).into_str()?
+}
+
+test "relationships declaracion xml" {
+    let w = xml_writer_new()
+    xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "relationships01 relaciones de documento replica XML exacto de upstream" {
+    let rels = relationships_new()
+
+    relationships_add_document(mut rels, "/worksheet", "worksheets/sheet1.xml")
+    relationships_add_document(mut rels, "/theme", "theme/theme1.xml")
+    relationships_add_document(mut rels, "/styles", "styles.xml")
+    relationships_add_document(mut rels, "/sharedStrings", "sharedStrings.xml")
+    relationships_add_document(mut rels, "/calcChain", "calcChain.xml")
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
+    exp.push("<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>")
+    exp.push("<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme\" Target=\"theme/theme1.xml\"/>")
+    exp.push("<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>")
+    exp.push("<Relationship Id=\"rId4\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"sharedStrings.xml\"/>")
+    exp.push("<Relationship Id=\"rId5\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain\" Target=\"calcChain.xml\"/>")
+    exp.push("</Relationships>")
+
+    assert rels_xml_str(rels)? == exp
+}
+
+test "relationships02 relaciones de hoja con TargetMode External replica XML exacto" {
+    let rels = relationships_new()
+
+    relationships_add_worksheet(mut rels, "/hyperlink", "www.foo.com", "External")
+    relationships_add_worksheet(mut rels, "/hyperlink", "link00.xlsx", "External")
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
+    exp.push("<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"www.foo.com\" TargetMode=\"External\"/>")
+    exp.push("<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"link00.xlsx\" TargetMode=\"External\"/>")
+    exp.push("</Relationships>")
+
+    assert rels_xml_str(rels)? == exp
+}
+
+test "relationships paquete, ms_package y worksheet sin target_mode" {
+    let rels = relationships_new()
+
+    relationships_add_package(mut rels, "/metadata/core-properties", "docProps/core.xml")
+    relationships_add_ms_package(mut rels, "/extended-properties", "docProps/app.xml")
+    relationships_add_worksheet(mut rels, "/comments", "../comments1.xml", "")
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
+    exp.push("<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>")
+    exp.push("<Relationship Id=\"rId2\" Type=\"http://schemas.microsoft.com/office/2006/relationships/extended-properties\" Target=\"docProps/app.xml\"/>")
+    exp.push("<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"../comments1.xml\"/>")
+    exp.push("</Relationships>")
+
+    assert rels_xml_str(rels)? == exp
+}
+
+test "relationships rich_value genera las 4 relaciones exactas" {
+    let rels = relationships_new()
+
+    relationships_add_rich_value(mut rels)
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
+    exp.push("<Relationship Id=\"rId1\" Type=\"http://schemas.microsoft.com/office/2022/10/relationships/richValueRel\" Target=\"richData/richValueRel.xml\"/>")
+    exp.push("<Relationship Id=\"rId2\" Type=\"http://schemas.microsoft.com/office/2017/06/relationships/rdRichValue\" Target=\"richData/rdrichvalue.xml\"/>")
+    exp.push("<Relationship Id=\"rId3\" Type=\"http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueStructure\" Target=\"richData/rdrichvaluestructure.xml\"/>")
+    exp.push("<Relationship Id=\"rId4\" Type=\"http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueTypes\" Target=\"richData/rdRichValueTypes.xml\"/>")
+    exp.push("</Relationships>")
+
+    assert rels_xml_str(rels)? == exp
+}
+
+test "relationships escapa caracteres especiales en atributos" {
+    let rels = relationships_new()
+
+    relationships_add_worksheet(mut rels, "/hyperlink", "https://example.com/?a=1&b=\"2\"<3>", "External")
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
+    exp.push("<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"https://example.com/?a=1&amp;b=&quot;2&quot;&lt;3&gt;\" TargetMode=\"External\"/>")
+    exp.push("</Relationships>")
+
+    assert rels_xml_str(rels)? == exp
+}
+
+test "relationships vacio genera solo declaracion y contenedor" {
+    let rels = relationships_new()
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>"
+    assert rels_xml_str(rels)? == exp
+}

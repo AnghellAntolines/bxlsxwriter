@@ -1,0 +1,260 @@
+namespace bxlsxwriter
+
+// Generación de `docProps/app.xml` (propiedades extendidas del documento OOXML).
+// Portado directo desde `upstream/libxlsxwriter/src/app.c` y `include/xlsxwriter/app.h`.
+
+/// Par de encabezado en `HeadingPairs` (`app.h: struct lxw_heading_pair`).
+priv struct HeadingPair {
+    priv key: str,
+    priv value: str,
+}
+
+/// Estado del generador de `docProps/app.xml` (`app.h: struct lxw_app`).
+priv struct App {
+    priv heading_pairs: Vec<HeadingPair>,
+    priv part_names: Vec<str>,
+    priv properties: DocProperties,
+    priv doc_security: u8,
+}
+
+/// Crea un objeto `App` vacío (`app.c: lxw_app_new`).
+priv fn app_new() -> App {
+    App {
+        heading_pairs: Vec.new(),
+        part_names: Vec.new(),
+        properties: doc_properties_new(),
+        doc_security: 0,
+    }
+}
+
+/// Añade el nombre de una parte del libro, como `'Sheet1'` o `'Print_Titles'` (`app.c: lxw_app_add_part_name`).
+priv fn app_add_part_name(mut app: App, name: str) {
+    app.part_names.push(name.clone())
+}
+
+/// Añade un par de encabezado del libro, como `'Worksheets'`, `'Charts'` o `'Named Ranges'` (`app.c: lxw_app_add_heading_pair`).
+priv fn app_add_heading_pair(mut app: App, key: str, value: str) {
+    app.heading_pairs.push(HeadingPair {
+        key: key.clone(),
+        value: value.clone(),
+    })
+}
+
+/// Asigna las propiedades de documento al objeto `App`.
+priv fn app_set_properties(mut app: App, props: DocProperties) {
+    app.properties = DocProperties {
+        title: clone_opt_str(props.title),
+        subject: clone_opt_str(props.subject),
+        author: clone_opt_str(props.author),
+        manager: clone_opt_str(props.manager),
+        company: clone_opt_str(props.company),
+        category: clone_opt_str(props.category),
+        keywords: clone_opt_str(props.keywords),
+        comments: clone_opt_str(props.comments),
+        status: clone_opt_str(props.status),
+        hyperlink_base: clone_opt_str(props.hyperlink_base),
+        created: props.created,
+        modified: props.modified,
+    }
+}
+
+/// Establece el campo `<Manager>` en `docProps/app.xml`.
+priv fn app_set_manager(mut app: App, manager: str) {
+    app.properties.manager = .Some(manager.clone())
+}
+
+/// Establece el campo `<Company>` en `docProps/app.xml`.
+priv fn app_set_company(mut app: App, company: str) {
+    app.properties.company = .Some(company.clone())
+}
+
+/// Establece el campo `<HyperlinkBase>` en `docProps/app.xml`.
+priv fn app_set_hyperlink_base(mut app: App, hyperlink_base: str) {
+    app.properties.hyperlink_base = .Some(hyperlink_base.clone())
+}
+
+/// Establece el nivel de seguridad del documento (`<DocSecurity>`).
+priv fn app_set_doc_security(mut app: App, doc_security: u8) {
+    app.doc_security = doc_security
+}
+
+/// Escribe la declaración XML estándar (`app.c: _app_xml_declaration`).
+priv fn app_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe la etiqueta de apertura `<Properties>` (`app.c: _write_properties`).
+priv fn app_write_properties_tag(mut w: XmlWriter) {
+    let xmlns = "${LXW_SCHEMA_OFFICEDOC}/extended-properties"
+    let xmlns_vt = "${LXW_SCHEMA_OFFICEDOC}/docPropsVTypes"
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", xmlns),
+        xml_attr_str("xmlns:vt", xmlns_vt),
+    ]
+    xml_start_tag(mut w, "Properties", attrs)
+}
+
+/// Escribe el elemento `<Application>` (`app.c: _write_application`).
+priv fn app_write_application(mut w: XmlWriter) {
+    xml_data_element(mut w, "Application", "Microsoft Excel", [])
+}
+
+/// Escribe el elemento `<DocSecurity>` (`app.c: _write_doc_security`).
+priv fn app_write_doc_security(mut w: XmlWriter, doc_security: u8) {
+    if doc_security == 2 {
+        xml_data_element(mut w, "DocSecurity", "2", [])
+    } else {
+        xml_data_element(mut w, "DocSecurity", "0", [])
+    }
+}
+
+/// Escribe el elemento `<ScaleCrop>` (`app.c: _write_scale_crop`).
+priv fn app_write_scale_crop(mut w: XmlWriter) {
+    xml_data_element(mut w, "ScaleCrop", "false", [])
+}
+
+/// Escribe un elemento `<vt:lpstr>` (`app.c: _write_vt_lpstr`).
+priv fn app_write_vt_lpstr(mut w: XmlWriter, text: str) {
+    xml_data_element(mut w, "vt:lpstr", text, [])
+}
+
+/// Escribe un elemento `<vt:i4>` (`app.c: _write_vt_i4`).
+priv fn app_write_vt_i4(mut w: XmlWriter, value: str) {
+    xml_data_element(mut w, "vt:i4", value, [])
+}
+
+/// Escribe el par de elementos `<vt:variant>` para una entrada de `HeadingPairs` (`app.c: _write_vt_variant`).
+priv fn app_write_vt_variant(mut w: XmlWriter, key: str, value: str) {
+    xml_start_tag(mut w, "vt:variant", [])
+    app_write_vt_lpstr(mut w, key)
+    xml_end_tag(mut w, "vt:variant")
+
+    xml_start_tag(mut w, "vt:variant", [])
+    app_write_vt_i4(mut w, value)
+    xml_end_tag(mut w, "vt:variant")
+}
+
+/// Escribe `<vt:vector>` para `HeadingPairs` (`app.c: _write_vt_vector_heading_pairs`).
+priv fn app_write_vt_vector_heading_pairs(mut w: XmlWriter, heading_pairs: Vec<HeadingPair>) {
+    let size_str = ""
+    std.text.push_u64(mut size_str, heading_pairs.len() * 2)
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("size", size_str),
+        xml_attr_str("baseType", "variant"),
+    ]
+    xml_start_tag(mut w, "vt:vector", attrs)
+
+    let i: u64 = 0
+    let n = heading_pairs.len()
+    while i < n {
+        if heading_pairs.get_view(i) is .Some(pair) {
+            app_write_vt_variant(mut w, pair.key, pair.value)
+        }
+        i += 1
+    }
+
+    xml_end_tag(mut w, "vt:vector")
+}
+
+/// Escribe `<vt:vector>` para `TitlesOfParts` (`app.c: _write_vt_vector_lpstr_named_parts`).
+priv fn app_write_vt_vector_lpstr_named_parts(mut w: XmlWriter, part_names: Vec<str>) {
+    let size_str = ""
+    std.text.push_u64(mut size_str, part_names.len())
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("size", size_str),
+        xml_attr_str("baseType", "lpstr"),
+    ]
+    xml_start_tag(mut w, "vt:vector", attrs)
+
+    let i: u64 = 0
+    let n = part_names.len()
+    while i < n {
+        if part_names.get_view(i) is .Some(name) {
+            app_write_vt_lpstr(mut w, name)
+        }
+        i += 1
+    }
+
+    xml_end_tag(mut w, "vt:vector")
+}
+
+/// Escribe el elemento `<HeadingPairs>` (`app.c: _write_heading_pairs`).
+priv fn app_write_heading_pairs(mut w: XmlWriter, heading_pairs: Vec<HeadingPair>) {
+    xml_start_tag(mut w, "HeadingPairs", [])
+    app_write_vt_vector_heading_pairs(mut w, heading_pairs)
+    xml_end_tag(mut w, "HeadingPairs")
+}
+
+/// Escribe el elemento `<TitlesOfParts>` (`app.c: _write_titles_of_parts`).
+priv fn app_write_titles_of_parts(mut w: XmlWriter, part_names: Vec<str>) {
+    xml_start_tag(mut w, "TitlesOfParts", [])
+    app_write_vt_vector_lpstr_named_parts(mut w, part_names)
+    xml_end_tag(mut w, "TitlesOfParts")
+}
+
+/// Escribe el elemento `<Manager>` si está definido (`app.c: _write_manager`).
+priv fn app_write_manager(mut w: XmlWriter, props: DocProperties) {
+    if props.manager is .Some(manager) {
+        xml_data_element(mut w, "Manager", manager, [])
+    }
+}
+
+/// Escribe el elemento `<Company>`, o vacío si no está definido (`app.c: _write_company`).
+priv fn app_write_company(mut w: XmlWriter, props: DocProperties) {
+    if props.company is .Some(company) {
+        xml_data_element(mut w, "Company", company, [])
+    } else {
+        xml_data_element(mut w, "Company", "", [])
+    }
+}
+
+/// Escribe el elemento `<LinksUpToDate>` (`app.c: _write_links_up_to_date`).
+priv fn app_write_links_up_to_date(mut w: XmlWriter) {
+    xml_data_element(mut w, "LinksUpToDate", "false", [])
+}
+
+/// Escribe el elemento `<SharedDoc>` (`app.c: _write_shared_doc`).
+priv fn app_write_shared_doc(mut w: XmlWriter) {
+    xml_data_element(mut w, "SharedDoc", "false", [])
+}
+
+/// Escribe el elemento `<HyperlinkBase>` si está definido (`app.c: _write_hyperlink_base`).
+priv fn app_write_hyperlink_base(mut w: XmlWriter, props: DocProperties) {
+    if props.hyperlink_base is .Some(hyperlink_base) {
+        xml_data_element(mut w, "HyperlinkBase", hyperlink_base, [])
+    }
+}
+
+/// Escribe el elemento `<HyperlinksChanged>` (`app.c: _write_hyperlinks_changed`).
+priv fn app_write_hyperlinks_changed(mut w: XmlWriter) {
+    xml_data_element(mut w, "HyperlinksChanged", "false", [])
+}
+
+/// Escribe el elemento `<AppVersion>` (`app.c: _write_app_version`).
+priv fn app_write_app_version(mut w: XmlWriter) {
+    xml_data_element(mut w, "AppVersion", "12.0000", [])
+}
+
+/// Ensambla el archivo XML completo `docProps/app.xml` (`app.c: lxw_app_assemble_xml_file`).
+priv fn app_assemble_xml_file(app: App) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(768)
+
+    app_xml_declaration(mut w)
+
+    app_write_properties_tag(mut w)
+    app_write_application(mut w)
+    app_write_doc_security(mut w, app.doc_security)
+    app_write_scale_crop(mut w)
+    app_write_heading_pairs(mut w, app.heading_pairs)
+    app_write_titles_of_parts(mut w, app.part_names)
+    app_write_manager(mut w, app.properties)
+    app_write_company(mut w, app.properties)
+    app_write_links_up_to_date(mut w)
+    app_write_shared_doc(mut w)
+    app_write_hyperlink_base(mut w, app.properties)
+    app_write_hyperlinks_changed(mut w)
+    app_write_app_version(mut w)
+
+    xml_end_tag(mut w, "Properties")
+    xml_writer_into_bytes(move w)
+}

@@ -1,0 +1,81 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/core.blood` (`core.c`).
+// Portado directo desde `upstream/libxlsxwriter/test/unit/core/test_core.c`
+// y `upstream/libxlsxwriter/test/unit/core/test_core_xml_declaration.c`.
+
+/// Convierte `Bytes` de salida XML a `str` para aserciones exactas en pruebas.
+priv fn core_bytes_to_str(move b: std.bytes.Bytes) -> str {
+    b.into_str() catch {
+        std.Malformed { .. } => "__MALFORMED_UTF8__",
+    }
+}
+
+test "core_xml_declaration escribe cabecera XML estandar" {
+    let w = xml_writer_new()
+    core_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "core01 ensambla core.xml minimo con autor y fecha" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:dcmitype=\"http://purl.org/dc/dcmitype/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:creator>A User</dc:creator><cp:lastModifiedBy>A User</cp:lastModifiedBy><dcterms:created xsi:type=\"dcterms:W3CDTF\">2010-01-01T00:00:00Z</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">2010-01-01T00:00:00Z</dcterms:modified></cp:coreProperties>"
+
+    let core = core_new()
+    core_set_created(mut core, datetime_new(2010, 1, 1, 0, 0, 0.0))
+    core_set_author(mut core, "A User")
+
+    let got = core_bytes_to_str(core_assemble_xml_file(core))
+    assert got == exp
+}
+
+test "core02 ensambla core.xml completo con todas las propiedades" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:dcmitype=\"http://purl.org/dc/dcmitype/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:title>This is an example spreadsheet</dc:title><dc:subject>With document properties</dc:subject><dc:creator>A Person</dc:creator><cp:keywords>Sample, Example, Properties</cp:keywords><dc:description>Created with libxlsxwriter</dc:description><cp:lastModifiedBy>A Person</cp:lastModifiedBy><dcterms:created xsi:type=\"dcterms:W3CDTF\">2011-04-06T19:45:15Z</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">2011-04-06T19:45:15Z</dcterms:modified><cp:category>Example spreadsheets</cp:category><cp:contentStatus>Quo</cp:contentStatus></cp:coreProperties>"
+
+    let core = core_new()
+    core_set_created(mut core, datetime_new(2011, 4, 6, 19, 45, 15.0))
+    core_set_title(mut core, "This is an example spreadsheet")
+    core_set_subject(mut core, "With document properties")
+    core_set_author(mut core, "A Person")
+    core_set_keywords(mut core, "Sample, Example, Properties")
+    core_set_comments(mut core, "Created with libxlsxwriter")
+    core_set_category(mut core, "Example spreadsheets")
+    core_set_status(mut core, "Quo")
+
+    let got = core_bytes_to_str(core_assemble_xml_file(core))
+    assert got == exp
+}
+
+test "core sin autor ni fecha escribe creador vacio y fecha por defecto" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:dcmitype=\"http://purl.org/dc/dcmitype/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:creator></dc:creator><cp:lastModifiedBy></cp:lastModifiedBy><dcterms:created xsi:type=\"dcterms:W3CDTF\">1970-01-01T00:00:00Z</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">1970-01-01T00:00:00Z</dcterms:modified></cp:coreProperties>"
+
+    let core = core_new()
+    let got = core_bytes_to_str(core_assemble_xml_file(core))
+    assert got == exp
+}
+
+test "core_set_properties y modified independiente y escape XML" {
+    let props = DocProperties {
+        title: .Some("A & B <C>"),
+        subject: .None,
+        author: .Some("Autor & Co"),
+        manager: .Some("Gerente"),
+        company: .Some("Empresa"),
+        category: .None,
+        keywords: .None,
+        comments: .None,
+        status: .None,
+        hyperlink_base: .Some("https://example.com"),
+        created: .Some(datetime_new(2020, 2, 3, 4, 5, 6.0)),
+        modified: .Some(datetime_new(2021, 12, 31, 23, 59, 59.0)),
+    }
+
+    let core = core_new()
+    core_set_properties(mut core, props)
+    core_set_manager(mut core, "Otro Gerente")
+    core_set_company(mut core, "Otra Empresa")
+    core_set_hyperlink_base(mut core, "https://example.org")
+
+    let got = core_bytes_to_str(core_assemble_xml_file(core))
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:dcmitype=\"http://purl.org/dc/dcmitype/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:title>A &amp; B &lt;C&gt;</dc:title><dc:creator>Autor &amp; Co</dc:creator><cp:lastModifiedBy>Autor &amp; Co</cp:lastModifiedBy><dcterms:created xsi:type=\"dcterms:W3CDTF\">2020-02-03T04:05:06Z</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">2021-12-31T23:59:59Z</dcterms:modified></cp:coreProperties>"
+    assert got == exp
+}

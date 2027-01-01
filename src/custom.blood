@@ -1,0 +1,182 @@
+namespace bxlsxwriter
+
+// Generación de `docProps/custom.xml` (propiedades personalizadas del documento OOXML).
+// Portado directo desde `upstream/libxlsxwriter/src/custom.c` y `include/xlsxwriter/custom.h`.
+
+/// GUID de formato estándar para propiedades personalizadas OOXML (`custom.c: _chart_write_custom_property`).
+priv const LXW_CUSTOM_FMTID: str = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}"
+
+/// Valor tipado de una propiedad personalizada de documento (`common.h: lxw_custom_property.u`).
+priv enum CustomPropertyValue {
+    None,
+    String(str),
+    Double(f64),
+    Integer(i32),
+    Boolean(bool),
+    Datetime(DateTime),
+}
+
+/// Propiedad personalizada individual (`common.h: struct lxw_custom_property`).
+priv struct CustomProperty {
+    priv prop_type: CustomPropertyType,
+    priv name: str,
+    priv value: CustomPropertyValue,
+}
+
+/// Estado del generador de `docProps/custom.xml` (`custom.h: struct lxw_custom`).
+priv struct Custom {
+    priv properties: Vec<CustomProperty>,
+    priv pid: u32,
+}
+
+/// Crea un objeto `Custom` vacío (`custom.c: lxw_custom_new`).
+priv fn custom_new() -> Custom {
+    Custom {
+        properties: Vec.new<CustomProperty>(),
+        pid: 0,
+    }
+}
+
+/// Devuelve el tipo `CustomPropertyType` correspondiente a un `CustomPropertyValue`.
+priv fn custom_value_type(value: CustomPropertyValue) -> CustomPropertyType {
+    match value {
+        CustomPropertyValue.None => CustomPropertyType.None,
+        CustomPropertyValue.String(_) => CustomPropertyType.String,
+        CustomPropertyValue.Double(_) => CustomPropertyType.Double,
+        CustomPropertyValue.Integer(_) => CustomPropertyType.Integer,
+        CustomPropertyValue.Boolean(_) => CustomPropertyType.Boolean,
+        CustomPropertyValue.Datetime(_) => CustomPropertyType.Datetime,
+    }
+}
+
+/// Añade una propiedad personalizada genérica con valor tipado (`custom.c` / `workbook.c`).
+priv fn custom_add_property(mut custom: Custom, name: str, value: CustomPropertyValue) {
+    let cloned_value = match value {
+        CustomPropertyValue.None => CustomPropertyValue.None,
+        CustomPropertyValue.String(s) => CustomPropertyValue.String(s.clone()),
+        CustomPropertyValue.Double(n) => CustomPropertyValue.Double(n),
+        CustomPropertyValue.Integer(i) => CustomPropertyValue.Integer(i),
+        CustomPropertyValue.Boolean(b) => CustomPropertyValue.Boolean(b),
+        CustomPropertyValue.Datetime(dt) => CustomPropertyValue.Datetime(dt),
+    }
+    let prop_type = custom_value_type(cloned_value)
+    custom.properties.push(CustomProperty {
+        prop_type: prop_type,
+        name: name.clone(),
+        value: cloned_value,
+    })
+}
+
+/// Añade una propiedad personalizada de tipo cadena (`workbook.c: workbook_set_custom_property_string`).
+priv fn custom_add_string(mut custom: Custom, name: str, value: str) {
+    custom_add_property(mut custom, name, CustomPropertyValue.String(value.clone()))
+}
+
+/// Añade una propiedad personalizada de tipo flotante (`workbook.c: workbook_set_custom_property_number`).
+priv fn custom_add_double(mut custom: Custom, name: str, value: f64) {
+    custom_add_property(mut custom, name, CustomPropertyValue.Double(value))
+}
+
+/// Añade una propiedad personalizada de tipo entero de 32 bits (`workbook.c: workbook_set_custom_property_integer`).
+priv fn custom_add_integer(mut custom: Custom, name: str, value: i32) {
+    custom_add_property(mut custom, name, CustomPropertyValue.Integer(value))
+}
+
+/// Añade una propiedad personalizada de tipo booleano (`workbook.c: workbook_set_custom_property_boolean`).
+priv fn custom_add_boolean(mut custom: Custom, name: str, value: bool) {
+    custom_add_property(mut custom, name, CustomPropertyValue.Boolean(value))
+}
+
+/// Añade una propiedad personalizada booleana a partir de entero `0`/`1` como en C (`uint8_t`).
+priv fn custom_add_boolean_u8(mut custom: Custom, name: str, value: u8) {
+    custom_add_property(mut custom, name, CustomPropertyValue.Boolean(value != 0))
+}
+
+/// Añade una propiedad personalizada de tipo fecha/hora (`workbook.c: workbook_set_custom_property_datetime`).
+priv fn custom_add_datetime(mut custom: Custom, name: str, value: DateTime) {
+    custom_add_property(mut custom, name, CustomPropertyValue.Datetime(value))
+}
+
+/// Escribe la declaración XML de `custom.xml` (`custom.c: _custom_xml_declaration`).
+priv fn custom_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe el elemento `<vt:lpwstr>` (`custom.c: _chart_write_vt_lpwstr`).
+priv fn write_vt_lpwstr(mut w: XmlWriter, value: str) {
+    xml_data_element(mut w, "vt:lpwstr", value, [])
+}
+
+/// Escribe el elemento `<vt:r8>` (`custom.c: _chart_write_vt_r_8`).
+priv fn write_vt_r8(mut w: XmlWriter, value: f64) {
+    xml_data_element(mut w, "vt:r8", format_dbl(value), [])
+}
+
+/// Escribe el elemento `<vt:i4>` (`custom.c: _custom_write_vt_i_4`).
+priv fn write_vt_i4(mut w: XmlWriter, value: i32) {
+    let data = ""
+    std.text.push_i64(mut data, value.to_i64())
+    xml_data_element(mut w, "vt:i4", data, [])
+}
+
+/// Escribe el elemento `<vt:bool>` (`custom.c: _custom_write_vt_bool`).
+priv fn write_vt_bool(mut w: XmlWriter, value: bool) {
+    let data = if value { "true" } else { "false" }
+    xml_data_element(mut w, "vt:bool", data, [])
+}
+
+/// Escribe el elemento `<vt:filetime>` (`custom.c: _custom_write_vt_filetime`).
+priv fn write_vt_filetime(mut w: XmlWriter, dt: DateTime) {
+    xml_data_element(mut w, "vt:filetime", datetime_to_iso8601(dt), [])
+}
+
+/// Escribe un elemento `<property>` con su `pid` consecutivo desde 2 (`custom.c: _chart_write_custom_property`).
+priv fn write_custom_property(mut w: XmlWriter, prop: CustomProperty, pid: i32) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("fmtid", LXW_CUSTOM_FMTID),
+        xml_attr_int("pid", pid),
+        xml_attr_str("name", prop.name),
+    ]
+    xml_start_tag(mut w, "property", attrs)
+
+    match prop.value {
+        CustomPropertyValue.String(s) => write_vt_lpwstr(mut w, s),
+        CustomPropertyValue.Double(n) => write_vt_r8(mut w, n),
+        CustomPropertyValue.Integer(i) => write_vt_i4(mut w, i),
+        CustomPropertyValue.Boolean(b) => write_vt_bool(mut w, b),
+        CustomPropertyValue.Datetime(dt) => write_vt_filetime(mut w, dt),
+        CustomPropertyValue.None => (),
+    }
+
+    xml_end_tag(mut w, "property")
+}
+
+/// Escribe el elemento raíz `<Properties>` y todas las propiedades (`custom.c: _write_custom_properties`).
+priv fn write_custom_properties(mut w: XmlWriter, custom: Custom) {
+    let xmlns = "${LXW_SCHEMA_OFFICEDOC}/custom-properties"
+    let xmlns_vt = "${LXW_SCHEMA_OFFICEDOC}/docPropsVTypes"
+
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", xmlns),
+        xml_attr_str("xmlns:vt", xmlns_vt),
+    ]
+    xml_start_tag(mut w, "Properties", attrs)
+
+    let count = custom.properties.len()
+    for i in 0..count {
+        let pid = (i + 2).to_i32()
+        write_custom_property(mut w, custom.properties[i], pid)
+    }
+}
+
+/// Ensambla el archivo XML completo `docProps/custom.xml` (`custom.c: lxw_custom_assemble_xml_file`).
+priv fn custom_assemble_xml_file(custom: Custom) -> std.bytes.Bytes {
+    let cap = 256 + custom.properties.len() * 128
+    let w = xml_writer_with_capacity(cap)
+
+    custom_xml_declaration(mut w)
+    write_custom_properties(mut w, custom)
+    xml_end_tag(mut w, "Properties")
+
+    xml_writer_into_bytes(move w)
+}

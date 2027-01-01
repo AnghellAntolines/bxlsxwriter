@@ -1,0 +1,920 @@
+namespace bxlsxwriter
+
+// Generación de `xl/styles.xml` (lotes F1-03 y F1-04a).
+// Portado directo desde `upstream/libxlsxwriter/include/xlsxwriter/styles.h`
+// y `upstream/libxlsxwriter/src/styles.c` líneas 1-1454.
+
+/// Estado interno para construir `xl/styles.xml` (`styles.h: struct lxw_styles`).
+priv struct Styles {
+    priv font_count: u32,
+    priv xf_count: u32,
+    priv dxf_count: u32,
+    priv num_format_count: u32,
+    priv border_count: u32,
+    priv fill_count: u32,
+    priv xf_formats: Vec<Format>,
+    priv dxf_formats: Vec<Format>,
+    priv has_hyperlink: bool,
+    priv hyperlink_font_id: u16,
+    priv has_comments: bool,
+}
+
+/// Crea una instancia vacía de `Styles` (`styles.c: lxw_styles_new`).
+priv fn styles_new() -> Styles {
+    Styles {
+        font_count: 0,
+        xf_count: 0,
+        dxf_count: 0,
+        num_format_count: 0,
+        border_count: 0,
+        fill_count: 0,
+        xf_formats: [],
+        dxf_formats: [],
+        has_hyperlink: false,
+        hyperlink_font_id: 0,
+        has_comments: false,
+    }
+}
+
+/// Escribe el elemento `<t>` de un fragmento de cadena enriquecida (`styles.c: lxw_styles_write_string_fragment`).
+priv fn styles_write_string_fragment(mut w: XmlWriter, string: str) {
+    let len = string.len()
+    let preserve = len > 0 && (is_ascii_space(string.byte(0)) || is_ascii_space(string.byte(len - 1)))
+
+    if preserve {
+        xml_data_element(mut w, "t", string, [xml_attr_str("xml:space", "preserve")])
+    } else {
+        xml_data_element(mut w, "t", string, [])
+    }
+}
+
+/// Escribe el elemento `<rPr>` de fuente para cadenas enriquecidas (`styles.c: lxw_styles_write_rich_font`).
+priv fn styles_write_rich_font(mut w: XmlWriter, format: Format) {
+    write_font_xml(mut w, format, false, true)
+}
+
+/// Escribe la declaración XML estándar (`styles.c: _styles_xml_declaration`).
+priv fn styles_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe la etiqueta de apertura `<styleSheet>` (`styles.c: _write_style_sheet`).
+priv fn write_style_sheet(mut w: XmlWriter) {
+    xml_start_tag(mut w, "styleSheet", [
+        xml_attr_str("xmlns", "http://schemas.openxmlformats.org/spreadsheetml/2006/main"),
+    ])
+}
+
+/// Devuelve la cadena de formato numérico integrada para IDs `0..49` (`styles.c: _write_num_fmt`).
+priv fn builtin_num_format_code(num_fmt_id: u16) -> str {
+    match num_fmt_id {
+        0 => "General",
+        1 => "0",
+        2 => "0.00",
+        3 => "#,##0",
+        4 => "#,##0.00",
+        5 => "($#,##0_);($#,##0)",
+        6 => "($#,##0_);[Red]($#,##0)",
+        7 => "($#,##0.00_);($#,##0.00)",
+        8 => "($#,##0.00_);[Red]($#,##0.00)",
+        9 => "0%",
+        10 => "0.00%",
+        11 => "0.00E+00",
+        12 => "# ?/?",
+        13 => "# ??/???",
+        14 => "m/d/yy",
+        15 => "d-mmm-yy",
+        16 => "d-mmm",
+        17 => "mmm-yy",
+        18 => "h:mm AM/PM",
+        19 => "h:mm:ss AM/PM",
+        20 => "h:mm",
+        21 => "h:mm:ss",
+        22 => "m/d/yy h:mm",
+        37 => "(#,##0_);(#,##0)",
+        38 => "(#,##0_);[Red](#,##0)",
+        39 => "(#,##0.00_);(#,##0.00)",
+        40 => "(#,##0.00_);[Red](#,##0.00)",
+        41 => "_(* #,##0_);_(* (#,##0);_(* \"-\"_);_(@_)",
+        42 => "_($* #,##0_);_($* (#,##0);_($* \"-\"_);_(@_)",
+        43 => "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
+        44 => "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)",
+        45 => "mm:ss",
+        46 => "[h]:mm:ss",
+        47 => "mm:ss.0",
+        48 => "##0.0E+0",
+        49 => "@",
+        _ => "General",
+    }
+}
+
+/// Escribe un elemento `<numFmt>` (`styles.c: _write_num_fmt`).
+priv fn write_num_fmt(mut w: XmlWriter, num_fmt_id: u16, format_code: str) {
+    let resolved_code = if num_fmt_id < 50 {
+        builtin_num_format_code(num_fmt_id)
+    } else if num_fmt_id < 164 {
+        "General"
+    } else {
+        format_code.clone()
+    }
+
+    xml_empty_tag(mut w, "numFmt", [
+        xml_attr_int("numFmtId", num_fmt_id.to_i32()),
+        xml_attr_str("formatCode", resolved_code),
+    ])
+}
+
+/// Escribe el elemento `<numFmts>` con los formatos numéricos personalizados (`styles.c: _write_num_fmts`).
+priv fn write_num_fmts(s: Styles, mut w: XmlWriter) {
+    if s.num_format_count == 0 {
+        return
+    }
+
+    xml_start_tag(mut w, "numFmts", [
+        xml_attr_int("count", s.num_format_count.to_i32()),
+    ])
+
+    let last_format_index: u16 = 0
+    for format in s.xf_formats {
+        // Ignorar formatos integrados (< 164).
+        if format.num_format_index < 164 {
+            continue
+        }
+        // Ignorar duplicados cuyo índice ya fue emitido.
+        if format.num_format_index <= last_format_index {
+            continue
+        }
+        write_num_fmt(mut w, format.num_format_index, format.num_format)
+        last_format_index = format.num_format_index
+    }
+
+    xml_end_tag(mut w, "numFmts")
+}
+
+/// Formatea un color RGB de 24 bits como `FFRRGGBB` en hexadecimal mayúscula.
+priv fn format_argb_hex(color: ColorRgb) -> str {
+    let buf = std.bytes.Bytes.with_capacity(8)
+    buf.push_str("FF")
+    buf.push_hex((color & LXW_COLOR_MASK).to_u64(), 6, std.enc.Case.Upper)
+    buf.into_str() catch {
+        std.Malformed { .. } => "FF000000",
+    }
+}
+
+/// Escribe el elemento `<sz>` del tamaño de fuente (`styles.c: _write_font_size`).
+priv fn write_font_size(mut w: XmlWriter, font_size: f64) {
+    xml_empty_tag(mut w, "sz", [xml_attr_dbl("val", font_size)])
+}
+
+/// Escribe el elemento `<color theme="..."/>` (`styles.c: _write_font_color_theme`).
+priv fn write_font_color_theme(mut w: XmlWriter, theme: u8) {
+    xml_empty_tag(mut w, "color", [xml_attr_int("theme", theme.to_i32())])
+}
+
+/// Escribe el elemento `<color rgb="FF..."/>` (`styles.c: _write_font_color_rgb`).
+priv fn write_font_color_rgb(mut w: XmlWriter, rgb: ColorRgb) {
+    xml_empty_tag(mut w, "color", [xml_attr_str("rgb", format_argb_hex(rgb))])
+}
+
+/// Escribe el elemento `<color indexed="..."/>` (`styles.c: _write_font_color_indexed`).
+priv fn write_font_color_indexed(mut w: XmlWriter, index: u8) {
+    xml_empty_tag(mut w, "color", [xml_attr_int("indexed", index.to_i32())])
+}
+
+/// Escribe el elemento `<name>` o `<rFont>` de la fuente (`styles.c: _write_font_name`).
+priv fn write_font_name(mut w: XmlWriter, font_name: str, is_rich_string: bool) {
+    let name = if font_name.is_empty() { LXW_DEFAULT_FONT_NAME } else { font_name }
+    let tag = if is_rich_string { "rFont" } else { "name" }
+    xml_empty_tag(mut w, tag, [xml_attr_str("val", name)])
+}
+
+/// Escribe el elemento `<family>` de la fuente (`styles.c: _write_font_family`).
+priv fn write_font_family(mut w: XmlWriter, font_family: u8) {
+    xml_empty_tag(mut w, "family", [xml_attr_int("val", font_family.to_i32())])
+}
+
+/// Escribe el elemento `<charset>` de la fuente (`styles.c: _write_font_charset`).
+priv fn write_font_charset(mut w: XmlWriter, font_charset: u8) {
+    xml_empty_tag(mut w, "charset", [xml_attr_int("val", font_charset.to_i32())])
+}
+
+/// Escribe el elemento `<scheme>` de la fuente (`styles.c: _write_font_scheme`).
+priv fn write_font_scheme(mut w: XmlWriter, font_scheme: str) {
+    let scheme = if font_scheme.is_empty() { "minor" } else { font_scheme }
+    xml_empty_tag(mut w, "scheme", [xml_attr_str("val", scheme)])
+}
+
+/// Escribe el elemento `<u>` de subrayado (`styles.c: _write_font_underline`).
+priv fn write_font_underline(mut w: XmlWriter, underline: u8) {
+    if underline == LXW_UNDERLINE_DOUBLE {
+        xml_empty_tag(mut w, "u", [xml_attr_str("val", "double")])
+    } else if underline == LXW_UNDERLINE_SINGLE_ACCOUNTING {
+        xml_empty_tag(mut w, "u", [xml_attr_str("val", "singleAccounting")])
+    } else if underline == LXW_UNDERLINE_DOUBLE_ACCOUNTING {
+        xml_empty_tag(mut w, "u", [xml_attr_str("val", "doubleAccounting")])
+    } else {
+        xml_empty_tag(mut w, "u", [])
+    }
+}
+
+/// Escribe el elemento `<condense val="0"/>` (`styles.c: _write_font_condense`).
+priv fn write_font_condense(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "condense", [xml_attr_str("val", "0")])
+}
+
+/// Escribe el elemento `<extend val="0"/>` (`styles.c: _write_font_extend`).
+priv fn write_font_extend(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "extend", [xml_attr_str("val", "0")])
+}
+
+/// Escribe el elemento `<vertAlign>` de la fuente (`styles.c: _write_font_vert_align`).
+priv fn write_font_vert_align(mut w: XmlWriter, align: str) {
+    xml_empty_tag(mut w, "vertAlign", [xml_attr_str("val", align)])
+}
+
+/// Escribe el XML de `<font>` o `<rPr>` sin mutar el estado de `Styles`.
+priv fn write_font_xml(mut w: XmlWriter, format: Format, is_dxf: bool, is_rich_string: bool) {
+    let tag = if is_rich_string { "rPr" } else { "font" }
+    xml_start_tag(mut w, tag, [])
+
+    if format.font_condense {
+        write_font_condense(mut w)
+    }
+    if format.font_extend {
+        write_font_extend(mut w)
+    }
+    if format.bold {
+        xml_empty_tag(mut w, "b", [])
+    }
+    if format.italic {
+        xml_empty_tag(mut w, "i", [])
+    }
+    if format.font_strikeout {
+        xml_empty_tag(mut w, "strike", [])
+    }
+    if format.font_outline {
+        xml_empty_tag(mut w, "outline", [])
+    }
+    if format.font_shadow {
+        xml_empty_tag(mut w, "shadow", [])
+    }
+    if format.underline != 0 {
+        write_font_underline(mut w, format.underline)
+    }
+    if format.font_script == LXW_FONT_SUPERSCRIPT {
+        write_font_vert_align(mut w, "superscript")
+    }
+    if format.font_script == LXW_FONT_SUBSCRIPT {
+        write_font_vert_align(mut w, "subscript")
+    }
+    if !is_dxf && format.font_size > 0.0 {
+        write_font_size(mut w, format.font_size)
+    }
+
+    if format.theme != 0 {
+        write_font_color_theme(mut w, format.theme)
+    } else if format.color_indexed != 0 {
+        write_font_color_indexed(mut w, format.color_indexed)
+    } else if format.font_color != LXW_COLOR_UNSET {
+        write_font_color_rgb(mut w, format.font_color)
+    } else if !is_dxf {
+        write_font_color_theme(mut w, LXW_DEFAULT_FONT_THEME)
+    }
+
+    if !is_dxf {
+        write_font_name(mut w, format.font_name, is_rich_string)
+        write_font_family(mut w, format.font_family)
+
+        if format.font_charset != 0 {
+            write_font_charset(mut w, format.font_charset)
+        }
+
+        // Solo escribir <scheme> para la fuente por defecto si no es hipervínculo.
+        if (format.font_name.is_empty() || format.font_name == LXW_DEFAULT_FONT_NAME) && !format.hyperlink {
+            write_font_scheme(mut w, format.font_scheme)
+        }
+    }
+
+    xml_end_tag(mut w, tag)
+}
+
+/// Escribe `<font>` o `<rPr>` y actualiza el estado de hipervínculo en `Styles` (`styles.c: _write_font`).
+priv fn write_font(mut s: Styles, mut w: XmlWriter, format: Format, is_dxf: bool, is_rich_string: bool) {
+    write_font_xml(mut w, format, is_dxf, is_rich_string)
+
+    if format.hyperlink {
+        s.has_hyperlink = true
+        if s.hyperlink_font_id == 0 {
+            s.hyperlink_font_id = format.font_index
+        }
+    }
+}
+
+/// Escribe el elemento `<font>` fijo para comentarios (`styles.c: _write_comment_font`).
+priv fn write_comment_font(mut w: XmlWriter) {
+    xml_start_tag(mut w, "font", [])
+
+    write_font_size(mut w, 8.0)
+    write_font_color_indexed(mut w, 81)
+    write_font_name(mut w, "Tahoma", false)
+    write_font_family(mut w, 2)
+
+    xml_end_tag(mut w, "font")
+}
+
+/// Escribe `<fonts>` sin mutar `Styles` y devuelve `(has_hyperlink, hyperlink_font_id)` actualizado.
+priv fn write_fonts_with_hyperlink(s: Styles, mut w: XmlWriter) -> (bool, u16) {
+    let count = s.font_count
+    if s.has_comments {
+        count += 1
+    }
+
+    xml_start_tag(mut w, "fonts", [xml_attr_int("count", count.to_i32())])
+
+    let has_hyperlink = s.has_hyperlink
+    let hyperlink_font_id = s.hyperlink_font_id
+
+    for fmt in s.xf_formats {
+        if fmt.has_font {
+            write_font_xml(mut w, fmt, false, false)
+            if fmt.hyperlink {
+                has_hyperlink = true
+                if hyperlink_font_id == 0 {
+                    hyperlink_font_id = fmt.font_index
+                }
+            }
+        }
+    }
+
+    if s.has_comments {
+        write_comment_font(mut w)
+    }
+
+    xml_end_tag(mut w, "fonts")
+    (has_hyperlink, hyperlink_font_id)
+}
+
+/// Escribe el elemento `<fonts>` con todas las fuentes de `xf_formats` (`styles.c: _write_fonts`).
+priv fn write_fonts(mut s: Styles, mut w: XmlWriter) {
+    let (has_hyperlink, hyperlink_font_id) = write_fonts_with_hyperlink(s, mut w)
+    s.has_hyperlink = has_hyperlink
+    s.hyperlink_font_id = hyperlink_font_id
+}
+
+/// Escribe un elemento `<fill>` por defecto solo con `patternType` (`styles.c: _write_default_fill`).
+priv fn write_default_fill(mut w: XmlWriter, pattern: str) {
+    xml_start_tag(mut w, "fill", [])
+    xml_empty_tag(mut w, "patternFill", [xml_attr_str("patternType", pattern)])
+    xml_end_tag(mut w, "fill")
+}
+
+/// Escribe el elemento `<fgColor>` (`styles.c: _write_fg_color`).
+priv fn write_fg_color(mut w: XmlWriter, color: ColorRgb) {
+    xml_empty_tag(mut w, "fgColor", [xml_attr_str("rgb", format_argb_hex(color))])
+}
+
+/// Escribe el elemento `<bgColor>` (`styles.c: _write_bg_color`).
+priv fn write_bg_color(mut w: XmlWriter, color: ColorRgb, pattern: u8) {
+    if color == LXW_COLOR_UNSET {
+        if pattern <= LXW_PATTERN_SOLID {
+            xml_empty_tag(mut w, "bgColor", [xml_attr_str("indexed", "64")])
+        }
+    } else {
+        xml_empty_tag(mut w, "bgColor", [xml_attr_str("rgb", format_argb_hex(color))])
+    }
+}
+
+/// Devuelve el nombre OOXML de un patrón de relleno (`styles.c: _write_fill`).
+priv fn pattern_name(pattern: u8) -> str {
+    match pattern {
+        0 => "none",
+        1 => "solid",
+        2 => "mediumGray",
+        3 => "darkGray",
+        4 => "lightGray",
+        5 => "darkHorizontal",
+        6 => "darkVertical",
+        7 => "darkDown",
+        8 => "darkUp",
+        9 => "darkGrid",
+        10 => "darkTrellis",
+        11 => "lightHorizontal",
+        12 => "lightVertical",
+        13 => "lightDown",
+        14 => "lightUp",
+        15 => "lightGrid",
+        16 => "lightTrellis",
+        17 => "gray125",
+        18 => "gray0625",
+        _ => "none",
+    }
+}
+
+/// Escribe un elemento `<fill>` completo (`styles.c: _write_fill`).
+priv fn write_fill(mut w: XmlWriter, format: Format, is_dxf: bool) {
+    let pattern = format.pattern
+    let bg_color = if is_dxf { format.dxf_bg_color } else { format.bg_color }
+    let fg_color = if is_dxf { format.dxf_fg_color } else { format.fg_color }
+
+    // Manejo especial cuando solo hay patrón sin colores.
+    if bg_color == 0 && fg_color == 0 && pattern != 0 {
+        write_default_fill(mut w, pattern_name(pattern))
+        return
+    }
+
+    xml_start_tag(mut w, "fill", [])
+
+    let attrs: Vec<XmlAttr> = []
+    // Los patrones None/Solid se tratan distinto en formatos DXF.
+    if pattern != 0 && !(is_dxf && pattern <= LXW_PATTERN_SOLID) {
+        attrs.push(xml_attr_str("patternType", pattern_name(pattern)))
+    }
+
+    xml_start_tag(mut w, "patternFill", attrs)
+
+    if fg_color != LXW_COLOR_UNSET {
+        write_fg_color(mut w, fg_color)
+    }
+
+    write_bg_color(mut w, bg_color, pattern)
+
+    xml_end_tag(mut w, "patternFill")
+    xml_end_tag(mut w, "fill")
+}
+
+/// Escribe el elemento `<fills>` con los rellenos por defecto y de `xf_formats` (`styles.c: _write_fills`).
+priv fn write_fills(s: Styles, mut w: XmlWriter) {
+    xml_start_tag(mut w, "fills", [xml_attr_int("count", s.fill_count.to_i32())])
+
+    // Escribir los rellenos por defecto.
+    write_default_fill(mut w, "none")
+    write_default_fill(mut w, "gray125")
+
+    for format in s.xf_formats {
+        if format.has_fill {
+            write_fill(mut w, format, false)
+        }
+    }
+
+    xml_end_tag(mut w, "fills")
+}
+
+/// Escribe el elemento `<color>` de un borde (`styles.c: _write_border_color`).
+priv fn write_border_color(mut w: XmlWriter, color: ColorRgb) {
+    if color != LXW_COLOR_UNSET {
+        xml_empty_tag(mut w, "color", [xml_attr_str("rgb", format_argb_hex(color))])
+    } else {
+        xml_empty_tag(mut w, "color", [xml_attr_str("auto", "1")])
+    }
+}
+
+/// Devuelve el nombre OOXML de un estilo de borde (`styles.c: _write_sub_border`).
+priv fn border_style_name(style: u8) -> str {
+    match style {
+        0 => "none",
+        1 => "thin",
+        2 => "medium",
+        3 => "dashed",
+        4 => "dotted",
+        5 => "thick",
+        6 => "double",
+        7 => "hair",
+        8 => "mediumDashed",
+        9 => "dashDot",
+        10 => "mediumDashDot",
+        11 => "dashDotDot",
+        12 => "mediumDashDotDot",
+        13 => "slantDashDot",
+        _ => "none",
+    }
+}
+
+/// Escribe un subelemento de borde (`<left>`, `<right>`, `<top>`, `<bottom>`, `<diagonal>`, etc.) (`styles.c: _write_sub_border`).
+priv fn write_sub_border(mut w: XmlWriter, border_type: str, style: u8, color: ColorRgb) {
+    if style == 0 {
+        xml_empty_tag(mut w, border_type, [])
+        return
+    }
+
+    xml_start_tag(mut w, border_type, [xml_attr_str("style", border_style_name(style))])
+    write_border_color(mut w, color)
+    xml_end_tag(mut w, border_type)
+}
+
+/// Escribe un elemento `<border>` (`styles.c: _write_border`).
+priv fn write_border(mut w: XmlWriter, format: Format, is_dxf: bool) {
+    let attrs: Vec<XmlAttr> = []
+
+    if format.diag_type == LXW_DIAGONAL_BORDER_UP {
+        attrs.push(xml_attr_str("diagonalUp", "1"))
+    } else if format.diag_type == LXW_DIAGONAL_BORDER_DOWN {
+        attrs.push(xml_attr_str("diagonalDown", "1"))
+    } else if format.diag_type == LXW_DIAGONAL_BORDER_UP_DOWN {
+        attrs.push(xml_attr_str("diagonalUp", "1"))
+        attrs.push(xml_attr_str("diagonalDown", "1"))
+    }
+
+    // Asegura un estilo de borde diagonal por defecto si se indicó diag_type.
+    let diag_border = if format.diag_type != 0 && format.diag_border == 0 {
+        LXW_BORDER_THIN
+    } else {
+        format.diag_border
+    }
+
+    xml_start_tag(mut w, "border", attrs)
+
+    write_sub_border(mut w, "left", format.left, format.left_color)
+    write_sub_border(mut w, "right", format.right, format.right_color)
+    write_sub_border(mut w, "top", format.top, format.top_color)
+    write_sub_border(mut w, "bottom", format.bottom, format.bottom_color)
+
+    if is_dxf {
+        write_sub_border(mut w, "vertical", 0, LXW_COLOR_UNSET)
+        write_sub_border(mut w, "horizontal", 0, LXW_COLOR_UNSET)
+    }
+
+    // Los formatos DXF condicionales no admiten bordes diagonales.
+    if !is_dxf {
+        write_sub_border(mut w, "diagonal", diag_border, format.diag_color)
+    }
+
+    xml_end_tag(mut w, "border")
+}
+
+/// Escribe el elemento `<borders>` (`styles.c: _write_borders`).
+priv fn write_borders(s: Styles, mut w: XmlWriter) {
+    xml_start_tag(mut w, "borders", [xml_attr_int("count", s.border_count.to_i32())])
+
+    for format in s.xf_formats {
+        if format.has_border {
+            write_border(mut w, format, false)
+        }
+    }
+
+    xml_end_tag(mut w, "borders")
+}
+
+/// Escribe el elemento `<alignment>` para hipervínculos (`styles.c: _write_hyperlink_alignment`).
+priv fn write_hyperlink_alignment(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "alignment", [xml_attr_str("vertical", "top")])
+}
+
+/// Escribe el elemento `<protection>` para hipervínculos (`styles.c: _write_hyperlink_protection`).
+priv fn write_hyperlink_protection(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "protection", [xml_attr_str("locked", "0")])
+}
+
+/// Escribe el elemento `<xf>` de estilo base dentro de `<cellStyleXfs>` (`styles.c: _write_style_xf`).
+priv fn write_style_xf(mut w: XmlWriter, has_hyperlink: bool, font_id: u16) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("numFmtId", "0"),
+        xml_attr_int("fontId", font_id.to_i32()),
+        xml_attr_str("fillId", "0"),
+        xml_attr_str("borderId", "0"),
+    ]
+
+    if has_hyperlink {
+        attrs.push(xml_attr_str("applyNumberFormat", "0"))
+        attrs.push(xml_attr_str("applyFill", "0"))
+        attrs.push(xml_attr_str("applyBorder", "0"))
+        attrs.push(xml_attr_str("applyAlignment", "0"))
+        attrs.push(xml_attr_str("applyProtection", "0"))
+
+        xml_start_tag(mut w, "xf", attrs)
+        write_hyperlink_alignment(mut w)
+        write_hyperlink_protection(mut w)
+        xml_end_tag(mut w, "xf")
+    } else {
+        xml_empty_tag(mut w, "xf", attrs)
+    }
+}
+
+/// Escribe `<cellStyleXfs>` usando el estado explícito de hipervínculo.
+priv fn write_cell_style_xfs_with(has_hyperlink: bool, hyperlink_font_id: u16, mut w: XmlWriter) {
+    let count = if has_hyperlink { "2" } else { "1" }
+    xml_start_tag(mut w, "cellStyleXfs", [xml_attr_str("count", count)])
+
+    write_style_xf(mut w, false, 0)
+    if has_hyperlink {
+        write_style_xf(mut w, has_hyperlink, hyperlink_font_id)
+    }
+
+    xml_end_tag(mut w, "cellStyleXfs")
+}
+
+/// Escribe el elemento `<cellStyleXfs>` (`styles.c: _write_cell_style_xfs`).
+priv fn write_cell_style_xfs(s: Styles, mut w: XmlWriter) {
+    write_cell_style_xfs_with(s.has_hyperlink, s.hyperlink_font_id, mut w)
+}
+
+/// Indica si debe emitirse `applyAlignment="1"` en `<xf>` (`styles.c: _apply_alignment`).
+priv fn apply_alignment(format: Format) -> bool {
+    format.text_h_align != LXW_ALIGN_NONE
+        || format.text_v_align != LXW_ALIGN_NONE
+        || format.indent != 0
+        || format.rotation != 0
+        || format.text_wrap
+        || format.shrink
+        || format.reading_order != 0
+}
+
+/// Indica si el formato tiene alineación distinta del valor por defecto (`styles.c: _has_alignment`).
+priv fn has_alignment(format: Format) -> bool {
+    format.text_h_align != LXW_ALIGN_NONE
+        || !(format.text_v_align == LXW_ALIGN_NONE
+            || format.text_v_align == LXW_ALIGN_VERTICAL_BOTTOM)
+        || format.indent != 0
+        || format.rotation != 0
+        || format.text_wrap
+        || format.shrink
+        || format.reading_order != 0
+}
+
+/// Escribe el elemento `<alignment>` (`styles.c: _write_alignment`).
+priv fn write_alignment(mut w: XmlWriter, format: Format) {
+    let h_align = format.text_h_align
+    let v_align = format.text_v_align
+    let shrink = format.shrink
+    let just_distrib = format.just_distrib
+    let rotation = format.rotation
+
+    // La sangría solo es válida con ciertos tipos de alineación; en otro caso pasa a left.
+    if format.indent != 0
+        && h_align != LXW_ALIGN_LEFT
+        && h_align != LXW_ALIGN_RIGHT
+        && h_align != LXW_ALIGN_DISTRIBUTED
+        && v_align != LXW_ALIGN_VERTICAL_TOP
+        && v_align != LXW_ALIGN_VERTICAL_BOTTOM
+        && v_align != LXW_ALIGN_VERTICAL_DISTRIBUTED {
+        h_align = LXW_ALIGN_LEFT
+    }
+
+    // Propiedades mutuamente excluyentes.
+    if format.text_wrap {
+        shrink = false
+    }
+    if h_align == LXW_ALIGN_FILL {
+        shrink = false
+    }
+    if h_align == LXW_ALIGN_JUSTIFY {
+        shrink = false
+    }
+    if h_align == LXW_ALIGN_DISTRIBUTED {
+        shrink = false
+    }
+    if h_align != LXW_ALIGN_DISTRIBUTED {
+        just_distrib = false
+    }
+    if format.indent != 0 {
+        just_distrib = false
+    }
+
+    let attrs: Vec<XmlAttr> = []
+
+    if h_align == LXW_ALIGN_LEFT {
+        attrs.push(xml_attr_str("horizontal", "left"))
+    }
+    if h_align == LXW_ALIGN_CENTER {
+        attrs.push(xml_attr_str("horizontal", "center"))
+    }
+    if h_align == LXW_ALIGN_RIGHT {
+        attrs.push(xml_attr_str("horizontal", "right"))
+    }
+    if h_align == LXW_ALIGN_FILL {
+        attrs.push(xml_attr_str("horizontal", "fill"))
+    }
+    if h_align == LXW_ALIGN_JUSTIFY {
+        attrs.push(xml_attr_str("horizontal", "justify"))
+    }
+    if h_align == LXW_ALIGN_CENTER_ACROSS {
+        attrs.push(xml_attr_str("horizontal", "centerContinuous"))
+    }
+    if h_align == LXW_ALIGN_DISTRIBUTED {
+        attrs.push(xml_attr_str("horizontal", "distributed"))
+    }
+
+    if just_distrib {
+        attrs.push(xml_attr_str("justifyLastLine", "1"))
+    }
+
+    if v_align == LXW_ALIGN_VERTICAL_TOP {
+        attrs.push(xml_attr_str("vertical", "top"))
+    }
+    if v_align == LXW_ALIGN_VERTICAL_CENTER {
+        attrs.push(xml_attr_str("vertical", "center"))
+    }
+    if v_align == LXW_ALIGN_VERTICAL_JUSTIFY {
+        attrs.push(xml_attr_str("vertical", "justify"))
+    }
+    if v_align == LXW_ALIGN_VERTICAL_DISTRIBUTED {
+        attrs.push(xml_attr_str("vertical", "distributed"))
+    }
+
+    if rotation != 0 {
+        if rotation == 270 {
+            rotation = 255
+        } else if rotation < 0 {
+            rotation = -rotation + 90
+        }
+        attrs.push(xml_attr_int("textRotation", rotation.to_i32()))
+    }
+
+    if format.indent != 0 {
+        attrs.push(xml_attr_int("indent", format.indent.to_i32()))
+    }
+
+    if format.text_wrap {
+        attrs.push(xml_attr_str("wrapText", "1"))
+    }
+
+    if shrink {
+        attrs.push(xml_attr_str("shrinkToFit", "1"))
+    }
+
+    if format.reading_order == 1 {
+        attrs.push(xml_attr_str("readingOrder", "1"))
+    }
+    if format.reading_order == 2 {
+        attrs.push(xml_attr_str("readingOrder", "2"))
+    }
+
+    if !attrs.is_empty() {
+        xml_empty_tag(mut w, "alignment", attrs)
+    }
+}
+
+/// Escribe el elemento `<protection>` (`styles.c: _write_protection`).
+priv fn write_protection(mut w: XmlWriter, format: Format) {
+    let attrs: Vec<XmlAttr> = []
+
+    if !format.locked {
+        attrs.push(xml_attr_str("locked", "0"))
+    }
+    if format.hidden {
+        attrs.push(xml_attr_str("hidden", "1"))
+    }
+
+    xml_empty_tag(mut w, "protection", attrs)
+}
+
+/// Escribe el elemento `<xf>` de celda (`styles.c: _write_xf`).
+priv fn write_xf(mut w: XmlWriter, format: Format) {
+    let has_prot = !format.locked || format.hidden
+    let has_align = has_alignment(format)
+    let apply_align = apply_alignment(format)
+
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_int("numFmtId", format.num_format_index.to_i32()),
+        xml_attr_int("fontId", format.font_index.to_i32()),
+        xml_attr_int("fillId", format.fill_index),
+        xml_attr_int("borderId", format.border_index),
+        xml_attr_int("xfId", format.xf_id),
+    ]
+
+    if format.quote_prefix {
+        attrs.push(xml_attr_str("quotePrefix", "1"))
+    }
+    if format.num_format_index > 0 {
+        attrs.push(xml_attr_str("applyNumberFormat", "1"))
+    }
+    if format.font_index > 0 && !format.hyperlink {
+        attrs.push(xml_attr_str("applyFont", "1"))
+    }
+    if format.fill_index > 0 {
+        attrs.push(xml_attr_str("applyFill", "1"))
+    }
+    if format.border_index > 0 {
+        attrs.push(xml_attr_str("applyBorder", "1"))
+    }
+    if apply_align || format.hyperlink {
+        attrs.push(xml_attr_str("applyAlignment", "1"))
+    }
+    if has_prot || format.hyperlink {
+        attrs.push(xml_attr_str("applyProtection", "1"))
+    }
+
+    if has_align || has_prot {
+        xml_start_tag(mut w, "xf", attrs)
+        if has_align {
+            write_alignment(mut w, format)
+        }
+        if has_prot {
+            write_protection(mut w, format)
+        }
+        xml_end_tag(mut w, "xf")
+    } else {
+        xml_empty_tag(mut w, "xf", attrs)
+    }
+}
+
+/// Escribe el elemento `<cellXfs>` (`styles.c: _write_cell_xfs`).
+priv fn write_cell_xfs(s: Styles, mut w: XmlWriter) {
+    let count = s.xf_count
+    let i: u32 = 0
+
+    for format in s.xf_formats {
+        i += 1
+        if i == s.xf_count && format.font_only {
+            count -= 1
+        }
+    }
+
+    xml_start_tag(mut w, "cellXfs", [xml_attr_int("count", count.to_i32())])
+
+    for format in s.xf_formats {
+        if !format.font_only {
+            write_xf(mut w, format)
+        }
+    }
+
+    xml_end_tag(mut w, "cellXfs")
+}
+
+/// Escribe el elemento `<cellStyle>` (`styles.c: _write_cell_style`).
+priv fn write_cell_style(mut w: XmlWriter, name: str, xf_id: u8, builtin_id: u8) {
+    xml_empty_tag(mut w, "cellStyle", [
+        xml_attr_str("name", name),
+        xml_attr_int("xfId", xf_id.to_i32()),
+        xml_attr_int("builtinId", builtin_id.to_i32()),
+    ])
+}
+
+/// Escribe `<cellStyles>` usando el estado explícito de hipervínculo.
+priv fn write_cell_styles_with(has_hyperlink: bool, mut w: XmlWriter) {
+    let count = if has_hyperlink { "2" } else { "1" }
+    xml_start_tag(mut w, "cellStyles", [xml_attr_str("count", count)])
+
+    if has_hyperlink {
+        write_cell_style(mut w, "Hyperlink", 1, 8)
+    }
+    write_cell_style(mut w, "Normal", 0, 0)
+
+    xml_end_tag(mut w, "cellStyles")
+}
+
+/// Escribe el elemento `<cellStyles>` (`styles.c: _write_cell_styles`).
+priv fn write_cell_styles(s: Styles, mut w: XmlWriter) {
+    write_cell_styles_with(s.has_hyperlink, mut w)
+}
+
+/// Escribe el elemento `<dxfs>` (`styles.c: _write_dxfs`).
+priv fn write_dxfs(s: Styles, mut w: XmlWriter) {
+    let count = s.dxf_count
+    let attrs: Vec<XmlAttr> = [xml_attr_int("count", count.to_i32())]
+
+    if count != 0 {
+        xml_start_tag(mut w, "dxfs", attrs)
+
+        for format in s.dxf_formats {
+            xml_start_tag(mut w, "dxf", [])
+
+            if format.has_dxf_font {
+                write_font_xml(mut w, format, true, false)
+            }
+            if format.num_format_index != 0 {
+                write_num_fmt(mut w, format.num_format_index, format.num_format)
+            }
+            if format.has_dxf_fill {
+                write_fill(mut w, format, true)
+            }
+            if format.has_dxf_border {
+                write_border(mut w, format, true)
+            }
+
+            xml_end_tag(mut w, "dxf")
+        }
+
+        xml_end_tag(mut w, "dxfs")
+    } else {
+        xml_empty_tag(mut w, "dxfs", attrs)
+    }
+}
+
+/// Escribe el elemento `<tableStyles>` (`styles.c: _write_table_styles`).
+priv fn write_table_styles(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "tableStyles", [
+        xml_attr_str("count", "0"),
+        xml_attr_str("defaultTableStyle", "TableStyleMedium9"),
+        xml_attr_str("defaultPivotStyle", "PivotStyleLight16"),
+    ])
+}
+
+/// Ensambla el archivo XML `xl/styles.xml` completo en memoria (`styles.c: lxw_styles_assemble_xml_file`).
+priv fn styles_assemble_xml_file(s: Styles) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(1024 + s.xf_formats.len() * 256 + s.dxf_formats.len() * 128)
+
+    styles_xml_declaration(mut w)
+    write_style_sheet(mut w)
+    write_num_fmts(s, mut w)
+    let (has_hyperlink, hyperlink_font_id) = write_fonts_with_hyperlink(s, mut w)
+    write_fills(s, mut w)
+    write_borders(s, mut w)
+    write_cell_style_xfs_with(has_hyperlink, hyperlink_font_id, mut w)
+    write_cell_xfs(s, mut w)
+    write_cell_styles_with(has_hyperlink, mut w)
+    write_dxfs(s, mut w)
+    write_table_styles(mut w)
+    xml_end_tag(mut w, "styleSheet")
+
+    xml_writer_into_bytes(move w)
+}

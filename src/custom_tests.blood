@@ -1,0 +1,53 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/custom.blood` (`custom.c`).
+// Portado directo desde `upstream/libxlsxwriter/test/unit/custom/test_custom_xml_declaration.c`
+// y casos completos de propiedades personalizadas de todos los tipos.
+
+/// Convierte `Bytes` de salida XML a `str` para aserciones exactas en pruebas.
+priv fn custom_bytes_to_str(move b: std.bytes.Bytes) -> str {
+    b.into_str() catch {
+        std.Malformed { .. } => "__MALFORMED_UTF8__",
+    }
+}
+
+test "custom_xml_declaration escribe cabecera XML estandar" {
+    let w = xml_writer_new()
+    custom_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "custom vacio ensambla Properties sin hijos" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/custom-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"></Properties>"
+
+    let custom = custom_new()
+    let got = custom_bytes_to_str(custom_assemble_xml_file(custom))
+    assert got == exp
+}
+
+test "custom ensambla propiedades de todos los tipos con pid consecutivo desde 2" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/custom-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"2\" name=\"Checked by\"><vt:lpwstr>Jane</vt:lpwstr></property><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"3\" name=\"Document number\"><vt:i4>12345</vt:i4></property><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"4\" name=\"Negative int\"><vt:i4>-42</vt:i4></property><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"5\" name=\"Reference\"><vt:r8>1.2345</vt:r8></property><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"6\" name=\"HasReview\"><vt:bool>true</vt:bool></property><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"7\" name=\"Archived\"><vt:bool>false</vt:bool></property><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"8\" name=\"Date completed\"><vt:filetime>2016-12-12T23:00:00Z</vt:filetime></property></Properties>"
+
+    let custom = custom_new()
+    custom_add_string(mut custom, "Checked by", "Jane")
+    custom_add_integer(mut custom, "Document number", 12345)
+    custom_add_integer(mut custom, "Negative int", -42)
+    custom_add_double(mut custom, "Reference", 1.2345)
+    custom_add_boolean(mut custom, "HasReview", true)
+    custom_add_boolean_u8(mut custom, "Archived", 0)
+    custom_add_datetime(mut custom, "Date completed", datetime_new(2016, 12, 12, 23, 0, 0.0))
+
+    let got = custom_bytes_to_str(custom_assemble_xml_file(custom))
+    assert got == exp
+}
+
+test "custom escapa atributos name y contenido vt:lpwstr y boolean u8 1" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/custom-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"2\" name=\"A &amp; &quot;B&quot; &lt;C&gt;\"><vt:lpwstr>1 &lt; 2 &amp; 3 &gt; 0</vt:lpwstr></property><property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"3\" name=\"Flag\"><vt:bool>true</vt:bool></property></Properties>"
+
+    let custom = custom_new()
+    custom_add_property(mut custom, "A & \"B\" <C>", CustomPropertyValue.String("1 < 2 & 3 > 0"))
+    custom_add_boolean_u8(mut custom, "Flag", 1)
+
+    let got = custom_bytes_to_str(custom_assemble_xml_file(custom))
+    assert got == exp
+}

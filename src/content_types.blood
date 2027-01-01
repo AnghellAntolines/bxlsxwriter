@@ -1,0 +1,184 @@
+namespace bxlsxwriter
+
+// Generación de `[Content_Types].xml` para paquetes OOXML.
+// Portado directo desde `upstream/libxlsxwriter/src/content_types.c` y `content_types.h`.
+// Sustituye las colas enlazadas `STAILQ` de C por `Vec<CtTuple>` planos en orden de inserción.
+
+/// Prefijo MIME para partes del paquete OPC (`content_types.h: LXW_APP_PACKAGE`).
+priv const LXW_APP_PACKAGE: str = "application/vnd.openxmlformats-package."
+
+/// Prefijo MIME para partes de documento Office (`content_types.h: LXW_APP_DOCUMENT`).
+priv const LXW_APP_DOCUMENT: str = "application/vnd.openxmlformats-officedocument."
+
+/// Prefijo MIME para extensiones de Excel (`content_types.h: LXW_APP_MSEXCEL`).
+priv const LXW_APP_MSEXCEL: str = "application/vnd.ms-excel."
+
+/// Par clave-valor para entradas `<Default>` y `<Override>` (`common.h: struct lxw_tuple`).
+priv struct CtTuple {
+    priv key: str,
+    priv value: str,
+}
+
+/// Modelo en memoria de `[Content_Types].xml` (`content_types.h: struct lxw_content_types`).
+priv struct ContentTypes {
+    priv defaults: Vec<CtTuple>,
+    priv overrides: Vec<CtTuple>,
+}
+
+/// Crea un objeto `ContentTypes` con los defaults (`rels`, `xml`) y overrides iniciales
+/// (`app.xml`, `core.xml`, `styles.xml`, `theme1.xml`) idénticos a C (`content_types.c: lxw_content_types_new`).
+priv fn content_types_new() -> ContentTypes {
+    let ct = ContentTypes {
+        defaults: Vec.with_capacity<CtTuple>(4),
+        overrides: Vec.with_capacity<CtTuple>(8),
+    }
+
+    content_types_add_default(mut ct, "rels", "${LXW_APP_PACKAGE}relationships+xml")
+    content_types_add_default(mut ct, "xml", "application/xml")
+
+    content_types_add_override(mut ct, "/docProps/app.xml", "${LXW_APP_DOCUMENT}extended-properties+xml")
+    content_types_add_override(mut ct, "/docProps/core.xml", "${LXW_APP_PACKAGE}core-properties+xml")
+    content_types_add_override(mut ct, "/xl/styles.xml", "${LXW_APP_DOCUMENT}spreadsheetml.styles+xml")
+    content_types_add_override(mut ct, "/xl/theme/theme1.xml", "${LXW_APP_DOCUMENT}theme+xml")
+
+    ct
+}
+
+/// Añade una entrada `<Default>` por extensión al final de la lista (`content_types.c: lxw_ct_add_default`).
+priv fn content_types_add_default(mut ct: ContentTypes, ext: str, content_type: str) {
+    ct.defaults.push(CtTuple {
+        key: ext.clone(),
+        value: content_type.clone(),
+    })
+}
+
+/// Añade una entrada `<Override>` por ruta de parte al final de la lista (`content_types.c: lxw_ct_add_override`).
+priv fn content_types_add_override(mut ct: ContentTypes, part_name: str, content_type: str) {
+    ct.overrides.push(CtTuple {
+        key: part_name.clone(),
+        value: content_type.clone(),
+    })
+}
+
+/// Añade el override de una hoja de cálculo (`content_types.c: lxw_ct_add_worksheet_name`).
+priv fn content_types_add_worksheet_name(mut ct: ContentTypes, name: str) {
+    content_types_add_override(mut ct, name, "${LXW_APP_DOCUMENT}spreadsheetml.worksheet+xml")
+}
+
+/// Añade el override de una hoja de gráfico (`content_types.c: lxw_ct_add_chartsheet_name`).
+priv fn content_types_add_chartsheet_name(mut ct: ContentTypes, name: str) {
+    content_types_add_override(mut ct, name, "${LXW_APP_DOCUMENT}spreadsheetml.chartsheet+xml")
+}
+
+/// Añade el override de un gráfico (`content_types.c: lxw_ct_add_chart_name`).
+priv fn content_types_add_chart_name(mut ct: ContentTypes, name: str) {
+    content_types_add_override(mut ct, name, "${LXW_APP_DOCUMENT}drawingml.chart+xml")
+}
+
+/// Añade el override de un dibujo (`content_types.c: lxw_ct_add_drawing_name`).
+priv fn content_types_add_drawing_name(mut ct: ContentTypes, name: str) {
+    content_types_add_override(mut ct, name, "${LXW_APP_DOCUMENT}drawing+xml")
+}
+
+/// Añade el override de una tabla (`content_types.c: lxw_ct_add_table_name`).
+priv fn content_types_add_table_name(mut ct: ContentTypes, name: str) {
+    content_types_add_override(mut ct, name, "${LXW_APP_DOCUMENT}spreadsheetml.table+xml")
+}
+
+/// Añade el tipo por defecto para dibujos VML (`content_types.c: lxw_ct_add_vml_name`).
+priv fn content_types_add_vml_name(mut ct: ContentTypes) {
+    content_types_add_default(mut ct, "vml", "${LXW_APP_DOCUMENT}vmlDrawing")
+}
+
+/// Añade el override de comentarios (`content_types.c: lxw_ct_add_comment_name`).
+priv fn content_types_add_comment_name(mut ct: ContentTypes, name: str) {
+    content_types_add_override(mut ct, name, "${LXW_APP_DOCUMENT}spreadsheetml.comments+xml")
+}
+
+/// Añade el override de cadenas compartidas (`content_types.c: lxw_ct_add_shared_strings`).
+priv fn content_types_add_shared_strings(mut ct: ContentTypes) {
+    content_types_add_override(mut ct, "/xl/sharedStrings.xml", "${LXW_APP_DOCUMENT}spreadsheetml.sharedStrings+xml")
+}
+
+/// Añade el override de `calcChain.xml` (`content_types.c: lxw_ct_add_calc_chain`).
+priv fn content_types_add_calc_chain(mut ct: ContentTypes) {
+    content_types_add_override(mut ct, "/xl/calcChain.xml", "${LXW_APP_DOCUMENT}spreadsheetml.calcChain+xml")
+}
+
+/// Añade el override de propiedades personalizadas (`content_types.c: lxw_ct_add_custom_properties`).
+priv fn content_types_add_custom_properties(mut ct: ContentTypes) {
+    content_types_add_override(mut ct, "/docProps/custom.xml", "${LXW_APP_DOCUMENT}custom-properties+xml")
+}
+
+/// Añade el override de `metadata.xml` (`content_types.c: lxw_ct_add_metadata`).
+priv fn content_types_add_metadata(mut ct: ContentTypes) {
+    content_types_add_override(mut ct, "/xl/metadata.xml", "${LXW_APP_DOCUMENT}spreadsheetml.sheetMetadata+xml")
+}
+
+/// Añade los overrides de `richValue` (`content_types.c: lxw_ct_add_rich_value`).
+priv fn content_types_add_rich_value(mut ct: ContentTypes) {
+    content_types_add_override(mut ct, "/xl/richData/rdRichValueTypes.xml", "${LXW_APP_MSEXCEL}rdrichvaluetypes+xml")
+    content_types_add_override(mut ct, "/xl/richData/rdrichvalue.xml", "${LXW_APP_MSEXCEL}rdrichvalue+xml")
+    content_types_add_override(mut ct, "/xl/richData/rdrichvaluestructure.xml", "${LXW_APP_MSEXCEL}rdrichvaluestructure+xml")
+    content_types_add_override(mut ct, "/xl/richData/richValueRel.xml", "${LXW_APP_MSEXCEL}richvaluerel+xml")
+}
+
+/// Escribe la etiqueta de apertura `<Types ...>` (`content_types.c: _write_types`).
+priv fn write_types(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", LXW_SCHEMA_CONTENT),
+    ]
+    xml_start_tag(mut w, "Types", attrs)
+}
+
+/// Escribe un elemento `<Default Extension="..." ContentType="..."/>` (`content_types.c: _write_default`).
+priv fn write_ct_default(mut w: XmlWriter, ext: str, content_type: str) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("Extension", ext),
+        xml_attr_str("ContentType", content_type),
+    ]
+    xml_empty_tag(mut w, "Default", attrs)
+}
+
+/// Escribe un elemento `<Override PartName="..." ContentType="..."/>` (`content_types.c: _write_override`).
+priv fn write_ct_override(mut w: XmlWriter, part_name: str, content_type: str) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("PartName", part_name),
+        xml_attr_str("ContentType", content_type),
+    ]
+    xml_empty_tag(mut w, "Override", attrs)
+}
+
+/// Escribe todas las entradas `<Default>` en orden de inserción (`content_types.c: _write_defaults`).
+priv fn write_ct_defaults(mut w: XmlWriter, defaults: Vec<CtTuple>) {
+    let i: u64 = 0
+    while i < defaults.len() {
+        let item = defaults[i]
+        write_ct_default(mut w, item.key, item.value)
+        i += 1
+    }
+}
+
+/// Escribe todas las entradas `<Override>` en orden de inserción (`content_types.c: _write_overrides`).
+priv fn write_ct_overrides(mut w: XmlWriter, overrides: Vec<CtTuple>) {
+    let i: u64 = 0
+    while i < overrides.len() {
+        let item = overrides[i]
+        write_ct_override(mut w, item.key, item.value)
+        i += 1
+    }
+}
+
+/// Ensambla el archivo `[Content_Types].xml` completo en memoria (`content_types.c: lxw_content_types_assemble_xml_file`).
+priv fn content_types_assemble_xml_file(ct: ContentTypes) -> std.bytes.Bytes {
+    let cap: u64 = 512 + (ct.defaults.len() + ct.overrides.len()) * 96
+    let w = xml_writer_with_capacity(cap)
+
+    xml_declaration(mut w)
+    write_types(mut w)
+    write_ct_defaults(mut w, ct.defaults)
+    write_ct_overrides(mut w, ct.overrides)
+    xml_end_tag(mut w, "Types")
+
+    xml_writer_into_bytes(move w)
+}

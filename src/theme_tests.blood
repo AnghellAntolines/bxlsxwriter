@@ -1,0 +1,58 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/theme.blood` (`theme.c`).
+// Verifica coincidencia exacta byte a byte contra `upstream/libxlsxwriter/src/theme.c`.
+
+test "theme_new y theme_xml_declaration escriben la declaracion XML estandar" {
+    let t = theme_new()
+    assert t.buf.is_empty()
+
+    theme_xml_declaration(mut t)
+    let decl = t.buf.to_str()?
+    assert decl == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    assert t.buf.len() == 56
+}
+
+test "theme_assemble_xml_file coincide byte a byte con theme.c por longitud y SHA-256" {
+    let t = theme_new()
+    let bytes = theme_assemble_xml_file(t)
+
+    assert bytes.len() == 6995
+    assert bytes.len() == THEME_XML_BYTES
+
+    let digest = std.crypto.sha256(bytes.view_of())
+    let hex = std.enc.hex_str(digest)
+    assert hex == "2ae67d22f62446056cd1529a3c2dbacd366f0983bb6b2ee3960b6ceb5070c5ee"
+}
+
+test "theme_assemble_xml_file valida prefijo, sufijo, elementos clave y ausencia de TODO" {
+    let t = theme_new()
+    let bytes = theme_assemble_xml_file(t)
+    let xml = bytes.to_str()?
+
+    assert !xml.is_empty()
+    assert xml.starts_with(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Office Theme\"><a:themeElements>",
+    )
+    assert xml.ends_with("<a:objectDefaults/><a:extraClrSchemeLst/></a:theme>\n")
+
+    assert xml.contains("<a:clrScheme name=\"Office\">")
+    assert xml.contains("<a:fontScheme name=\"Office\">")
+    assert xml.contains("<a:majorFont>")
+    assert xml.contains("<a:minorFont>")
+    assert xml.contains("<a:fmtScheme name=\"Office\">")
+    assert xml.contains("<a:fillStyleLst>")
+    assert xml.contains("<a:lnStyleLst>")
+    assert xml.contains("<a:effectStyleLst>")
+    assert xml.contains("<a:bgFillStyleLst>")
+
+    // Fuentes CJK UTF-8 de theme.c
+    assert xml.contains("<a:latin typeface=\"Cambria\"/>")
+    assert xml.contains("<a:latin typeface=\"Calibri\"/>")
+    assert xml.contains("typeface=\"ＭＳ Ｐゴシック\"")
+    assert xml.contains("typeface=\"맑은 고딕\"")
+    assert xml.contains("typeface=\"宋体\"")
+    assert xml.contains("typeface=\"新細明體\"")
+
+    assert !xml.contains("TODO")
+}
