@@ -1,0 +1,223 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/chart_xml.blood` (`chart.c`, writers 620-5296).
+
+/// Convierte el `XmlWriter` en cadena para comparar el XML exacto.
+priv fn chart_xml_test_str(move w: XmlWriter) -> str {
+    std.bytes.Bytes.into_str_lossy(xml_writer_into_bytes(move w))
+}
+
+test "chart_write_d_pt y chart_write_points emiten puntos de serie exactos" {
+    let chart = chart_new(ChartType.Line)
+    let series = ChartSeries {
+        categories: series_range_new(),
+        values: series_range_new(),
+        title: chart_title_new(),
+        line: .None,
+        fill: .None,
+        pattern: .None,
+        marker: .None,
+        points: Vec.new(),
+        data_labels: Vec.new(),
+        smooth: false,
+        invert_if_negative: false,
+        has_labels: false,
+        show_labels_value: false,
+        show_labels_category: false,
+        show_labels_name: false,
+        show_labels_leader: false,
+        show_labels_legend: false,
+        show_labels_percent: false,
+        label_position: ChartLabelPosition.Default,
+        label_separator: ChartLabelSeparator.Comma,
+        default_label_position: ChartLabelPosition.Right,
+        label_num_format: "",
+        label_font: .None,
+        label_line: .None,
+        label_fill: .None,
+        label_pattern: .None,
+        x_error_bars: series_error_bars_new(),
+        y_error_bars: series_error_bars_new(),
+        has_trendline: false,
+        has_trendline_forecast: false,
+        has_trendline_equation: false,
+        has_trendline_r_squared: false,
+        has_trendline_intercept: false,
+        trendline_type: ChartTrendlineType.Linear,
+        trendline_value: 0,
+        trendline_forward: 0.0,
+        trendline_backward: 0.0,
+        trendline_value_type: 0,
+        trendline_name: "",
+        trendline_line: .None,
+        trendline_intercept: 0.0,
+    }
+    series.points.push(ChartPoint {
+        line: .None,
+        fill: .Some(ChartFill { color: 0xFF0000, none: false, transparency: 0 }),
+        pattern: .None,
+    })
+    series.points.push(ChartPoint { line: .None, fill: .None, pattern: .None })
+
+    let w = xml_writer_new()
+    chart_write_points(mut w, chart, series)
+    let exp = "<c:dPt><c:idx val=\"0\"/><c:marker><c:spPr><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill></c:spPr></c:marker></c:dPt>"
+    assert chart_xml_test_str(move w) == exp
+
+    let w2 = xml_writer_new()
+    let chart_col = chart_new(ChartType.Column)
+    chart_write_points(mut w2, chart_col, series)
+    let exp_col = "<c:dPt><c:idx val=\"0\"/><c:spPr><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill></c:spPr></c:dPt>"
+    assert chart_xml_test_str(move w2) == exp_col
+}
+
+test "chart_write_d_lbls emite etiquetas simples, formato y separador exactos" {
+    let chart = chart_new(ChartType.Column)
+    let _ = chart_add_series(mut chart, .None, .Some(r"=Sheet1!$A$1:$A$5"))
+    chart_series_set_labels(mut chart.series_list[0])
+    chart_series_set_labels_position(mut chart.series_list[0], ChartLabelPosition.InsideEnd)
+    chart_series_set_labels_num_format(mut chart.series_list[0], "0.00")
+    chart_series_set_labels_separator(mut chart.series_list[0], ChartLabelSeparator.Semicolon)
+    chart_series_set_labels_leader_line(mut chart.series_list[0])
+    chart_series_set_labels_legend(mut chart.series_list[0])
+    chart_series_set_labels_percentage(mut chart.series_list[0])
+    chart_series_set_labels_options(mut chart.series_list[0], true, true, true)
+
+    let w = xml_writer_new()
+    chart_write_d_lbls(mut w, chart.series_list[0])
+    let exp = "<c:dLbls><c:numFmt formatCode=\"0.00\" sourceLinked=\"0\"/><c:dLblPos val=\"inEnd\"/><c:showLegendKey val=\"1\"/><c:showVal val=\"1\"/><c:showCatName val=\"1\"/><c:showSerName val=\"1\"/><c:showPercent val=\"1\"/><c:separator>; </c:separator><c:showLeaderLines val=\"1\"/></c:dLbls>"
+    assert chart_xml_test_str(move w) == exp
+}
+
+test "chart_write_d_lbls emite etiquetas personalizadas de texto, formula y ocultas" {
+    let chart = chart_new(ChartType.Column)
+    let _ = chart_add_series(mut chart, .None, .Some(r"=Sheet1!$A$1:$A$5"))
+    let labels: [ChartDataLabel] = [
+        ChartDataLabel { value: "Hola", hide: false, font: .None, line: .None, fill: .None, pattern: .None },
+        ChartDataLabel { value: r"=Sheet1!$D$1", hide: false, font: .None, line: .None, fill: .None, pattern: .None },
+        ChartDataLabel { value: "", hide: true, font: .None, line: .None, fill: .None, pattern: .None },
+    ]
+    let _ = chart_series_set_labels_custom(mut chart.series_list[0], labels)
+
+    let w = xml_writer_new()
+    chart_write_d_lbls(mut w, chart.series_list[0])
+    let got = chart_xml_test_str(move w)
+    assert got.contains("<c:dLbl><c:idx val=\"0\"/><c:layout/><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\"/><a:t>Hola</a:t></a:r></a:p></c:rich></c:tx><c:showVal val=\"1\"/></c:dLbl>")
+    assert got.contains(r#"<c:dLbl><c:idx val="1"/><c:layout/><c:tx><c:strRef><c:f>Sheet1!$D$1</c:f></c:strRef></c:tx><c:showVal val="1"/></c:dLbl>"#)
+    assert got.contains("<c:dLbl><c:idx val=\"2\"/><c:delete val=\"1\"/></c:dLbl>")
+    assert got.ends_with("</c:dLbls>")
+}
+
+test "chart_write_trendline emite nombre, tipo, periodo, forecast, intercepto, R2 y ecuacion" {
+    let chart = chart_new(ChartType.Line)
+    let _ = chart_add_series(mut chart, .None, .Some(r"=Sheet1!$A$1:$A$5"))
+    chart_series_set_trendline(mut chart.series_list[0], ChartTrendlineType.Poly, 3)
+    chart_series_set_trendline_name(mut chart.series_list[0], "Tendencia")
+    chart_series_set_trendline_line(
+        mut chart.series_list[0],
+        .Some(ChartLine {
+            color: 0xFF0000,
+            none: false,
+            width: 1.0,
+            dash_type: ChartLineDashType.LongDash,
+            transparency: 0,
+        }),
+    )
+    chart_series_set_trendline_forecast(mut chart.series_list[0], 0.5, 0.25)
+    chart_series_set_trendline_intercept(mut chart.series_list[0], 2.5)
+    chart_series_set_trendline_r_squared(mut chart.series_list[0])
+    chart_series_set_trendline_equation(mut chart.series_list[0])
+
+    let w = xml_writer_new()
+    chart_write_trendline(mut w, chart.series_list[0])
+    let exp = "<c:trendline><c:name>Tendencia</c:name><c:spPr><a:ln w=\"12700\"><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill><a:prstDash val=\"lgDash\"/></a:ln></c:spPr><c:trendlineType val=\"poly\"/><c:order val=\"3\"/><c:forward val=\"0.5\"/><c:backward val=\"0.25\"/><c:intercept val=\"2.5\"/><c:dispRSqr val=\"1\"/><c:dispEq val=\"1\"/><c:trendlineLbl><c:layout/><c:numFmt formatCode=\"General\" sourceLinked=\"0\"/></c:trendlineLbl></c:trendline>"
+    assert chart_xml_test_str(move w) == exp
+}
+
+test "chart_write_trendline moving average emite period" {
+    let chart = chart_new(ChartType.Line)
+    let _ = chart_add_series(mut chart, .None, .Some(r"=Sheet1!$A$1:$A$5"))
+    chart_series_set_trendline(mut chart.series_list[0], ChartTrendlineType.Average, 4)
+    let w = xml_writer_new()
+    chart_write_trendline(mut w, chart.series_list[0])
+    let exp = "<c:trendline><c:trendlineType val=\"movingAvg\"/><c:period val=\"4\"/></c:trendline>"
+    assert chart_xml_test_str(move w) == exp
+}
+
+test "chart_write_error_bars emite X, Y, direccion, remate, valor y linea" {
+    let chart = chart_new(ChartType.Line)
+    let _ = chart_add_series(mut chart, .None, .Some(r"=Sheet1!$A$1:$A$5"))
+    chart_series_set_error_bars(
+        mut chart.series_list[0].y_error_bars,
+        ChartErrorBarType.Fixed,
+        2.0,
+    )
+    chart_series_set_error_bars_direction(
+        mut chart.series_list[0].y_error_bars,
+        ChartErrorBarDirection.Minus,
+    )
+    chart_series_set_error_bars_endcap(
+        mut chart.series_list[0].y_error_bars,
+        ChartErrorBarCap.NoCap,
+    )
+    chart_series_set_error_bars_line(
+        mut chart.series_list[0].y_error_bars,
+        .Some(ChartLine {
+            color: 0xFF0000,
+            none: false,
+            width: 0.0,
+            dash_type: ChartLineDashType.RoundDot,
+            transparency: 0,
+        }),
+    )
+    let w = xml_writer_new()
+    chart_write_error_bars(mut w, chart.series_list[0])
+    let exp = "<c:errBars><c:errDir val=\"y\"/><c:errBarType val=\"minus\"/><c:errValType val=\"fixedVal\"/><c:noEndCap val=\"1\"/><c:val val=\"2\"/><c:spPr><a:ln><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill><a:prstDash val=\"sysDot\"/></a:ln></c:spPr></c:errBars>"
+    assert chart_xml_test_str(move w) == exp
+}
+
+test "chart_write_a_r_pr y chart_write_a_def_rpr aplican fuente completa" {
+    let font = ChartFont {
+        name: "Arial",
+        size: 1100.0,
+        bold: true,
+        italic: true,
+        underline: true,
+        rotation: 0,
+        color: 0x112233,
+        pitch_family: 34,
+        charset: 1,
+        baseline: -1,
+    }
+    let w = xml_writer_new()
+    chart_write_a_r_pr(mut w, .Some(font))
+    let exp = "<a:rPr lang=\"en-US\" sz=\"1100\" b=\"1\" i=\"1\" u=\"sng\"><a:solidFill><a:srgbClr val=\"112233\"/></a:solidFill><a:latin typeface=\"Arial\" pitchFamily=\"34\" charset=\"1\"/></a:rPr>"
+    assert chart_xml_test_str(move w) == exp
+}
+
+test "chart_write_scatter_chart aplica linea por defecto al tipo Scatter" {
+    let chart = chart_new(ChartType.Scatter)
+    chart.axis_id_1 = 1
+    chart.axis_id_2 = 2
+    let _ = chart_add_series(
+        mut chart,
+        .Some(r"=Sheet1!$A$1:$A$2"),
+        .Some(r"=Sheet1!$B$1:$B$2"),
+    )
+    let w = xml_writer_new()
+    chart_write_scatter_chart(mut w, mut chart)
+    let got = chart_xml_test_str(move w)
+    assert got.contains("<c:ser><c:idx val=\"0\"/><c:order val=\"0\"/><c:spPr><a:ln w=\"28575\"><a:noFill/></a:ln></c:spPr>")
+}
+
+test "chart_write_legend con overlay y series eliminadas" {
+    let chart = chart_new(ChartType.Column)
+    chart_legend_set_position(mut chart, ChartLegendPosition.OverlayLeft)
+    let del: [i16] = [2, -1]
+    let err = chart_legend_delete_series(mut chart, del)
+    assert err == LxwErrorCode.NoError
+    let w = xml_writer_new()
+    chart_write_legend(mut w, chart)
+    let exp = "<c:legend><c:legendPos val=\"l\"/><c:legendEntry><c:idx val=\"2\"/><c:delete val=\"1\"/></c:legendEntry><c:layout/><c:overlay val=\"1\"/></c:legend>"
+    assert chart_xml_test_str(move w) == exp
+}

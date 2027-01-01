@@ -263,6 +263,19 @@ priv fn populate_range_cache(mut range: SeriesRange, wb: WorkbookData) {
     range.has_string_cache = has_string
 }
 
+/// Rellena la caché de un rango opcional si está presente (`workbook.c: _add_chart_cache_data`).
+priv fn populate_opt_range_cache(mut opt: Option<SeriesRange>, wb: WorkbookData) {
+    if opt.is_none() {
+        return
+    }
+    let old = std.mem.replace(mut opt, .None)
+    if old is .Some(rv) {
+        let r = rv
+        populate_range_cache(mut r, wb)
+        opt = .Some(move r)
+    }
+}
+
 /// Rellena las cachés de todos los rangos de un gráfico (`workbook.c: _add_chart_cache_data`).
 priv fn populate_chart_cache(mut chart: Chart, wb: WorkbookData) {
     populate_range_cache(mut chart.title.range, wb)
@@ -272,6 +285,9 @@ priv fn populate_chart_cache(mut chart: Chart, wb: WorkbookData) {
         populate_range_cache(mut chart.series_list[i].categories, wb)
         populate_range_cache(mut chart.series_list[i].values, wb)
         populate_range_cache(mut chart.series_list[i].title.range, wb)
+        for j in 0..chart.series_list[i].data_labels.len() {
+            populate_opt_range_cache(mut chart.series_list[i].data_labels[j].range, wb)
+        }
     }
 }
 

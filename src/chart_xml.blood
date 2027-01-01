@@ -418,46 +418,293 @@ priv fn chart_write_invert_if_negative(mut w: XmlWriter, invert: bool) {
     }
 }
 
-/// Escribe `<c:dLbls>` simplificado (`chart.c: _chart_write_d_lbls`).
+/// Escribe una etiqueta simple con valor `1` (`chart.c: _chart_write_show_*`).
+priv fn chart_write_flag_val_one(mut w: XmlWriter, tag: str) {
+    xml_empty_tag(mut w, tag, [xml_attr_str("val", "1")])
+}
+
+/// Escribe `<c:dLblPos>` (`chart.c: _chart_write_d_lbl_pos`).
+priv fn chart_write_d_lbl_pos(mut w: XmlWriter, position: ChartLabelPosition) {
+    let val = match position {
+        ChartLabelPosition.Right => "r",
+        ChartLabelPosition.Left => "l",
+        ChartLabelPosition.Above => "t",
+        ChartLabelPosition.Below => "b",
+        ChartLabelPosition.InsideBase => "inBase",
+        ChartLabelPosition.InsideEnd => "inEnd",
+        ChartLabelPosition.OutsideEnd => "outEnd",
+        ChartLabelPosition.BestFit => "bestFit",
+        _ => "ctr",
+    }
+    xml_empty_tag(mut w, "c:dLblPos", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:separator>` (`chart.c: _chart_write_separator`).
+priv fn chart_write_separator(mut w: XmlWriter, separator: ChartLabelSeparator) {
+    let text = match separator {
+        ChartLabelSeparator.Semicolon => "; ",
+        ChartLabelSeparator.Period => ". ",
+        ChartLabelSeparator.Newline => "\n",
+        ChartLabelSeparator.Space => " ",
+        _ => ", ",
+    }
+    xml_data_element(mut w, "c:separator", text, [])
+}
+
+/// Escribe formato o fuente de una etiqueta personalizada (`chart.c: _chart_write_custom_label_format_only`).
+priv fn chart_write_custom_label_format_only(mut w: XmlWriter, data_label: view ChartCustomLabel) {
+    if data_label.line.is_some() || data_label.fill.is_some() || data_label.pattern.is_some() {
+        chart_write_sp_pr(mut w, data_label.line, data_label.fill, data_label.pattern)
+        chart_write_tx_pr(mut w, false, data_label.font, false)
+    } else if data_label.font.is_some() {
+        xml_empty_tag(mut w, "c:spPr", [])
+        chart_write_tx_pr(mut w, false, data_label.font, false)
+    }
+}
+
+/// Escribe una etiqueta personalizada con fórmula (`chart.c: _chart_write_custom_label_formula`).
+priv fn chart_write_custom_label_formula(
+    mut w: XmlWriter,
+    series: view ChartSeries,
+    data_label: view ChartCustomLabel,
+) {
+    xml_empty_tag(mut w, "c:layout", [])
+    xml_start_tag(mut w, "c:tx", [])
+    if data_label.range is .Some(r) {
+        chart_write_str_ref(mut w, r)
+    }
+    xml_end_tag(mut w, "c:tx")
+    chart_write_custom_label_format_only(mut w, data_label)
+    if series.label_position != ChartLabelPosition.Default {
+        chart_write_d_lbl_pos(mut w, series.label_position)
+    }
+    if series.show_labels_value { chart_write_flag_val_one(mut w, "c:showVal") }
+    if series.show_labels_category { chart_write_flag_val_one(mut w, "c:showCatName") }
+    if series.show_labels_name { chart_write_flag_val_one(mut w, "c:showSerName") }
+}
+
+/// Escribe una etiqueta personalizada de texto (`chart.c: _chart_write_custom_label_str`).
+priv fn chart_write_custom_label_str(
+    mut w: XmlWriter,
+    series: view ChartSeries,
+    data_label: view ChartCustomLabel,
+) {
+    let ignore_rich_pr = !(data_label.line.is_some()
+        || data_label.fill.is_some()
+        || data_label.pattern.is_some())
+    xml_empty_tag(mut w, "c:layout", [])
+    xml_start_tag(mut w, "c:tx", [])
+    chart_write_rich(mut w, data_label.value, data_label.font, false, ignore_rich_pr)
+    xml_end_tag(mut w, "c:tx")
+    chart_write_sp_pr(mut w, data_label.line, data_label.fill, data_label.pattern)
+    if series.label_position != ChartLabelPosition.Default {
+        chart_write_d_lbl_pos(mut w, series.label_position)
+    }
+    if series.show_labels_value { chart_write_flag_val_one(mut w, "c:showVal") }
+    if series.show_labels_category { chart_write_flag_val_one(mut w, "c:showCatName") }
+    if series.show_labels_name { chart_write_flag_val_one(mut w, "c:showSerName") }
+}
+
+/// Escribe las etiquetas personalizadas `<c:dLbl>` (`chart.c: _chart_write_custom_labels`).
+priv fn chart_write_custom_labels(mut w: XmlWriter, series: view ChartSeries) {
+    for i in 0..series.data_labels.len() {
+        if series.data_labels.get_view(i) is .Some(data_label) {
+            if data_label.value.is_empty()
+                && data_label.range.is_none()
+                && !data_label.hide
+                && data_label.font.is_none()
+            {
+                continue
+            }
+            xml_start_tag(mut w, "c:dLbl", [])
+            chart_write_idx(mut w, i.to_u16())
+            if data_label.hide {
+                chart_write_delete(mut w)
+            } else if !data_label.value.is_empty() {
+                chart_write_custom_label_str(mut w, series, data_label)
+            } else if data_label.range.is_some() {
+                chart_write_custom_label_formula(mut w, series, data_label)
+            } else if data_label.font.is_some() {
+                chart_write_custom_label_format_only(mut w, data_label)
+            }
+            xml_end_tag(mut w, "c:dLbl")
+        }
+    }
+}
+
+/// Escribe `<c:dLbls>` (`chart.c: _chart_write_d_lbls`).
 priv fn chart_write_d_lbls(mut w: XmlWriter, series: view ChartSeries) {
     if !series.has_labels {
         return
     }
     xml_start_tag(mut w, "c:dLbls", [])
+    if !series.data_labels.is_empty() {
+        chart_write_custom_labels(mut w, series)
+    }
     if !series.label_num_format.is_empty() {
         xml_empty_tag(mut w, "c:numFmt", [
             xml_attr_str("formatCode", series.label_num_format),
             xml_attr_str("sourceLinked", "0"),
         ])
     }
-    if series.label_position != ChartLabelPosition.Default {
-        let pos = match series.label_position {
-            ChartLabelPosition.Right => "r",
-            ChartLabelPosition.Left => "l",
-            ChartLabelPosition.Above => "t",
-            ChartLabelPosition.Below => "b",
-            ChartLabelPosition.InsideBase => "inBase",
-            ChartLabelPosition.InsideEnd => "inEnd",
-            ChartLabelPosition.OutsideEnd => "outEnd",
-            ChartLabelPosition.BestFit => "bestFit",
-            _ => "ctr",
-        }
-        xml_empty_tag(mut w, "c:dLblPos", [xml_attr_str("val", pos)])
+    chart_write_sp_pr(mut w, series.label_line, series.label_fill, series.label_pattern)
+    if series.label_font.is_some() {
+        chart_write_tx_pr(mut w, false, series.label_font, false)
     }
-    if series.show_labels_legend { xml_empty_tag(mut w, "c:showLegendKey", [xml_attr_str("val", "1")]) }
-    if series.show_labels_value { xml_empty_tag(mut w, "c:showVal", [xml_attr_str("val", "1")]) }
-    if series.show_labels_category { xml_empty_tag(mut w, "c:showCatName", [xml_attr_str("val", "1")]) }
-    if series.show_labels_name { xml_empty_tag(mut w, "c:showSerName", [xml_attr_str("val", "1")]) }
-    if series.show_labels_percent { xml_empty_tag(mut w, "c:showPercent", [xml_attr_str("val", "1")]) }
-    if series.show_labels_leader { xml_empty_tag(mut w, "c:showLeaderLines", [xml_attr_str("val", "1")]) }
+    if series.label_position != ChartLabelPosition.Default {
+        chart_write_d_lbl_pos(mut w, series.label_position)
+    }
+    if series.show_labels_legend { chart_write_flag_val_one(mut w, "c:showLegendKey") }
+    if series.show_labels_value { chart_write_flag_val_one(mut w, "c:showVal") }
+    if series.show_labels_category { chart_write_flag_val_one(mut w, "c:showCatName") }
+    if series.show_labels_name { chart_write_flag_val_one(mut w, "c:showSerName") }
+    if series.show_labels_percent { chart_write_flag_val_one(mut w, "c:showPercent") }
+    if series.label_separator != ChartLabelSeparator.Comma {
+        chart_write_separator(mut w, series.label_separator)
+    }
+    if series.show_labels_leader { chart_write_flag_val_one(mut w, "c:showLeaderLines") }
     xml_end_tag(mut w, "c:dLbls")
 }
 
+/// Escribe `<c:dPt>` de un punto individual (`chart.c: _chart_write_d_pt`).
+priv fn chart_write_d_pt(mut w: XmlWriter, chart: Chart, point: view ChartPoint, index: u16) {
+    xml_start_tag(mut w, "c:dPt", [])
+    chart_write_idx(mut w, index)
+    let has_marker = chart.chart_group == ChartType.Scatter
+        || chart.chart_group == ChartType.Line
+    if has_marker {
+        xml_start_tag(mut w, "c:marker", [])
+    }
+    chart_write_sp_pr(mut w, point.line, point.fill, point.pattern)
+    if has_marker {
+        xml_end_tag(mut w, "c:marker")
+    }
+    xml_end_tag(mut w, "c:dPt")
+}
+
+/// Escribe los puntos individuales de una serie (`chart.c: _chart_write_points`).
+priv fn chart_write_points(mut w: XmlWriter, chart: Chart, series: view ChartSeries) {
+    for i in 0..series.points.len() {
+        if series.points.get_view(i) is .Some(point) {
+            if point.line.is_none() && point.fill.is_none() && point.pattern.is_none() {
+                continue
+            }
+            chart_write_d_pt(mut w, chart, point, i.to_u16())
+        }
+    }
+}
+
+/// Escribe `<c:trendlineType>` (`chart.c: _chart_write_trendline_type`).
+priv fn chart_write_trendline_type(mut w: XmlWriter, trendline_type: ChartTrendlineType) {
+    let val = match trendline_type {
+        ChartTrendlineType.Log => "log",
+        ChartTrendlineType.Poly => "poly",
+        ChartTrendlineType.Power => "power",
+        ChartTrendlineType.Exp => "exp",
+        ChartTrendlineType.Average => "movingAvg",
+        _ => "linear",
+    }
+    xml_empty_tag(mut w, "c:trendlineType", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:trendline>` (`chart.c: _chart_write_trendline`).
+priv fn chart_write_trendline(mut w: XmlWriter, series: view ChartSeries) {
+    if !series.has_trendline {
+        return
+    }
+    xml_start_tag(mut w, "c:trendline", [])
+    if !series.trendline_name.is_empty() {
+        xml_data_element(mut w, "c:name", series.trendline_name, [])
+    }
+    chart_write_sp_pr(mut w, series.trendline_line, .None, .None)
+    chart_write_trendline_type(mut w, series.trendline_type)
+    if series.trendline_type == ChartTrendlineType.Poly && series.trendline_value >= 2 {
+        chart_write_order(mut w, series.trendline_value.to_u16())
+    }
+    if series.trendline_type == ChartTrendlineType.Average && series.trendline_value >= 2 {
+        xml_empty_tag(mut w, "c:period", [
+            xml_attr_int("val", series.trendline_value.to_i32()),
+        ])
+    }
+    if series.has_trendline_forecast {
+        xml_empty_tag(mut w, "c:forward", [xml_attr_dbl("val", series.trendline_forward)])
+        xml_empty_tag(mut w, "c:backward", [xml_attr_dbl("val", series.trendline_backward)])
+    }
+    if series.has_trendline_intercept {
+        xml_empty_tag(mut w, "c:intercept", [xml_attr_dbl("val", series.trendline_intercept)])
+    }
+    if series.has_trendline_r_squared {
+        chart_write_flag_val_one(mut w, "c:dispRSqr")
+    }
+    if series.has_trendline_equation {
+        chart_write_flag_val_one(mut w, "c:dispEq")
+        xml_start_tag(mut w, "c:trendlineLbl", [])
+        xml_empty_tag(mut w, "c:layout", [])
+        xml_empty_tag(mut w, "c:numFmt", [
+            xml_attr_str("formatCode", "General"),
+            xml_attr_int("sourceLinked", 0),
+        ])
+        xml_end_tag(mut w, "c:trendlineLbl")
+    }
+    xml_end_tag(mut w, "c:trendline")
+}
+
+/// Escribe `<c:errValType>` (`chart.c: _chart_write_err_val_type`).
+priv fn chart_write_err_val_type(mut w: XmlWriter, error_type: ChartErrorBarType) {
+    let val = match error_type {
+        ChartErrorBarType.Fixed => "fixedVal",
+        ChartErrorBarType.Percentage => "percentage",
+        ChartErrorBarType.StdDev => "stdDev",
+        _ => "stdErr",
+    }
+    xml_empty_tag(mut w, "c:errValType", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:errBarType>` (`chart.c: _chart_write_err_bar_type`).
+priv fn chart_write_err_bar_type(mut w: XmlWriter, direction: ChartErrorBarDirection) {
+    let val = match direction {
+        ChartErrorBarDirection.Plus => "plus",
+        ChartErrorBarDirection.Minus => "minus",
+        _ => "both",
+    }
+    xml_empty_tag(mut w, "c:errBarType", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:errBars>` (`chart.c: _chart_write_err_bars`).
+priv fn chart_write_err_bars(mut w: XmlWriter, error_bars: SeriesErrorBars) {
+    if !error_bars.is_set {
+        return
+    }
+    xml_start_tag(mut w, "c:errBars", [])
+    if error_bars.chart_group != ChartType.Bar && error_bars.chart_group != ChartType.Column {
+        xml_empty_tag(mut w, "c:errDir", [
+            xml_attr_str("val", if error_bars.is_x { "x" } else { "y" }),
+        ])
+    }
+    chart_write_err_bar_type(mut w, error_bars.direction)
+    chart_write_err_val_type(mut w, error_bars.error_type)
+    if error_bars.endcap == ChartErrorBarCap.NoCap {
+        chart_write_flag_val_one(mut w, "c:noEndCap")
+    }
+    if error_bars.has_value {
+        xml_empty_tag(mut w, "c:val", [xml_attr_dbl("val", error_bars.value)])
+    }
+    chart_write_sp_pr(mut w, error_bars.line, .None, .None)
+    xml_end_tag(mut w, "c:errBars")
+}
+
+/// Escribe las barras de error X e Y de una serie (`chart.c: _chart_write_error_bars`).
+priv fn chart_write_error_bars(mut w: XmlWriter, series: view ChartSeries) {
+    chart_write_err_bars(mut w, series.x_error_bars)
+    chart_write_err_bars(mut w, series.y_error_bars)
+}
+
 /// Escribe `<c:cat>` (`chart.c: _chart_write_cat`).
-priv fn chart_write_cat(mut w: XmlWriter, series: view ChartSeries) {
+priv fn chart_write_cat(mut w: XmlWriter, mut chart: Chart, series: view ChartSeries) {
     if series.categories.formula.is_empty() {
         return
     }
+    chart.cat_has_num_fmt = !series.categories.has_string_cache
     xml_start_tag(mut w, "c:cat", [])
     chart_write_data_cache(mut w, series.categories, series.categories.has_string_cache)
     xml_end_tag(mut w, "c:cat")
@@ -497,9 +744,6 @@ priv fn chart_write_series_name(mut w: XmlWriter, series: view ChartSeries) {
 priv fn chart_write_ser(mut w: XmlWriter, mut chart: Chart, series: view ChartSeries) {
     let index = chart.series_index
     chart.series_index += 1
-    if !series.categories.formula.is_empty() {
-        chart.cat_has_num_fmt = !series.categories.has_string_cache
-    }
     xml_start_tag(mut w, "c:ser", [])
     chart_write_idx(mut w, index)
     chart_write_order(mut w, index)
@@ -507,8 +751,11 @@ priv fn chart_write_ser(mut w: XmlWriter, mut chart: Chart, series: view ChartSe
     chart_write_sp_pr(mut w, series.line, series.fill, series.pattern)
     chart_write_marker(mut w, chart, series)
     chart_write_invert_if_negative(mut w, series.invert_if_negative)
+    chart_write_points(mut w, chart, series)
     chart_write_d_lbls(mut w, series)
-    chart_write_cat(mut w, series)
+    chart_write_trendline(mut w, series)
+    chart_write_error_bars(mut w, series)
+    chart_write_cat(mut w, mut chart, series)
     chart_write_val(mut w, series)
     if chart.chart_group == ChartType.Scatter || chart.chart_group == ChartType.Line {
         chart_write_smooth(mut w, series.smooth)
@@ -526,7 +773,10 @@ priv fn chart_write_xval_ser(mut w: XmlWriter, mut chart: Chart, series: view Ch
     chart_write_series_name(mut w, series)
     chart_write_sp_pr(mut w, series.line, series.fill, series.pattern)
     chart_write_marker(mut w, chart, series)
+    chart_write_points(mut w, chart, series)
     chart_write_d_lbls(mut w, series)
+    chart_write_trendline(mut w, series)
+    chart_write_error_bars(mut w, series)
     chart_write_x_val(mut w, series)
     chart_write_y_val(mut w, series)
     chart_write_smooth(mut w, series.smooth)
@@ -581,46 +831,94 @@ priv fn chart_write_a_end_para_rpr(mut w: XmlWriter) {
     xml_empty_tag(mut w, "a:endParaRPr", [xml_attr_str("lang", "en-US")])
 }
 
-/// Escribe `<a:p><a:pPr [rtl="0"]>...` (`chart.c: _chart_write_a_p_formula/pie`).
-priv fn chart_write_a_p(mut w: XmlWriter, font: Option<ChartFont>, is_pie: bool) {
-    xml_start_tag(mut w, "a:p", [])
-    let pp_attrs = Vec.with_capacity<XmlAttr>(1)
-    if is_pie { pp_attrs.push(xml_attr_str("rtl", "0")) }
-    xml_start_tag(mut w, "a:pPr", pp_attrs)
+/// Escribe `<a:rPr>` (`chart.c: _chart_write_a_r_pr`).
+priv fn chart_write_a_r_pr(mut w: XmlWriter, font: Option<ChartFont>) {
+    let attrs = Vec.with_capacity<XmlAttr>(6)
+    attrs.push(xml_attr_str("lang", "en-US"))
+    let has_color = false
+    let has_latin = false
+    let use_font_default = false
+    if font is .Some(f) {
+        has_color = f.color != 0
+        has_latin = !f.name.is_empty() || f.pitch_family != 0 || f.charset != 0
+        use_font_default = !(has_color || has_latin || f.baseline == -1)
+        if f.size > 0.0 { attrs.push(xml_attr_dbl("sz", f.size)) }
+        if use_font_default || f.bold {
+            attrs.push(xml_attr_int("b", if f.bold { 1 } else { 0 }))
+        }
+        if use_font_default || f.italic {
+            attrs.push(xml_attr_int("i", if f.italic { 1 } else { 0 }))
+        }
+        if f.underline { attrs.push(xml_attr_str("u", "sng")) }
+        if f.baseline != -1 { attrs.push(xml_attr_int("baseline", f.baseline.to_i32())) }
+    }
+    if has_latin || has_color {
+        xml_start_tag(mut w, "a:rPr", attrs)
+        if has_color {
+            if font is .Some(f) { chart_write_a_solid_fill(mut w, f.color, 0) }
+        }
+        if has_latin {
+            if font is .Some(f) {
+                let lat = Vec.with_capacity<XmlAttr>(3)
+                if !f.name.is_empty() { lat.push(xml_attr_str("typeface", f.name)) }
+                if f.pitch_family != 0 { lat.push(xml_attr_int("pitchFamily", f.pitch_family.to_i32())) }
+                if f.pitch_family != 0 || f.charset != 0 {
+                    lat.push(xml_attr_int("charset", f.charset.to_i32()))
+                }
+                xml_empty_tag(mut w, "a:latin", lat)
+            }
+        }
+        xml_end_tag(mut w, "a:rPr")
+    } else {
+        xml_empty_tag(mut w, "a:rPr", attrs)
+    }
+}
+
+/// Escribe `<a:r>` (`chart.c: _chart_write_a_r`).
+priv fn chart_write_a_r(mut w: XmlWriter, name: str, font: Option<ChartFont>) {
+    xml_start_tag(mut w, "a:r", [])
+    chart_write_a_r_pr(mut w, font)
+    chart_write_a_t(mut w, name)
+    xml_end_tag(mut w, "a:r")
+}
+
+/// Escribe `<a:pPr>` con `defRPr` (`chart.c: _chart_write_a_p_pr_formula/rich`).
+priv fn chart_write_a_p_pr_formula(mut w: XmlWriter, font: Option<ChartFont>) {
+    xml_start_tag(mut w, "a:pPr", [])
     chart_write_a_def_rpr(mut w, font)
     xml_end_tag(mut w, "a:pPr")
+}
+
+/// Escribe `<a:pPr rtl="0">` para leyendas de pie (`chart.c: _chart_write_a_p_pr_pie`).
+priv fn chart_write_a_p_pr_pie(mut w: XmlWriter, font: Option<ChartFont>) {
+    xml_start_tag(mut w, "a:pPr", [xml_attr_str("rtl", "0")])
+    chart_write_a_def_rpr(mut w, font)
+    xml_end_tag(mut w, "a:pPr")
+}
+
+/// Escribe `<a:p>` de fórmula/ejes (`chart.c: _chart_write_a_p_formula`).
+priv fn chart_write_a_p_formula(mut w: XmlWriter, font: Option<ChartFont>) {
+    xml_start_tag(mut w, "a:p", [])
+    chart_write_a_p_pr_formula(mut w, font)
     chart_write_a_end_para_rpr(mut w)
     xml_end_tag(mut w, "a:p")
 }
 
-/// Escribe `<a:p><a:pPr>...</...><a:r>...` para título rico.
+/// Escribe `<a:p>` de leyenda de pie (`chart.c: _chart_write_a_p_pie`).
+priv fn chart_write_a_p_pie(mut w: XmlWriter, font: Option<ChartFont>) {
+    xml_start_tag(mut w, "a:p", [])
+    chart_write_a_p_pr_pie(mut w, font)
+    chart_write_a_end_para_rpr(mut w)
+    xml_end_tag(mut w, "a:p")
+}
+
+/// Escribe `<a:p>` rico (`chart.c: _chart_write_a_p_rich`).
 priv fn chart_write_a_p_rich(mut w: XmlWriter, name: str, font: Option<ChartFont>, ignore_rich_pr: bool) {
     xml_start_tag(mut w, "a:p", [])
     if !ignore_rich_pr {
-        xml_start_tag(mut w, "a:pPr", [])
-        chart_write_a_def_rpr(mut w, font)
-        xml_end_tag(mut w, "a:pPr")
+        chart_write_a_p_pr_formula(mut w, font)
     }
-    xml_start_tag(mut w, "a:r", [])
-    let rpr_attrs = Vec.with_capacity<XmlAttr>(4)
-    rpr_attrs.push(xml_attr_str("lang", "en-US"))
-    // Simplified: font properties are emitted in defRPr; for rich run we reuse defRPr style.
-    // For basic titles without custom font we emit <a:rPr lang="en-US"/> via empty tag.
-    if font is .Some(f) && (f.color != 0 || !f.name.is_empty() || f.size > 0.0) {
-        if f.size > 0.0 { rpr_attrs.push(xml_attr_dbl("sz", f.size)) }
-        if f.bold { rpr_attrs.push(xml_attr_int("b", 1)) }
-        if f.italic { rpr_attrs.push(xml_attr_int("i", 1)) }
-        xml_start_tag(mut w, "a:rPr", rpr_attrs)
-        if f.color != 0 { chart_write_a_solid_fill(mut w, f.color, 0) }
-        if !f.name.is_empty() {
-            xml_empty_tag(mut w, "a:latin", [xml_attr_str("typeface", f.name)])
-        }
-        xml_end_tag(mut w, "a:rPr")
-    } else {
-        xml_empty_tag(mut w, "a:rPr", rpr_attrs)
-    }
-    chart_write_a_t(mut w, name)
-    xml_end_tag(mut w, "a:r")
+    chart_write_a_r(mut w, name, font)
     xml_end_tag(mut w, "a:p")
 }
 
@@ -652,7 +950,36 @@ priv fn chart_write_tx_pr(mut w: XmlWriter, is_horizontal: bool, font: Option<Ch
     xml_start_tag(mut w, "c:txPr", [])
     chart_write_a_body_pr(mut w, rotation, is_horizontal)
     xml_empty_tag(mut w, "a:lstStyle", [])
-    chart_write_a_p(mut w, font, is_pie)
+    if is_pie {
+        chart_write_a_p_pie(mut w, font)
+    } else {
+        chart_write_a_p_formula(mut w, font)
+    }
+    xml_end_tag(mut w, "c:txPr")
+}
+
+/// Escribe `<c:txPr>` para leyendas de pie (`chart.c: _chart_write_tx_pr_pie`).
+priv fn chart_write_tx_pr_pie(mut w: XmlWriter, is_horizontal: bool, font: Option<ChartFont>) {
+    let rotation = if font is .Some(f) { f.rotation } else { 0 }
+    xml_start_tag(mut w, "c:txPr", [])
+    chart_write_a_body_pr(mut w, rotation, is_horizontal)
+    xml_empty_tag(mut w, "a:lstStyle", [])
+    chart_write_a_p_pie(mut w, font)
+    xml_end_tag(mut w, "c:txPr")
+}
+
+/// Escribe la fuente de las etiquetas de un eje (`chart.c: _chart_write_axis_font`).
+priv fn chart_write_axis_font(mut w: XmlWriter, font: Option<ChartFont>) {
+    let .Some(f) = font else {
+        return
+    }
+    xml_start_tag(mut w, "c:txPr", [])
+    chart_write_a_body_pr(mut w, f.rotation, false)
+    xml_empty_tag(mut w, "a:lstStyle", [])
+    xml_start_tag(mut w, "a:p", [])
+    chart_write_a_p_pr_formula(mut w, font)
+    chart_write_a_end_para_rpr(mut w)
+    xml_end_tag(mut w, "a:p")
     xml_end_tag(mut w, "c:txPr")
 }
 
@@ -875,15 +1202,14 @@ priv fn chart_write_cat_axis(mut w: XmlWriter, mut chart: Chart) {
     chart_write_axis_pos(mut w, chart.x_axis.axis_position, chart.y_axis.reverse)
     chart_write_gridlines(mut w, "c:majorGridlines", chart.x_axis.major_gridlines)
     chart_write_gridlines(mut w, "c:minorGridlines", chart.x_axis.minor_gridlines)
+    chart.x_axis.title.is_horizontal = chart.has_horiz_cat_axis
     chart_write_title(mut w, chart.x_axis.title)
     chart_write_axis_num_format(mut w, chart.x_axis, true, chart.cat_has_num_fmt)
     chart_write_tick_mark(mut w, "c:majorTickMark", chart.x_axis.major_tick_mark)
     chart_write_tick_mark(mut w, "c:minorTickMark", chart.x_axis.minor_tick_mark)
     chart_write_tick_label_pos(mut w, chart.x_axis)
     chart_write_sp_pr(mut w, chart.x_axis.line, chart.x_axis.fill, chart.x_axis.pattern)
-    if chart.x_axis.num_font is .Some(_) {
-        chart_write_tx_pr(mut w, false, chart.x_axis.num_font, false)
-    }
+    chart_write_axis_font(mut w, chart.x_axis.num_font)
     chart_write_cross_axis(mut w, chart.axis_id_2)
     chart_write_crosses(mut w, chart.y_axis)
     xml_empty_tag(mut w, "c:auto", [xml_attr_str("val", "1")])
@@ -913,15 +1239,14 @@ priv fn chart_write_val_axis(mut w: XmlWriter, mut chart: Chart) {
     chart_write_axis_pos(mut w, chart.y_axis.axis_position, chart.x_axis.reverse)
     chart_write_gridlines(mut w, "c:majorGridlines", chart.y_axis.major_gridlines)
     chart_write_gridlines(mut w, "c:minorGridlines", chart.y_axis.minor_gridlines)
+    chart.y_axis.title.is_horizontal = chart.has_horiz_val_axis
     chart_write_title(mut w, chart.y_axis.title)
     chart_write_axis_num_format(mut w, chart.y_axis, false, chart.cat_has_num_fmt)
     chart_write_tick_mark(mut w, "c:majorTickMark", chart.y_axis.major_tick_mark)
     chart_write_tick_mark(mut w, "c:minorTickMark", chart.y_axis.minor_tick_mark)
     chart_write_tick_label_pos(mut w, chart.y_axis)
     chart_write_sp_pr(mut w, chart.y_axis.line, chart.y_axis.fill, chart.y_axis.pattern)
-    if chart.y_axis.num_font is .Some(_) {
-        chart_write_tx_pr(mut w, false, chart.y_axis.num_font, false)
-    }
+    chart_write_axis_font(mut w, chart.y_axis.num_font)
     chart_write_cross_axis(mut w, chart.axis_id_1)
     chart_write_crosses(mut w, chart.x_axis)
     chart_write_cross_between(mut w, chart.x_axis, chart)
@@ -945,15 +1270,14 @@ priv fn chart_write_cat_val_axis(mut w: XmlWriter, mut chart: Chart) {
     chart_write_axis_pos(mut w, chart.x_axis.axis_position, chart.y_axis.reverse)
     chart_write_gridlines(mut w, "c:majorGridlines", chart.x_axis.major_gridlines)
     chart_write_gridlines(mut w, "c:minorGridlines", chart.x_axis.minor_gridlines)
+    chart.x_axis.title.is_horizontal = chart.has_horiz_val_axis
     chart_write_title(mut w, chart.x_axis.title)
     chart_write_axis_num_format(mut w, chart.x_axis, false, chart.cat_has_num_fmt)
     chart_write_tick_mark(mut w, "c:majorTickMark", chart.x_axis.major_tick_mark)
     chart_write_tick_mark(mut w, "c:minorTickMark", chart.x_axis.minor_tick_mark)
     chart_write_tick_label_pos(mut w, chart.x_axis)
     chart_write_sp_pr(mut w, chart.x_axis.line, chart.x_axis.fill, chart.x_axis.pattern)
-    if chart.x_axis.num_font is .Some(_) {
-        chart_write_tx_pr(mut w, false, chart.x_axis.num_font, false)
-    }
+    chart_write_axis_font(mut w, chart.x_axis.num_font)
     chart_write_cross_axis(mut w, chart.axis_id_2)
     chart_write_crosses(mut w, chart.y_axis)
     chart_write_cross_between(mut w, chart.y_axis, chart)
@@ -996,7 +1320,7 @@ priv fn chart_write_disp_units(mut w: XmlWriter, axis: view ChartAxis) {
 
 /// Escribe `<c:gapWidth>` (`chart.c: _chart_write_gap_width`).
 priv fn chart_write_gap_width(mut w: XmlWriter, gap: u16) {
-    if gap != LXW_CHART_DEFAULT_GAP && gap != 0 {
+    if gap != LXW_CHART_DEFAULT_GAP {
         xml_empty_tag(mut w, "c:gapWidth", [xml_attr_int("val", gap.to_i32())])
     }
 }
@@ -1163,12 +1487,41 @@ priv fn chart_write_scatter_chart(mut w: XmlWriter, mut chart: Chart) {
     xml_start_tag(mut w, "c:scatterChart", [])
     chart_write_scatter_style(mut w, chart)
     for i in 0..chart.series_list.len() {
+        if chart.chart_type == ChartType.Scatter && chart.series_list[i].line.is_none() {
+            chart.series_list[i].line = .Some(ChartLine {
+                color: 0,
+                none: true,
+                width: 2.25,
+                dash_type: ChartLineDashType.Solid,
+                transparency: 0,
+            })
+        }
         if chart.series_list.get_view(i) is .Some(s) {
             chart_write_xval_ser(mut w, mut chart, s)
         }
     }
     chart_write_axis_ids(mut w, mut chart)
     xml_end_tag(mut w, "c:scatterChart")
+}
+
+/// Invierte la posición del eje opuesto si el cruce es "max" (`chart.c: _chart_adjust_max_crossing`).
+priv fn chart_adjust_max_crossing(mut chart: Chart) {
+    if chart.x_axis.crossing_max {
+        chart.y_axis.axis_position = match chart.y_axis.axis_position {
+            ChartPosition.Bottom => ChartPosition.Top,
+            ChartPosition.Top => ChartPosition.Bottom,
+            ChartPosition.Left => ChartPosition.Right,
+            ChartPosition.Right => ChartPosition.Left,
+        }
+    }
+    if chart.y_axis.crossing_max {
+        chart.x_axis.axis_position = match chart.x_axis.axis_position {
+            ChartPosition.Bottom => ChartPosition.Top,
+            ChartPosition.Top => ChartPosition.Bottom,
+            ChartPosition.Left => ChartPosition.Right,
+            ChartPosition.Right => ChartPosition.Left,
+        }
+    }
 }
 
 /// Escribe el gráfico radial (`chart.c: _chart_write_radar_chart`).
@@ -1202,13 +1555,13 @@ priv fn chart_write_plot_area(mut w: XmlWriter, mut chart: Chart) {
     if chart.chart_group == ChartType.Pie || chart.chart_group == ChartType.Doughnut {
         chart_write_sp_pr(mut w, chart.plotarea_line, chart.plotarea_fill, chart.plotarea_pattern)
     } else if chart.chart_group == ChartType.Scatter {
+        chart_adjust_max_crossing(mut chart)
         chart_write_cat_val_axis(mut w, mut chart)
         chart.has_horiz_val_axis = true
         chart_write_val_axis(mut w, mut chart)
         chart_write_sp_pr(mut w, chart.plotarea_line, chart.plotarea_fill, chart.plotarea_pattern)
     } else {
-        if chart.x_axis.crossing_max { chart.y_axis.axis_position = match chart.y_axis.axis_position { ChartPosition.Bottom => ChartPosition.Top, ChartPosition.Top => ChartPosition.Bottom, ChartPosition.Left => ChartPosition.Right, ChartPosition.Right => ChartPosition.Left } }
-        if chart.y_axis.crossing_max { chart.x_axis.axis_position = match chart.x_axis.axis_position { ChartPosition.Bottom => ChartPosition.Top, ChartPosition.Top => ChartPosition.Bottom, ChartPosition.Left => ChartPosition.Right, ChartPosition.Right => ChartPosition.Left } }
+        chart_adjust_max_crossing(mut chart)
         chart_write_cat_axis(mut w, mut chart)
         chart_write_val_axis(mut w, mut chart)
         chart_write_d_table(mut w, chart)
