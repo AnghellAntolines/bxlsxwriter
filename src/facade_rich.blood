@@ -1,0 +1,105 @@
+namespace bxlsxwriter
+
+// Fachada pública para cadenas enriquecidas (rich strings).
+
+/// Fragmento de texto con formato opcional dentro de una cadena enriquecida.
+pub struct RichStringPart {
+    priv format: Option<FormatId>,
+    priv text: str,
+}
+
+/// Crea un fragmento de cadena enriquecida sin formato.
+pub fn RichStringPart.new(text: str) -> RichStringPart {
+    RichStringPart {
+        format: .None,
+        text: text.clone(),
+    }
+}
+
+/// Asigna un formato de celda al fragmento.
+pub fn RichStringPart.format(move part: RichStringPart, format: FormatId) -> RichStringPart {
+    part.format = .Some(format)
+    part
+}
+
+/// Cadena enriquecida formada por uno o más fragmentos con formato.
+pub struct RichString {
+    priv parts: Vec<RichStringPart>,
+}
+
+/// Crea una cadena enriquecida vacía.
+pub fn RichString.new() -> RichString {
+    RichString { parts: Vec.new<RichStringPart>() }
+}
+
+/// Añade un fragmento de texto con formato opcional.
+pub fn RichString.part(
+    move rich: RichString,
+    text: str,
+    format: Option<FormatId>,
+) -> RichString {
+    rich.parts.push(RichStringPart { format: format, text: text.clone() })
+    rich
+}
+
+/// Añade un fragmento sin formato.
+pub fn RichString.text(move rich: RichString, text: str) -> RichString {
+    rich.part(text, .None)
+}
+
+/// Añade un fragmento con formato.
+pub fn RichString.styled(move rich: RichString, text: str, format: FormatId) -> RichString {
+    rich.part(text, .Some(format))
+}
+
+/// Convierte los fragmentos públicos en fragmentos del núcleo privado.
+priv fn rich_string_to_core(rich: RichString) -> Vec<RichStringFragment> {
+    let out = Vec.with_capacity<RichStringFragment>(rich.parts.len())
+    for i in 0..rich.parts.len() {
+        let part = rich.parts[i]
+        out.push(RichStringFragment {
+            format: part.format,
+            text: part.text.clone(),
+        })
+    }
+    out
+}
+
+/// Escribe una cadena enriquecida en `(row, col)`.
+pub fn Workbook.write_rich_string(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+    rich: RichString,
+    format: Option<FormatId>,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let fragments = rich_string_to_core(rich)
+    let formats = wb.inner.formats.view_of().to_vec()
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_write_rich_string(
+        mut ws,
+        mut wb.inner.sst,
+        formats.view_of(),
+        r,
+        c,
+        fragments.view_of(),
+        format,
+    )
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al escribir cadena enriquecida en (${row}, ${col})")?
+}
+
+/// Escribe una cadena enriquecida en la celda indicada en notación `A1`.
+pub fn Workbook.write_rich_string_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    a1: str,
+    rich: RichString,
+    format: Option<FormatId>,
+) fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    wb.write_rich_string(sheet, r.to_u64(), c.to_u64(), rich, format)?
+}

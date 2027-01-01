@@ -1,0 +1,97 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para cadenas enriquecidas (`worksheet.c: worksheet_write_rich_string`).
+
+test "rich_string_build_xml replica formato por fragmento y fuente por defecto" {
+    let bold = format_new()
+    format_set_bold(mut bold)
+    let formats: Vec<Format> = [bold]
+    let frags: [RichStringFragment] = [
+        RichStringFragment { format: .None, text: "a" },
+        RichStringFragment { format: .Some(format_id_new(0)), text: "bc" },
+        RichStringFragment { format: .None, text: "defg" },
+    ]
+    let xml = rich_string_build_xml(frags, formats.view_of())
+    let exp = "<r><t>a</t></r><r><rPr><b/><sz val=\"11\"/><color theme=\"1\"/><rFont val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></rPr><t>bc</t></r><r><rPr><sz val=\"11\"/><color theme=\"1\"/><rFont val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></rPr><t>defg</t></r>"
+    assert xml == exp
+}
+
+test "rich_string_build_xml preserva espacios y omite rPr en primer fragmento sin formato" {
+    let bold = format_new()
+    format_set_bold(mut bold)
+    let formats: Vec<Format> = [bold]
+    let frags: [RichStringFragment] = [
+        RichStringFragment { format: .None, text: " a" },
+        RichStringFragment { format: .Some(format_id_new(0)), text: "bc" },
+        RichStringFragment { format: .None, text: "defg " },
+    ]
+    let xml = rich_string_build_xml(frags, formats.view_of())
+    assert xml.starts_with("<r><t xml:space=\"preserve\"> a</t></r>")
+    assert xml.ends_with("<t xml:space=\"preserve\">defg </t></r>")
+}
+
+test "worksheet_write_rich_string valida fragmentos y registra en SST" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let sst = sst_new()
+    let bold = format_new()
+    format_set_bold(mut bold)
+    let formats: Vec<Format> = [bold]
+
+    let empty: [RichStringFragment] = []
+    assert worksheet_write_rich_string(mut ws, mut sst, formats.view_of(), 0, 0, empty, .None) == LxwErrorCode.ParameterValidation
+
+    let one: [RichStringFragment] = [
+        RichStringFragment { format: .None, text: "solo" },
+    ]
+    assert worksheet_write_rich_string(mut ws, mut sst, formats.view_of(), 0, 0, one, .None) == LxwErrorCode.ParameterValidation
+
+    let with_empty: [RichStringFragment] = [
+        RichStringFragment { format: .None, text: "" },
+        RichStringFragment { format: .None, text: "bc" },
+    ]
+    assert worksheet_write_rich_string(mut ws, mut sst, formats.view_of(), 0, 0, with_empty, .None) == LxwErrorCode.ParameterValidation
+
+    let frags: [RichStringFragment] = [
+        RichStringFragment { format: .None, text: "a" },
+        RichStringFragment { format: .Some(format_id_new(0)), text: "bc" },
+    ]
+    assert worksheet_write_rich_string(mut ws, mut sst, formats.view_of(), 0, 0, frags, .None) == LxwErrorCode.NoError
+    assert sst_unique_count(sst) == 1
+    assert sst_string_count(sst) == 1
+    assert sst.elements[0].is_rich
+    if worksheet_find_cell(ws, 0, 0) is .Some(cell) {
+        match cell.value {
+            .StringIndex(idx) => assert idx == 0,
+            _ => assert false,
+        }
+    } else {
+        assert false
+    }
+
+    let sst_xml = std.bytes.Bytes.into_str_lossy(sst_assemble_xml_file(sst))
+    assert sst_xml.contains("<si><r><t>a</t></r><r><rPr><b/><sz val=\"11\"/><color theme=\"1\"/><rFont val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></rPr><t>bc</t></r></si>")
+}
+
+test "worksheet_write_rich_string en modo optimizado usa inlineStr y escapa controles" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    ws.optimize = true
+    let sst = sst_new()
+    let formats = Vec.new<Format>()
+    let frags: [RichStringFragment] = [
+        RichStringFragment { format: .None, text: "a\x01" },
+        RichStringFragment { format: .None, text: "bc" },
+    ]
+    assert worksheet_write_rich_string(mut ws, mut sst, formats.view_of(), 0, 0, frags, .None) == LxwErrorCode.NoError
+    assert sst_unique_count(sst) == 0
+    if worksheet_find_cell(ws, 0, 0) is .Some(cell) {
+        match cell.value {
+            .InlineRichString(xml) => {
+                assert xml.contains("<r><t>a_x0001_</t></r>")
+                assert xml.contains("<t>bc</t>")
+            },
+            _ => assert false,
+        }
+    } else {
+        assert false
+    }
+}

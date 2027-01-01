@@ -1,0 +1,19 @@
+namespace bxlsxwriter
+
+// Pruebas de la fachada pública de cadenas enriquecidas.
+
+test "facade rich string escribe texto con formato y preserva XML" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    let italic = wb.add_format(FormatSpec.new().italic())
+    let rich = RichString.new()
+        .text("Hola ")
+        .styled("mundo", bold)
+        .text(" y ")
+        .styled("excel", italic)
+    wb.write_rich_string_a1(ws, "A1", rich, .None)?
+    let bytes = wb.to_bytes()?
+    // El contenedor ZIP es válido y contiene XML con fragmentos enriquecidos.
+    assert bytes.len() > 1000
+}

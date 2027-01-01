@@ -106,6 +106,91 @@ priv fn worksheet_write_string(
     LxwErrorCode.NoError
 }
 
+/// Fragmento de una cadena enriquecida con formato opcional
+/// (`worksheet.h: struct lxw_rich_string_tuple`).
+priv struct RichStringFragment {
+    priv format: Option<FormatId>,
+    priv text: str,
+}
+
+/// Construye el XML de fragmentos `<r>...</r>` de una cadena enriquecida
+/// (`worksheet.c: worksheet_write_rich_string`).
+priv fn rich_string_build_xml(fragments: [RichStringFragment], formats: [Format]) -> str {
+    let w = xml_writer_with_capacity(128)
+    let default_format = format_new()
+
+    for i in 0..fragments.len() {
+        let frag = fragments[i]
+        xml_start_tag(mut w, "r", [])
+        if frag.format is .Some(fid) {
+            let idx = format_id_u64(fid)
+            if idx < formats.len() {
+                styles_write_rich_font(mut w, formats[idx])
+            }
+        } else if i > 0 {
+            styles_write_rich_font(mut w, default_format)
+        }
+        styles_write_string_fragment(mut w, frag.text)
+        xml_end_tag(mut w, "r")
+    }
+
+    std.bytes.Bytes.into_str_lossy(xml_writer_into_bytes(move w))
+}
+
+/// Escribe una cadena enriquecida en `(row, col)` (`worksheet.c: worksheet_write_rich_string`).
+/// Valida fragmentos no vacíos y al menos dos fragmentos; usa SST o texto enriquecido en línea
+/// según `ws.optimize`.
+priv fn worksheet_write_rich_string(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    formats: [Format],
+    row: Row,
+    col: Col,
+    fragments: [RichStringFragment],
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    for i in 0..fragments.len() {
+        let frag = fragments[i]
+        if frag.text.is_empty() {
+            return LxwErrorCode.ParameterValidation
+        }
+        if frag.format is .Some(fid) && format_id_u64(fid) >= formats.len() {
+            return LxwErrorCode.ParameterValidation
+        }
+    }
+
+    if fragments.len() < 2 {
+        return LxwErrorCode.ParameterValidation
+    }
+
+    let rich_xml = rich_string_build_xml(fragments, formats)
+
+    if utf16_strlen(rich_xml) > LXW_STR_MAX {
+        return LxwErrorCode.MaxStringLengthExceeded
+    }
+
+    if !ws.optimize {
+        let string_id = sst_get_index(mut sst, rich_xml, true)
+        let cell = cell_data_new(row, col, CellValue.StringIndex(string_id.to_u32()), format)
+        worksheet_insert_cell(mut ws, move cell)
+    } else {
+        let text_copy = if has_control_characters(rich_xml) {
+            escape_control_characters(rich_xml)
+        } else {
+            rich_xml
+        }
+        let cell = cell_data_new(row, col, CellValue.InlineRichString(text_copy), format)
+        worksheet_insert_cell(mut ws, move cell)
+    }
+
+    LxwErrorCode.NoError
+}
+
 /// Escribe una fórmula con resultado numérico en `(row, col)` (`worksheet.c: worksheet_write_formula_num`).
 priv fn worksheet_write_formula_num(
     mut ws: WorksheetData,
