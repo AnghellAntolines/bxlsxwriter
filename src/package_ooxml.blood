@@ -88,6 +88,7 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
 
     workbook_prepare_format_properties(mut wb)
     workbook_prepare_defined_names(mut wb)
+    workbook_prepare_tables(mut wb)
 
     LxwErrorCode.NoError
 }
@@ -132,6 +133,19 @@ priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
                 },
             }
         }
+    }
+
+    let table_count: u32 = 0
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                table_count += ws.table_count.to_u32()
+            }
+        }
+    }
+
+    for table_idx in 1..=table_count {
+        content_types_add_table_name(mut ct, "/xl/tables/table${table_idx}.xml")
     }
 
     if sst_string_count(wb.sst) > 0 {
@@ -307,7 +321,28 @@ priv fn write_styles_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCo
     zip_add_or_fail(mut z, "xl/styles.xml", bytes.view_of())?
 }
 
-/// Genera y agrega `xl/worksheets/_rels/sheetN.xml.rels` para hojas con hipervínculos externos
+/// Genera y agrega los archivos `xl/tables/tableN.xml` al paquete ZIP (`packager.c: _write_table_files`).
+priv fn write_table_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    let table_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                for j in 0..ws.tables.len() {
+                    let bytes = table_assemble_xml_file(ws.tables[j])
+                    zip_add_or_fail(
+                        mut z,
+                        "xl/tables/table${table_index}.xml",
+                        bytes.view_of(),
+                    )?
+                    table_index += 1
+                }
+            }
+        }
+    }
+}
+
+/// Genera y agrega `xl/worksheets/_rels/sheetN.xml.rels` para hojas con hipervínculos externos o tablas
 /// (`packager.c: _write_worksheet_rels_file`).
 priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
     let ws_index: u32 = 1
@@ -316,10 +351,19 @@ priv fn write_worksheet_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { L
         if wb.sheets.get_view(i) is .Some(sheet_ref) {
             match sheet_ref {
                 SheetRef.Worksheet(ws) => {
-                    if !ws.external_hyperlinks.is_empty() {
+                    if !ws.external_hyperlinks.is_empty() || !ws.external_table_links.is_empty() {
                         let rels = relationships_new()
                         for j in 0..ws.external_hyperlinks.len() {
                             let rel = ws.external_hyperlinks[j]
+                            relationships_add_worksheet(
+                                mut rels,
+                                rel.rel_type,
+                                rel.target,
+                                rel.target_mode,
+                            )
+                        }
+                        for j in 0..ws.external_table_links.len() {
+                            let rel = ws.external_table_links[j]
                             relationships_add_worksheet(
                                 mut rels,
                                 rel.rel_type,
@@ -420,6 +464,7 @@ priv fn workbook_package(mut wb: WorkbookData) -> std.bytes.Bytes fails { LxwErr
     write_custom_file(mut z, wb)?
     write_theme_file(mut z)?
     write_styles_file(mut z, wb)?
+    write_table_files(mut z, wb)?
     write_worksheet_rels_files(mut z, wb)?
     write_core_file(mut z, wb)?
     write_app_file(mut z, wb)?

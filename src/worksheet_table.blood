@@ -1,0 +1,260 @@
+namespace bxlsxwriter
+
+// Integración de tablas en hojas de cálculo y preparación global del libro.
+// Portado directo desde `upstream/libxlsxwriter/src/worksheet.c`
+// (líneas 1848-1970, 3925-3974 y 9475-9600) y `upstream/libxlsxwriter/src/workbook.c`
+// (líneas 1512-1545 `_prepare_tables`).
+
+/// Escribe una cadena en `(row, col)` usando `Sst` si está disponible o `InlineString` si no se pasó `Sst`.
+priv fn write_table_cell_string(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    use_sst: bool,
+    row: Row,
+    col: Col,
+    text: str,
+    format: Option<FormatId>,
+) -> LxwErrorCode {
+    if use_sst {
+        return worksheet_write_string(mut ws, mut sst, row, col, text, format)
+    }
+
+    if text.is_empty() {
+        if format.is_some() {
+            return worksheet_write_blank(mut ws, row, col, format)
+        }
+        return LxwErrorCode.NoError
+    }
+
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    if utf16_strlen(text) > LXW_STR_MAX {
+        return LxwErrorCode.MaxStringLengthExceeded
+    }
+
+    let text_copy = if has_control_characters(text) {
+        escape_control_characters(text)
+    } else {
+        text.clone()
+    }
+    let cell = cell_data_new(row, col, CellValue.InlineString(text_copy), format)
+    worksheet_insert_cell(mut ws, move cell)
+    LxwErrorCode.NoError
+}
+
+/// Escribe la fórmula `SUBTOTAL` en la fila de totales de una columna de tabla (`worksheet.c: _write_column_function`).
+priv fn write_table_column_function(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    column: TableColumn,
+) {
+    let header_str = match column.header {
+        .Some(h) => h,
+        .None => "",
+    }
+    let formula = table_subtotal_formula(header_str, column.total_function)
+    let _ = worksheet_write_formula_num(mut ws, row, col, formula, column.format, column.total_value)
+}
+
+/// Escribe una fórmula calculada en todas las filas de datos de una columna de tabla (`worksheet.c: _write_column_formula`).
+priv fn write_table_column_formula(
+    mut ws: WorksheetData,
+    first_row: Row,
+    last_row: Row,
+    col: Col,
+    column: TableColumn,
+) {
+    let .Some(formula) = column.formula else { return }
+    for row_u32 in first_row..=last_row {
+        let _ = worksheet_write_formula(mut ws, Row(row_u32), col, formula, column.format)
+    }
+}
+
+/// Aplica el formato de columna a las celdas ya escritas en el rango de datos (`worksheet.c: _update_table_column_format`).
+priv fn update_table_column_format(
+    mut ws: WorksheetData,
+    first_row: Row,
+    last_row: Row,
+    col: Col,
+    format: FormatId,
+) {
+    for row_u32 in first_row..=last_row {
+        if row_find(ws, Row(row_u32)) is .Some(r_idx) {
+            if cell_find(ws.rows[r_idx], col) is .Some(c_idx) {
+                ws.rows[r_idx].cells[c_idx].format = .Some(format)
+            }
+        }
+    }
+}
+
+/// Escribe encabezados, fila de totales, fórmulas de columna y formatos sobre las celdas de la tabla (`worksheet.c: _write_table_column_data`).
+priv fn write_table_column_data(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    use_sst: bool,
+    table: Table,
+) {
+    let first_row = table.first_row
+    let first_col = table.first_col
+    let last_row = table.last_row
+
+    let first_data_row: Row = if !table.no_header_row { Row(first_row + 1) } else { first_row }
+    let last_data_row: Row = if table.total_row { Row(last_row - 1) } else { last_row }
+
+    for i in 0..table.num_cols.to_u64() {
+        let col = Col(first_col + i.to_u16())
+        let column = table.columns[i]
+
+        if !table.no_header_row {
+            if column.header is .Some(h) {
+                let _ = write_table_cell_string(
+                    mut ws,
+                    mut sst,
+                    use_sst,
+                    first_row,
+                    col,
+                    h,
+                    column.header_format,
+                )
+            }
+        }
+
+        if column.total_string is .Some(ts) {
+            let _ = write_table_cell_string(
+                mut ws,
+                mut sst,
+                use_sst,
+                last_row,
+                col,
+                ts,
+                .None,
+            )
+        }
+
+        if column.total_function != TableTotalFunction.None {
+            write_table_column_function(mut ws, last_row, col, column)
+        }
+
+        if column.formula is .Some(_) {
+            write_table_column_formula(mut ws, first_data_row, last_data_row, col, column)
+        }
+
+        if column.format is .Some(fmt) {
+            update_table_column_format(mut ws, first_data_row, last_data_row, col, fmt)
+        }
+    }
+}
+
+/// Implementación común de `worksheet_add_table` con `Sst` opcional.
+priv fn worksheet_add_table_impl(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    use_sst: bool,
+    first_row_in: Row,
+    first_col_in: Col,
+    last_row_in: Row,
+    last_col_in: Col,
+    options: Option<TableOptions>,
+) -> LxwErrorCode {
+    if ws.optimize {
+        return LxwErrorCode.FeatureNotSupported
+    }
+
+    let first_row = first_row_in
+    let last_row = last_row_in
+    if first_row > last_row {
+        let tmp = last_row
+        last_row = first_row
+        first_row = tmp
+    }
+
+    let first_col = first_col_in
+    let last_col = last_col_in
+    if first_col > last_col {
+        let tmp = last_col
+        last_col = first_col
+        first_col = tmp
+    }
+
+    let dim_err = worksheet_check_dimensions(mut ws, last_row, last_col, true, true)
+    if dim_err != LxwErrorCode.NoError {
+        return dim_err
+    }
+
+    let table = table_new(first_row, first_col, last_row, last_col, options) catch {
+        err => return err,
+    }
+
+    write_table_column_data(mut ws, mut sst, use_sst, table)
+
+    ws.tables.push(move table)
+    ws.table_count += 1
+
+    LxwErrorCode.NoError
+}
+
+/// Añade una tabla a la hoja validando rango, opciones y escribiendo sus celdas asociadas (`worksheet.c: worksheet_add_table`).
+priv fn worksheet_add_table(
+    mut ws: WorksheetData,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    options: Option<TableOptions>,
+) -> LxwErrorCode {
+    let dummy_sst = sst_new()
+    worksheet_add_table_impl(mut ws, mut dummy_sst, false, first_row, first_col, last_row, last_col, options)
+}
+
+/// Añade una tabla a la hoja registrando sus cadenas de encabezado y totales en `Sst` (`worksheet.c: worksheet_add_table`).
+priv fn worksheet_add_table_sst(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    options: Option<TableOptions>,
+) -> LxwErrorCode {
+    worksheet_add_table_impl(mut ws, mut sst, true, first_row, first_col, last_row, last_col, options)
+}
+
+/// Asigna `id`, nombre por defecto (`TableN`) y relaciones `../tables/tableN.xml` a todas las tablas de una hoja
+/// (`worksheet.c: lxw_worksheet_prepare_tables`).
+priv fn worksheet_prepare_tables(mut ws: WorksheetData, start_table_id: u32) {
+    ws.external_table_links.clear()
+
+    for i in 0..ws.tables.len() {
+        let tid = start_table_id + i.to_u32()
+
+        ws.external_table_links.push(RelTuple {
+            rel_type: "/table",
+            target: "../tables/table${tid}.xml",
+            target_mode: "",
+        })
+
+        if !ws.tables[i].has_custom_name {
+            table_set_default_name(mut ws.tables[i], "Table${tid}")
+        }
+        table_set_id(mut ws.tables[i], tid)
+    }
+}
+
+/// Recorre las hojas del libro en orden asignando `id` consecutivo 1-based y relaciones de tabla
+/// (`workbook.c: _prepare_tables`).
+priv fn workbook_prepare_tables(mut wb: WorkbookData) {
+    let table_id: u32 = 1
+    for i in 0..wb.sheets.len() {
+        let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>
+            let count = ws.tables.len().to_u32()
+            if count > 0 {
+                worksheet_prepare_tables(mut ws, table_id)
+                table_id += count
+            }
+        })
+    }
+}

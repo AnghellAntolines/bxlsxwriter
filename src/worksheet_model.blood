@@ -278,6 +278,8 @@ priv struct WorksheetData {
     priv embedded_image_props: Vec<WorksheetObjectRef>,
     priv chart_data: Vec<WorksheetObjectRef>,
     priv table_objs: Vec<TableId>,
+    priv tables: Vec<Table>,
+    priv table_count: u16,
     priv comment_objs: Vec<CommentObjRef>,
     priv filter_rules: Vec<FilterRuleRef>,
 
@@ -550,6 +552,8 @@ priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> Worksheet
         embedded_image_props: Vec.new<WorksheetObjectRef>(),
         chart_data: Vec.new<WorksheetObjectRef>(),
         table_objs: Vec.new<TableId>(),
+        tables: Vec.new<Table>(),
+        table_count: 0,
         comment_objs: Vec.new<CommentObjRef>(),
         filter_rules: Vec.new<FilterRuleRef>(),
 

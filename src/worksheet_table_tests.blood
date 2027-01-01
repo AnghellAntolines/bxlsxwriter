@@ -1,0 +1,285 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias e integración end-to-end para tablas en hojas de cálculo (`src/worksheet_table.blood`).
+
+/// Auxiliar de prueba para añadir una tabla a una hoja de `WorkbookData` usando `wb.sst`.
+priv fn test_wb_add_table(
+    mut wb: WorkbookData,
+    id: SheetId,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+    options: Option<TableOptions>,
+) -> LxwErrorCode {
+    let idx = sheet_id_u64(id)
+    let placeholder = SheetRef.Chartsheet(ChartsheetData {
+        name: "",
+        quoted_name: "",
+        index: 0,
+        hidden: false,
+    })
+    let old = wb.sheets.replace(idx, move placeholder) catch {
+        NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+    }
+    match move old {
+        SheetRef.Worksheet(ws) => {
+            let err = worksheet_add_table_sst(mut ws, mut wb.sst, first_row, first_col, last_row, last_col, options)
+            let _ = wb.sheets.replace(idx, SheetRef.Worksheet(move ws))? catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            err
+        },
+        SheetRef.Chartsheet(cs) => {
+            let _ = wb.sheets.replace(idx, SheetRef.Chartsheet(move cs)) catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            LxwErrorCode.ParameterValidation
+        },
+    }
+}
+
+test "worksheet_add_table crea encabezados por defecto y normaliza rango" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+
+    // Rango invertido (2, 2)..(0, 0) -> se normaliza a A1:C3
+    let err = worksheet_add_table(mut ws, 2, 2, 0, 0, .None)
+    assert err == LxwErrorCode.NoError
+    assert ws.table_count == 1
+    assert ws.tables.len() == 1
+    assert ws.tables[0].sqref == "A1:C3"
+    assert ws.tables[0].num_cols == 3
+
+    // Verifica que escribió Column1, Column2, Column3 en la fila 0
+    let .Some(r0) = row_find(ws, 0) else { fail Malformed { at: 0 } }
+    assert ws.rows[r0].cells.len() == 3
+    if ws.rows[r0].cells[0].value is CellValue.InlineString(s0) {
+        assert s0 == "Column1"
+    } else {
+        fail Malformed { at: 0 }
+    }
+    if ws.rows[r0].cells[1].value is CellValue.InlineString(s1) {
+        assert s1 == "Column2"
+    } else {
+        fail Malformed { at: 1 }
+    }
+    if ws.rows[r0].cells[2].value is CellValue.InlineString(s2) {
+        assert s2 == "Column3"
+    } else {
+        fail Malformed { at: 2 }
+    }
+}
+
+test "worksheet_add_table escribe encabezados custom, totales, fórmulas y formato de columna" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let hdr_fmt = format_id_new(2)
+    let col_fmt = format_id_new(3)
+
+    // Pre-escribe datos en B2..B3 (fila 1..2, col 1) para verificar actualización de formato de columna
+    assert worksheet_write_number(mut ws, 1, 1, 10.0, .None) == LxwErrorCode.NoError
+    assert worksheet_write_number(mut ws, 2, 1, 20.0, .None) == LxwErrorCode.NoError
+
+    let col0 = table_column_default()
+    col0.header = .Some("Concepto")
+    col0.header_format = .Some(hdr_fmt)
+    col0.total_string = .Some("Total")
+
+    let col1 = table_column_default()
+    col1.header = .Some("Importe")
+    col1.format = .Some(col_fmt)
+    col1.total_function = TableTotalFunction.Sum
+    col1.total_value = 30.0
+
+    let col2 = table_column_default()
+    col2.header = .Some("Doble")
+    col2.formula = .Some("=[@Importe]*2")
+
+    let opts = table_options_default()
+    opts.name = .Some("Ventas")
+    opts.total_row = true
+    opts.columns = [col0, col1, col2]
+
+    let err = worksheet_add_table(mut ws, 0, 0, 3, 2, .Some(opts))
+    assert err == LxwErrorCode.NoError
+    assert ws.table_count == 1
+    assert ws.tables[0].name == "Ventas"
+    assert ws.tables[0].has_custom_name
+    assert ws.tables[0].filter_sqref == "A1:C3"
+
+    // Encabezados en fila 0
+    let .Some(r0) = row_find(ws, 0) else { fail Malformed { at: 0 } }
+    if ws.rows[r0].cells[0].value is CellValue.InlineString(h0) {
+        assert h0 == "Concepto"
+    } else {
+        fail Malformed { at: 0 }
+    }
+    assert ws.rows[r0].cells[0].format == .Some(hdr_fmt)
+    if ws.rows[r0].cells[1].value is CellValue.InlineString(h1) {
+        assert h1 == "Importe"
+    } else {
+        fail Malformed { at: 1 }
+    }
+
+    // Formato actualizado en datos existentes de col 1
+    let .Some(r1) = row_find(ws, 1) else { fail Malformed { at: 1 } }
+    let .Some(c1_idx) = cell_find(ws.rows[r1], 1) else { fail Malformed { at: 1 } }
+    assert ws.rows[r1].cells[c1_idx].format == .Some(col_fmt)
+
+    // Fórmula expandida en col 2 (filas de datos 1..=2)
+    let .Some(c2_idx) = cell_find(ws.rows[r1], 2) else { fail Malformed { at: 2 } }
+    if ws.rows[r1].cells[c2_idx].value is CellValue.Formula { formula: f_calc, result: res_calc } {
+        assert f_calc == "[[#This Row],Importe]*2"
+        assert res_calc == 0.0
+    } else {
+        fail Malformed { at: 2 }
+    }
+
+    // Fila de totales en fila 3
+    let .Some(r3) = row_find(ws, 3) else { fail Malformed { at: 3 } }
+    if ws.rows[r3].cells[0].value is CellValue.InlineString(t0) {
+        assert t0 == "Total"
+    } else {
+        fail Malformed { at: 3 }
+    }
+    if ws.rows[r3].cells[1].value is CellValue.Formula { formula: f_tot, result: res_tot } {
+        assert f_tot == "SUBTOTAL(109,[Importe])"
+        assert res_tot == 30.0
+    } else {
+        fail Malformed { at: 3 }
+    }
+    assert ws.rows[r3].cells[1].format == .Some(col_fmt)
+}
+
+test "worksheet_add_table rechaza optimize y entradas inválidas" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    assert worksheet_add_table(mut ws, 0, 0, 0, 1, .None) == LxwErrorCode.ParameterValidation
+
+    let bad_opts = table_options_default()
+    bad_opts.name = .Some("1BadName")
+    assert worksheet_add_table(mut ws, 0, 0, 2, 1, .Some(bad_opts)) == LxwErrorCode.ParameterValidation
+
+    ws.optimize = true
+    assert worksheet_add_table(mut ws, 0, 0, 2, 1, .None) == LxwErrorCode.FeatureNotSupported
+}
+
+test "workbook_prepare_tables asigna ids consecutivos, nombres por defecto y relaciones" {
+    let wb = workbook_new("")
+    let s1 = workbook_add_worksheet(mut wb, .Some("Hoja1"))?
+    let s2 = workbook_add_worksheet(mut wb, .Some("Hoja2"))?
+
+    // Dos tablas en Hoja1: una sin nombre (-> Table1) y otra con nombre custom ("CustomTbl")
+    assert test_wb_add_table(mut wb, s1, 0, 0, 2, 1, .None) == LxwErrorCode.NoError
+    let opts2 = table_options_default()
+    opts2.name = .Some("CustomTbl")
+    assert test_wb_add_table(mut wb, s1, 4, 0, 6, 1, .Some(opts2)) == LxwErrorCode.NoError
+
+    // Una tabla en Hoja2 sin nombre (-> id 3, Table3)
+    assert test_wb_add_table(mut wb, s2, 0, 0, 3, 2, .None) == LxwErrorCode.NoError
+
+    workbook_prepare_tables(mut wb)
+
+    if wb.sheets.get_view(0) is .Some(SheetRef.Worksheet(ws1)) {
+        assert ws1.tables.len() == 2
+        assert ws1.tables[0].id == 1
+        assert ws1.tables[0].name == "Table1"
+        assert ws1.tables[1].id == 2
+        assert ws1.tables[1].name == "CustomTbl"
+        assert ws1.external_table_links.len() == 2
+        assert ws1.external_table_links[0].rel_type == "/table"
+        assert ws1.external_table_links[0].target == "../tables/table1.xml"
+        assert ws1.external_table_links[0].target_mode == ""
+        assert ws1.external_table_links[1].target == "../tables/table2.xml"
+    } else {
+        fail Malformed { at: 0 }
+    }
+
+    if wb.sheets.get_view(1) is .Some(SheetRef.Worksheet(ws2)) {
+        assert ws2.tables.len() == 1
+        assert ws2.tables[0].id == 3
+        assert ws2.tables[0].name == "Table3"
+        assert ws2.external_table_links.len() == 1
+        assert ws2.external_table_links[0].target == "../tables/table3.xml"
+    } else {
+        fail Malformed { at: 1 }
+    }
+}
+
+test "worksheet_assemble_xml_file y workbook_package emiten tableParts, rels, content_types y tableN.xml" {
+    let wb = workbook_new("")
+    let s1 = workbook_add_worksheet(mut wb, .Some("Datos"))?
+
+    // Añade un hyperlink externo primero (rId1) y dos tablas después (rId2, rId3)
+    let idx = sheet_id_u64(s1)
+    let placeholder = SheetRef.Chartsheet(ChartsheetData {
+        name: "",
+        quoted_name: "",
+        index: 0,
+        hidden: false,
+    })
+    let old = wb.sheets.replace(idx, move placeholder)?
+    if move old is SheetRef.Worksheet(ws) {
+        assert worksheet_write_url_opt(mut ws, mut wb.sst, 0, 0, "https://example.org", .None, .None, .None) == LxwErrorCode.NoError
+        assert worksheet_add_table_sst(mut ws, mut wb.sst, 2, 0, 4, 1, .None) == LxwErrorCode.NoError
+        let opts = table_options_default()
+        opts.name = .Some("Resumen")
+        assert worksheet_add_table_sst(mut ws, mut wb.sst, 6, 0, 8, 1, .Some(opts)) == LxwErrorCode.NoError
+        let _ = wb.sheets.replace(idx, SheetRef.Worksheet(move ws))?
+    }
+
+    let pkg = workbook_package(mut wb) catch {
+        _ => fail Malformed { at: 0 }
+    }
+    let bytes = pkg.view_of()
+    assert has_pk_zip_signature(bytes)
+
+    // Entradas en el ZIP (nombres de archivo en cabecera local/directorio central)
+    assert zip_bytes_contains(bytes, "xl/tables/table1.xml")
+    assert zip_bytes_contains(bytes, "xl/tables/table2.xml")
+    assert zip_bytes_contains(bytes, "xl/worksheets/_rels/sheet1.xml.rels")
+
+    // Content Types override para ambas tablas
+    let ct = content_types_new()
+    content_types_add_table_name(mut ct, "/xl/tables/table1.xml")
+    content_types_add_table_name(mut ct, "/xl/tables/table2.xml")
+    let ct_xml = std.text.from_utf8_slice(content_types_assemble_xml_file(ct).view_of())?
+    assert ct_xml.contains("/xl/tables/table1.xml")
+    assert ct_xml.contains("/xl/tables/table2.xml")
+    assert ct_xml.contains("spreadsheetml.table+xml")
+
+    // Verifica que el XML de la hoja tiene <tableParts count="2"><tablePart r:id="rId2"/><tablePart r:id="rId3"/></tableParts>
+    // y que sheet1.xml.rels tiene rId1 (hyperlink) seguido de rId2 y rId3 (tablas)
+    let placeholder2 = SheetRef.Chartsheet(ChartsheetData {
+        name: "",
+        quoted_name: "",
+        index: 0,
+        hidden: false,
+    })
+    let old2 = wb.sheets.replace(0, move placeholder2)?
+    if move old2 is SheetRef.Worksheet(ws_after) {
+        let rels = relationships_new()
+        for j in 0..ws_after.external_hyperlinks.len() {
+            let rel = ws_after.external_hyperlinks[j]
+            relationships_add_worksheet(mut rels, rel.rel_type, rel.target, rel.target_mode)
+        }
+        for j in 0..ws_after.external_table_links.len() {
+            let rel = ws_after.external_table_links[j]
+            relationships_add_worksheet(mut rels, rel.rel_type, rel.target, rel.target_mode)
+        }
+        let rels_xml = std.text.from_utf8_slice(relationships_assemble_xml_file(rels).view_of())?
+        assert rels_xml.contains("Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/table\" Target=\"../tables/table1.xml\"")
+        assert rels_xml.contains("Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/table\" Target=\"../tables/table2.xml\"")
+
+        let t1_xml = std.text.from_utf8_slice(table_assemble_xml_file(ws_after.tables[0]).view_of())?
+        assert t1_xml.contains("id=\"1\" name=\"Table1\" displayName=\"Table1\"")
+        let t2_xml = std.text.from_utf8_slice(table_assemble_xml_file(ws_after.tables[1]).view_of())?
+        assert t2_xml.contains("id=\"2\" name=\"Resumen\" displayName=\"Resumen\"")
+
+        let formats = wb.formats.view_of().to_vec()
+        ws_after.rel_count = 0
+        let sheet_xml = worksheet_assemble_xml_file(mut ws_after, formats.view_of())
+        let sheet_str = std.text.from_utf8_slice(sheet_xml.view_of())?
+        assert sheet_str.contains("<tableParts count=\"2\"><tablePart r:id=\"rId2\"/><tablePart r:id=\"rId3\"/></tableParts>")
+    } else {
+        fail Malformed { at: 1 }
+    }
+}

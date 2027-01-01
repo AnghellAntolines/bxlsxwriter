@@ -386,8 +386,16 @@ priv fn write_picture(mut w: XmlWriter, mut ws: WorksheetData) {
 
 /// Escribe el elemento `<tableParts count="...">...</tableParts>` si hay tablas en la hoja
 /// (`worksheet.c: _worksheet_write_table_parts`, `_worksheet_write_table_part`).
+/// Usa `ws.tables.len()` como fuente principal (y conserva compatibilidad con `ws.table_objs`
+/// para pruebas unitarias aisladas de ensamblado).
 priv fn write_table_parts(mut w: XmlWriter, mut ws: WorksheetData) {
-    let count = ws.table_objs.len()
+    let count = if !ws.tables.is_empty() {
+        ws.tables.len()
+    } else if ws.table_count > 0 {
+        ws.table_count.to_u64()
+    } else {
+        ws.table_objs.len()
+    }
     if count == 0 {
         return
     }
@@ -396,7 +404,7 @@ priv fn write_table_parts(mut w: XmlWriter, mut ws: WorksheetData) {
     attrs.push(xml_attr_int("count", count.to_i32()))
     xml_start_tag(mut w, "tableParts", attrs)
 
-    for _table_id in ws.table_objs {
+    for _i in 0..count {
         ws.rel_count += 1
         let r_id = "rId${ws.rel_count}"
         let part_attrs = Vec.with_capacity(1)

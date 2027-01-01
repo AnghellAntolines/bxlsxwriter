@@ -59,7 +59,7 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 | Archivo C (`upstream`) | Líneas C | Módulo destino (`src/`) | Responsabilidad principal | Estado | Notas de rendimiento en Blood |
 |---|---:|---|---|---|---|
-| `src/table.c` | 305 | `src/table.blood` | Tablas de Excel (`xl/tables/table*.xml`) | `[x] Portado` | F3-01/F3-02: modelo de tabla/columnas, estilos builtin, totales y XML exacto; pruebas en `table_tests.blood`. Integración en hoja/paquete pendiente F3-03/F3-21 |
+| `src/table.c` | 305 | `src/table.blood`, `src/worksheet_table.blood` | Tablas de Excel (`xl/tables/table*.xml`) | `[x] Portado` | F3-01/F3-02/F3-03: modelo, XML, integración en hoja (`worksheet_add_table`, celdas de encabezado/totales/fórmulas, `tableParts`), preparación de libro y empaquetado; validado dorado `table01` con `scripts/compare_xlsx.py` |
 | `src/drawing.c` | 967 | `src/drawing.blood` | Dibujos e imágenes (`xl/drawings/drawing*.xml`) | `[ ] Pendiente` | Cero copias en buffers de imagen |
 | `src/comment.c` | 444 | `src/comment.blood` | Comentarios de celda (`xl/comments*.xml`) | `[x] Portado` | F3-07: modelo y XML exacto de comentarios; pruebas en `comment_tests.blood`. Integración hoja/VML/paquete pendiente |
 | `src/vml.c` | 1,063 | `src/vml.blood` | VML heredado para comentarios y botones (`xl/drawings/vmlDrawing*.vml`) | `[x] Portado` | F3-08/F3-09: modelo VML completo y XML de botones/comentarios/imágenes; pruebas en `vml_tests.blood`. Integración hoja/paquete pendiente |
@@ -98,6 +98,7 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 - **2027-01-01**: Creación inicial de `bxlsxwriter`, clonado de `upstream/libxlsxwriter` `v1.2.5` (34,552 líneas C), estructura de carpetas, documentación (`AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `PORT_REGISTRY.md`) y medidores comparativos (`bench/`).
 - **2027-01-01**: Se añade `PLAN_MIGRACION.md` con la cola de lotes cortos (F0–F5), reglas de tamaño para IAs pequeñas, contratos congelados, arquitectura destino de archivos y diseño de la fachada amigable. Sin cambios de código todavía.
+- **2027-01-01 — F3-03**: Integración end-to-end de tablas en hoja y paquete OOXML; prueba dorada REAL `table01` coincide con upstream. 272 pruebas en verde.
 - **2027-01-01 — F3-09/F3-20b**: Completado VML (ensamblado y writers restantes) y portados `rich_value_rel`, `rich_value_structure`, `rich_value_types`; 267 pruebas en verde.
 - **2027-01-01 — Fase 3 (parcial)**: Portados `table.c`, `comment.c`, `metadata.c`, `rich_value.c` y primera mitad de `vml.c`; auditados los archivos dejados por los agentes interrumpidos (correcciones de sintaxis/ownership en `comment.blood`/`table.blood`, lint limpio). 254 pruebas en verde.
 - **2027-01-01 — Fase 4 (fachada básica)**: F4-01 y F4-02: `Workbook` real sobre `WorkbookData`, IDs públicos movidos a fachada, `FormatSpec`/`Color`/`Align`/`BorderStyle`/`Pattern`, escritura de celdas/fórmulas/URLs, layout/vista, `to_bytes` y `save` a disco. 233 pruebas en verde y `pub` solo en `src/facade*.blood`. Pendientes fachada de tablas/validación/condicional/gráficos y ejemplos (F4-05..F4-08).
