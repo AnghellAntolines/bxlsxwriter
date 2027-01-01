@@ -1,0 +1,113 @@
+namespace bxlsxwriter
+
+// Fachada pública para botones de formulario VML.
+
+/// Especificación fluida de un botón de formulario.
+pub struct ButtonSpec {
+    priv caption: Option<str>,
+    priv macro: Option<str>,
+    priv description: Option<str>,
+    priv width: u16,
+    priv height: u16,
+    priv x_scale: f64,
+    priv y_scale: f64,
+    priv x_offset: i32,
+    priv y_offset: i32,
+}
+
+/// Crea una especificación de botón con valores por defecto (64x20 px).
+pub fn ButtonSpec.new() -> ButtonSpec {
+    ButtonSpec {
+        caption: .None,
+        macro: .None,
+        description: .None,
+        width: 0,
+        height: 0,
+        x_scale: 1.0,
+        y_scale: 1.0,
+        x_offset: 0,
+        y_offset: 0,
+    }
+}
+
+/// Define el texto visible del botón.
+pub fn ButtonSpec.caption(move spec: ButtonSpec, caption: str) -> ButtonSpec {
+    spec.caption = .Some(caption.clone())
+    spec
+}
+
+/// Define la macro asociada al botón (sin prefijo `[0]!`).
+pub fn ButtonSpec.macro(move spec: ButtonSpec, macro_name: str) -> ButtonSpec {
+    spec.macro = .Some(macro_name.clone())
+    spec
+}
+
+/// Define el texto alternativo (`alt`) del botón.
+pub fn ButtonSpec.description(move spec: ButtonSpec, description: str) -> ButtonSpec {
+    spec.description = .Some(description.clone())
+    spec
+}
+
+/// Define el tamaño explícito en píxeles.
+pub fn ButtonSpec.size(move spec: ButtonSpec, width: u16, height: u16) -> ButtonSpec {
+    spec.width = width
+    spec.height = height
+    spec
+}
+
+/// Define la escala del botón.
+pub fn ButtonSpec.scale(move spec: ButtonSpec, x: f64, y: f64) -> ButtonSpec {
+    spec.x_scale = x
+    spec.y_scale = y
+    spec
+}
+
+/// Define el desplazamiento en píxeles dentro de la celda.
+pub fn ButtonSpec.offset(move spec: ButtonSpec, x: i32, y: i32) -> ButtonSpec {
+    spec.x_offset = x
+    spec.y_offset = y
+    spec
+}
+
+/// Convierte la especificación pública a opciones del núcleo.
+priv fn button_spec_to_options(spec: ButtonSpec) -> ButtonOptions {
+    ButtonOptions {
+        caption: spec.caption.clone(),
+        macro: spec.macro.clone(),
+        description: spec.description.clone(),
+        width: spec.width,
+        height: spec.height,
+        x_scale: spec.x_scale,
+        y_scale: spec.y_scale,
+        x_offset: spec.x_offset,
+        y_offset: spec.y_offset,
+    }
+}
+
+/// Inserta un botón de formulario en `(row, col)`.
+pub fn Workbook.insert_button(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+    spec: ButtonSpec,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let opts = button_spec_to_options(spec)
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_insert_button_opt(mut ws, r, c, .Some(opts))
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al insertar botón en (${row}, ${col})")?
+}
+
+/// Inserta un botón de formulario en la celda indicada en notación `A1`.
+pub fn Workbook.insert_button_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    a1: str,
+    spec: ButtonSpec,
+) fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    wb.insert_button(sheet, r.to_u64(), c.to_u64(), spec)?
+}

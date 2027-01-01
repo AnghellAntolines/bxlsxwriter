@@ -1,0 +1,74 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias para botones de formulario VML (`worksheet_insert_button`).
+
+test "worksheet_insert_button crea boton por defecto con posicion y macro" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    assert worksheet_insert_button(mut ws, 1, 2) == LxwErrorCode.NoError
+    assert ws.has_vml
+    assert ws.has_buttons
+    assert ws.num_buttons == 1
+    assert ws.button_objs.len() == 1
+    assert ws.rows.is_empty()
+    assert ws.dim_rowmin == LXW_ROW_MAX
+
+    let b = ws.button_objs[0]
+    assert b.row == 1 && b.col == 2
+    assert b.start_row == 1 && b.start_col == 2
+    assert b.width == 64 && b.height == 20
+    assert b.x_offset == 0 && b.y_offset == 0
+    assert b.name is .Some(n) && n == "Button 1"
+    assert b.macro_name is .Some(m) && m == "[0]!Button1_Click"
+    assert b.text.is_none()
+    // En C2: col_abs=128px, row_abs=20px; anchor a D3.
+    assert b.col_absolute == 128 && b.row_absolute == 20
+    assert b.from.col == 2 && b.from.row == 1
+    assert b.to.col == 3 && b.to.row == 2
+}
+
+test "worksheet_insert_button_opt aplica opciones y numera botones" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let opts = ButtonOptions {
+        caption: .Some("my text"),
+        macro: .Some("my_macro"),
+        description: .Some("Alt"),
+        width: 100,
+        height: 40,
+        x_scale: 2.0,
+        y_scale: 1.5,
+        x_offset: 4,
+        y_offset: 3,
+    }
+    assert worksheet_insert_button_opt(mut ws, 3, 1, .Some(opts)) == LxwErrorCode.NoError
+    assert worksheet_insert_button(mut ws, 4, 4) == LxwErrorCode.NoError
+    assert ws.num_buttons == 2
+
+    let b1 = ws.button_objs[0]
+    assert b1.name is .Some(n) && n == "my text"
+    assert b1.macro_name is .Some(m) && m == "[0]!my_macro"
+    assert b1.text is .Some(t) && t == "Alt"
+    assert b1.width == 200 && b1.height == 60
+    assert b1.x_offset == 4 && b1.y_offset == 3
+    assert b1.start_col == 1 && b1.start_row == 3
+    assert b1.col_absolute == 64 + 4 && b1.row_absolute == 60 + 3
+
+    let b2 = ws.button_objs[1]
+    assert b2.name is .Some(n2) && n2 == "Button 2"
+    assert b2.macro_name is .Some(m2) && m2 == "[0]!Button2_Click"
+}
+
+test "worksheet_insert_button valida limites sin actualizar dimensiones" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    assert worksheet_insert_button(mut ws, LXW_ROW_MAX - 1, LXW_COL_MAX - 1) == LxwErrorCode.NoError
+    assert ws.dim_rowmin == LXW_ROW_MAX
+    assert ws.dim_colmin == LXW_COL_MAX
+    assert ws.button_objs.len() == 1
+}
+
+test "fachada insert_button_a1 genera VML valido" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    wb.insert_button_a1(ws, "C2", ButtonSpec.new().caption("Enviar").macro("macro_enviar"))?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 1000
+}

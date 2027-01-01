@@ -272,6 +272,7 @@ priv struct WorksheetData {
     priv table_count: u16,
     priv comment_objs: Vec<CommentObj>,
     priv vml_comment_objs: Vec<VmlObj>,
+    priv button_objs: Vec<VmlObj>,
     priv filter_rules: Vec<Option<FilterRuleObj>>,
 
     priv drawing_rel_ids: Map<str, u32>,
@@ -564,6 +565,7 @@ priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> Worksheet
         table_count: 0,
         comment_objs: Vec.new<CommentObj>(),
         vml_comment_objs: Vec.new<VmlObj>(),
+        button_objs: Vec.new<VmlObj>(),
         filter_rules: Vec.new<Option<FilterRuleObj>>(),
 
         drawing_rel_ids: Map.new<str, u32>(),

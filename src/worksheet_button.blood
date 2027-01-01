@@ -1,0 +1,134 @@
+namespace bxlsxwriter
+
+// Inserción de botones de formulario VML en hojas de cálculo.
+// Portado directo desde `upstream/libxlsxwriter/src/worksheet.c`
+// (líneas 3239-3329 `_get_button_params` y 11690-11728 `worksheet_insert_button`).
+
+/// Opciones de un botón de formulario (`worksheet.h: struct lxw_button_options`).
+priv struct ButtonOptions {
+    priv caption: Option<str>,
+    priv macro: Option<str>,
+    priv description: Option<str>,
+    priv width: u16,
+    priv height: u16,
+    priv x_scale: f64,
+    priv y_scale: f64,
+    priv x_offset: i32,
+    priv y_offset: i32,
+}
+
+/// Crea opciones de botón con valores por defecto (64x20 px, escala 1).
+priv fn button_options_default() -> ButtonOptions {
+    ButtonOptions {
+        caption: .None,
+        macro: .None,
+        description: .None,
+        width: 0,
+        height: 0,
+        x_scale: 1.0,
+        y_scale: 1.0,
+        x_offset: 0,
+        y_offset: 0,
+    }
+}
+
+/// Calcula los parámetros y el nombre/macro por defecto de un botón
+/// (`worksheet.c: _get_button_params`).
+priv fn get_button_params(
+    mut button: VmlObj,
+    button_number: u16,
+    options: Option<ButtonOptions>,
+) {
+    let x_offset: i32 = 0
+    let y_offset: i32 = 0
+    let height: u32 = LXW_DEF_ROW_HEIGHT_PIXELS
+    let width: u32 = LXW_DEF_COL_WIDTH_PIXELS
+    let x_scale: f64 = 1.0
+    let y_scale: f64 = 1.0
+    let has_caption = false
+    let has_macro = false
+
+    if options is .Some(opts) {
+        if opts.width > 0 {
+            width = opts.width.to_u32()
+        }
+        if opts.height > 0 {
+            height = opts.height.to_u32()
+        }
+        if opts.x_scale > 0.0 {
+            x_scale = opts.x_scale
+        }
+        if opts.y_scale > 0.0 {
+            y_scale = opts.y_scale
+        }
+        if opts.x_offset != 0 {
+            x_offset = opts.x_offset
+        }
+        if opts.y_offset != 0 {
+            y_offset = opts.y_offset
+        }
+        if opts.caption is .Some(cap) {
+            button.name = .Some(cap.clone())
+            has_caption = true
+        }
+        if opts.macro is .Some(mac) {
+            button.macro_name = .Some("[0]!${mac}")
+            has_macro = true
+        }
+        if opts.description is .Some(desc) {
+            button.text = .Some(desc.clone())
+        }
+    }
+
+    if !has_caption {
+        button.name = .Some("Button ${button_number}")
+    }
+    if !has_macro {
+        button.macro_name = .Some("[0]!Button${button_number}_Click")
+    }
+
+    let scaled_w = (0.5 + x_scale * width.to_f64()).to_u32()
+    let scaled_h = (0.5 + y_scale * height.to_f64()).to_u32()
+    button.width = scaled_w
+    button.height = scaled_h
+    button.start_col = button.col
+    button.start_row = button.row
+    button.x_offset = x_offset
+    button.y_offset = y_offset
+}
+
+/// Inserta un botón en `(row, col)` con opciones (`worksheet.c: worksheet_insert_button`).
+priv fn worksheet_insert_button_opt(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    options: Option<ButtonOptions>,
+) -> LxwErrorCode {
+    let err = worksheet_check_dimensions(mut ws, row, col, true, true)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let button = vml_obj_new()
+    button.row = row
+    button.col = col
+
+    get_button_params(mut button, 1 + ws.num_buttons, options)
+    worksheet_position_vml_object(ws, mut button)
+
+    ws.has_vml = true
+    ws.has_buttons = true
+    ws.num_buttons += 1
+    ws.button_objs.push(move button)
+
+    LxwErrorCode.NoError
+}
+
+/// Inserta un botón en `(row, col)` con opciones por defecto (`worksheet.c: worksheet_insert_button`).
+priv fn worksheet_insert_button(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+) -> LxwErrorCode {
+    worksheet_insert_button_opt(mut ws, row, col, .None)
+}

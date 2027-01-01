@@ -511,6 +511,11 @@ priv fn write_vml_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode
                             vml.comment_objs.push(move obj)
                         }
                     }
+                    for j in 0..ws.button_objs.len() {
+                        if ws.button_objs.get_cloned(j) is .Some(obj) {
+                            vml.button_objs.push(move obj)
+                        }
+                    }
                     vml.vml_shape_id = ws.vml_shape_id
                     vml.comment_display_default = ws.comment_display_default
                     vml.vml_data_id_str = ws.vml_data_id_str.clone()
