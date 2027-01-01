@@ -231,6 +231,267 @@ priv fn write_cell(
     }
 }
 
+/// Crea un marcador de estilo para resolver el `xf_index` al ensamblar la hoja
+/// (equivalente a la asignación diferida de `lxw_format_get_xf_index` en C).
+priv fn optimize_format_marker(fid: FormatId) -> str {
+    let s = "\x01F"
+    std.text.push_u64(mut s, format_id_u64(fid))
+    s.push("\x01")
+    s
+}
+
+/// Resuelve el formato efectivo de una celda optimizada (`cell` > fila > columna).
+priv fn optimize_cell_format(
+    ws: WorksheetData,
+    cell: CellData,
+    row_format: Option<FormatId>,
+) -> Option<FormatId> {
+    if cell.format is .Some(fid) {
+        return .Some(fid)
+    }
+    if row_format is .Some(fid) {
+        return .Some(fid)
+    }
+    let cidx: u64 = cell.col_num.to_u64()
+    if cidx < ws.col_formats.len() {
+        if ws.col_formats[cidx] is .Some(fid) {
+            return .Some(fid)
+        }
+    }
+    .None
+}
+
+/// Escribe `<row ...>` en modo optimizado sin `spans` y con marcador de estilo
+/// (`worksheet.c: _write_row` y `lxw_worksheet_write_single_row`).
+priv fn write_row_optimized(mut w: XmlWriter, ws: WorksheetData, row: RowData) {
+    let height = if row.height_changed { row.height } else { ws.default_row_height }
+    let attrs = Vec.with_capacity<XmlAttr>(10)
+    attrs.push(xml_attr_int("r", (row.row_num + 1).to_i32()))
+
+    if row.format is .Some(fid) {
+        attrs.push(xml_attr_str("s", optimize_format_marker(fid)))
+        attrs.push(xml_attr_str("customFormat", "1"))
+    }
+
+    if height != LXW_DEF_ROW_HEIGHT {
+        attrs.push(xml_attr_dbl("ht", height))
+    }
+    if row.hidden {
+        attrs.push(xml_attr_str("hidden", "1"))
+    }
+    if height != LXW_DEF_ROW_HEIGHT {
+        attrs.push(xml_attr_str("customHeight", "1"))
+    }
+    if row.level != 0 {
+        attrs.push(xml_attr_int("outlineLevel", row.level.to_i32()))
+    }
+    if row.collapsed {
+        attrs.push(xml_attr_str("collapsed", "1"))
+    }
+    if ws.excel_version == 2010 {
+        attrs.push(xml_attr_str("x14ac:dyDescent", "0.25"))
+    }
+
+    if !row.data_changed {
+        xml_empty_tag(mut w, "row", attrs)
+    } else {
+        xml_start_tag(mut w, "row", attrs)
+    }
+}
+
+/// Escribe una celda XML en modo optimizado con marcador de estilo para resolver al final
+/// (`worksheet.c: _write_cell`).
+priv fn write_cell_optimized(
+    mut w: XmlWriter,
+    ws: WorksheetData,
+    cell: CellData,
+    row_format: Option<FormatId>,
+) {
+    let range = rowcol_to_cell(cell.row_num, cell.col_num)
+    let effective = optimize_cell_format(ws, cell, row_format)
+
+    let attrs = Vec.with_capacity<XmlAttr>(4)
+    attrs.push(xml_attr_str("r", range))
+    if effective is .Some(fid) {
+        attrs.push(xml_attr_str("s", optimize_format_marker(fid)))
+    }
+
+    match cell.value {
+        CellValue.Number(val) => {
+            xml_start_tag(mut w, "c", attrs)
+            xml_data_element(mut w, "v", format_dbl(val), [])
+            xml_end_tag(mut w, "c")
+        },
+        CellValue.StringIndex(sid) => {
+            attrs.push(xml_attr_str("t", "s"))
+            xml_start_tag(mut w, "c", attrs)
+            let val = ""
+            std.text.push_u64(mut val, sid.to_u64())
+            xml_data_element(mut w, "v", val, [])
+            xml_end_tag(mut w, "c")
+        },
+        CellValue.InlineString(text) => {
+            attrs.push(xml_attr_str("t", "inlineStr"))
+            xml_start_tag(mut w, "c", attrs)
+            xml_start_tag(mut w, "is", [])
+            let len = text.len()
+            let preserve = len > 0
+                && (is_ascii_whitespace(text.byte(0)) || is_ascii_whitespace(text.byte(len - 1)))
+            if preserve {
+                xml_data_element(mut w, "t", text, [xml_attr_str("xml:space", "preserve")])
+            } else {
+                xml_data_element(mut w, "t", text, [])
+            }
+            xml_end_tag(mut w, "is")
+            xml_end_tag(mut w, "c")
+        },
+        CellValue.InlineRichString(rich_xml) => {
+            attrs.push(xml_attr_str("t", "inlineStr"))
+            xml_start_tag(mut w, "c", attrs)
+            xml_start_tag(mut w, "is", [])
+            w.buf.push_str(rich_xml)
+            xml_end_tag(mut w, "is")
+            xml_end_tag(mut w, "c")
+        },
+        CellValue.Formula { formula, result } => {
+            xml_start_tag(mut w, "c", attrs)
+            write_formula_num_cell(mut w, formula, result)
+            xml_end_tag(mut w, "c")
+        },
+        CellValue.FormulaStr { formula, result } => {
+            attrs.push(xml_attr_str("t", "str"))
+            xml_start_tag(mut w, "c", attrs)
+            write_formula_str_cell(mut w, formula, result)
+            xml_end_tag(mut w, "c")
+        },
+        CellValue.Blank => {
+            if cell.format.is_some() {
+                xml_empty_tag(mut w, "c", attrs)
+            }
+        },
+        CellValue.Boolean(b) => {
+            attrs.push(xml_attr_str("t", "b"))
+            xml_start_tag(mut w, "c", attrs)
+            write_boolean_cell(mut w, b)
+            xml_end_tag(mut w, "c")
+        },
+        CellValue.ArrayFormula { formula, range: arr_range, result, is_dynamic } => {
+            if is_dynamic {
+                attrs.push(xml_attr_str("cm", "1"))
+            }
+            xml_start_tag(mut w, "c", attrs)
+            write_array_formula_num_cell(mut w, cell.row_num, cell.col_num, formula, arr_range, result)
+            xml_end_tag(mut w, "c")
+        },
+        CellValue.Error(err_num) => {
+            attrs.push(xml_attr_str("t", "e"))
+            attrs.push(xml_attr_dbl("vm", err_num.to_f64()))
+            xml_start_tag(mut w, "c", attrs)
+            write_error_cell(mut w)
+            xml_end_tag(mut w, "c")
+        },
+        CellValue.HyperlinkUrl { .. }
+        | CellValue.HyperlinkInternal { .. }
+        | CellValue.HyperlinkExternal { .. }
+        | CellValue.Comment { .. } => {},
+    }
+}
+
+/// Vuelca la fila activa al buffer XML optimizado y registra los formatos usados
+/// (`worksheet.c: lxw_worksheet_write_single_row`).
+priv fn worksheet_flush_optimize_row(mut ws: WorksheetData, row: RowData) {
+    if !(row.row_changed || row.data_changed) {
+        return
+    }
+
+    if row.data_changed {
+        if row.format is .Some(fid) {
+            ws.optimize_used_formats.push(fid)
+        }
+        for i in 0..row.cells.len() {
+            let cell = row.cells[i]
+            if optimize_cell_format(ws, cell, row.format) is .Some(fid) {
+                ws.optimize_used_formats.push(fid)
+            }
+        }
+    } else if row.format is .Some(fid) {
+        ws.optimize_used_formats.push(fid)
+    }
+
+    let w = xml_writer_with_capacity(128)
+    write_row_optimized(mut w, ws, row)
+    if row.data_changed {
+        let cells = row.cells.view_of()
+        for c_idx in 0..cells.len() {
+            write_cell_optimized(mut w, ws, cells[c_idx], row.format)
+        }
+        xml_end_tag(mut w, "row")
+    }
+
+    let bytes = xml_writer_into_bytes(move w)
+    ws.optimize_rows_xml.push_bytes(bytes.view_of())
+}
+
+/// Finaliza el streaming volcando la última fila activa (`packager.c: _write_worksheet_files`).
+priv fn worksheet_optimize_finalize(mut ws: WorksheetData) {
+    if !ws.optimize {
+        return
+    }
+    let .Some(row) = ws.optimize_row else {
+        return
+    }
+    if !(row.row_changed || row.data_changed) {
+        return
+    }
+    let row_num = row.row_num
+    let old = std.mem.replace(mut ws.optimize_row, .None)
+    if old is .Some(rv) {
+        worksheet_flush_optimize_row(mut ws, rv)
+    }
+    ws.optimize_row = .Some(row_data_new(row_num))
+}
+
+/// Resuelve los marcadores de estilo de las filas optimizadas usando los `Format` finales.
+priv fn optimize_resolve_rows_xml(raw: [u8], formats: [Format]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let len = raw.len()
+    let i: u64 = 0
+    while i < len {
+        if i + 6 < len
+            && raw[i] == 32
+            && raw[i + 1] == 115
+            && raw[i + 2] == 61
+            && raw[i + 3] == 34
+            && raw[i + 4] == 1
+            && raw[i + 5] == 70
+        {
+            let j = i + 6
+            let id: u64 = 0
+            while j < len && raw[j] >= 48 && raw[j] <= 57 {
+                id = id * 10 + (raw[j] - 48).to_u64()
+                j += 1
+            }
+            if j < len && raw[j] == 1 && j + 1 < len && raw[j + 1] == 34 {
+                let xf: i32 = if id < formats.len() {
+                    format_xf_index(formats[id])
+                } else {
+                    0
+                }
+                if xf != 0 {
+                    out.push_str(" s=\"")
+                    out.push_i64(xf.to_i64())
+                    out.push_byte(34)
+                }
+                i = j + 2
+                continue
+            }
+        }
+        out.push_byte(raw[i])
+        i += 1
+    }
+    out
+}
+
 /// Calcula el atributo `spans` (`min_col:max_col` base-1) para el bloque de 16 filas que comienza en `start_idx`
 /// (`worksheet.c: _calculate_spans`).
 priv fn calculate_spans(rows: [RowData], start_idx: u64) -> (str, i32) {

@@ -207,6 +207,27 @@ priv fn worksheet_set_row_opt(
         ws.outline_row_level = level
     }
 
+    if ws.optimize {
+        if !worksheet_optimize_advance(mut ws, row) {
+            return LxwErrorCode.WorksheetIndexOutOfRange
+        }
+        let old = std.mem.replace(mut ws.optimize_row, .None)
+        if old is .Some(row_data) {
+            let r = row_data
+            r.height = final_height
+            r.format = format
+            r.hidden = hidden
+            r.level = level
+            r.collapsed = collapsed
+            r.row_changed = true
+            if final_height != ws.default_row_height {
+                r.height_changed = true
+            }
+            ws.optimize_row = .Some(move r)
+        }
+        return LxwErrorCode.NoError
+    }
+
     let row_idx = row_get_or_create(mut ws, row)
     ws.rows[row_idx].height = final_height
     ws.rows[row_idx].format = format

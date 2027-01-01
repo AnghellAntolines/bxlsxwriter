@@ -395,8 +395,20 @@ priv fn write_ext_list(mut w: XmlWriter, ws: WorksheetData) {
 }
 
 /// Escribe `<sheetData/>` o `<sheetData>...</sheetData>` con todas las filas y celdas
-/// (`worksheet.c: _worksheet_write_sheet_data`).
+/// (`worksheet.c: _worksheet_write_sheet_data` y `_worksheet_write_optimized_sheet_data`).
 priv fn write_sheet_data(mut w: XmlWriter, ws: WorksheetData, formats: [Format]) {
+    if ws.optimize {
+        if ws.dim_rowmin == LXW_ROW_MAX {
+            xml_empty_tag(mut w, "sheetData", Vec.new<XmlAttr>())
+            return
+        }
+        xml_start_tag(mut w, "sheetData", Vec.new<XmlAttr>())
+        let resolved = optimize_resolve_rows_xml(ws.optimize_rows_xml.view_of(), formats)
+        w.buf.push_bytes(resolved.view_of())
+        xml_end_tag(mut w, "sheetData")
+        return
+    }
+
     if ws.rows.is_empty() {
         xml_empty_tag(mut w, "sheetData", Vec.new<XmlAttr>())
         return
@@ -410,7 +422,12 @@ priv fn write_sheet_data(mut w: XmlWriter, ws: WorksheetData, formats: [Format])
 /// Ensambla el archivo XML completo de la hoja en el orden exacto de OOXML y `libxlsxwriter`
 /// (`worksheet.c: lxw_worksheet_assemble_xml_file`).
 priv fn worksheet_assemble_xml_file(mut ws: WorksheetData, formats: [Format]) -> std.bytes.Bytes {
-    let cap: u64 = 1024 + (ws.rows.len() * 128)
+    worksheet_optimize_finalize(mut ws)
+    let cap: u64 = if ws.optimize {
+        1024 + ws.optimize_rows_xml.len()
+    } else {
+        1024 + (ws.rows.len() * 128)
+    }
     let w = xml_writer_with_capacity(cap)
 
     worksheet_xml_declaration(mut w)

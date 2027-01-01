@@ -1,0 +1,78 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas del modo constant_memory (streaming por filas).
+
+/// Convierte `Bytes` a cadena para verificar XML en pruebas.
+priv fn optimize_tests_bytes_str(move b: std.bytes.Bytes) -> str {
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+test "constant_memory vuelca filas al avanzar y libera la fila anterior" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    ws.optimize = true
+    let sst = sst_new()
+
+    assert worksheet_write_string(mut ws, mut sst, 0, 0, "Fila1", .None) == LxwErrorCode.NoError
+    assert ws.optimize_row is .Some(r0) && r0.row_num == 0 && r0.cells.len() == 1
+    assert ws.optimize_rows_xml.len() == 0
+
+    // Avanzar a la fila 2 vuelca la fila 0 y deja solo la fila activa 2.
+    assert worksheet_write_string(mut ws, mut sst, 2, 1, "Fila3", .None) == LxwErrorCode.NoError
+    assert ws.optimize_row is .Some(r2) && r2.row_num == 2 && r2.cells.len() == 1
+    assert ws.rows.is_empty()
+    assert ws.optimize_rows_xml.len() > 0
+
+    let flushed = optimize_tests_bytes_str(ws.optimize_rows_xml.clone())
+    assert flushed.contains("<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Fila1</t></is></c></row>")
+
+    // Escribir en una fila ya volcada se rechaza.
+    assert worksheet_write_string(mut ws, mut sst, 1, 0, "Atras", .None) == LxwErrorCode.WorksheetIndexOutOfRange
+    // La fila activa aún puede sobrescribirse.
+    assert worksheet_write_string(mut ws, mut sst, 2, 1, "Nuevo", .None) == LxwErrorCode.NoError
+    assert worksheet_find_cell(ws, 2, 1) is .Some(c) && c.value is .InlineString(s) && s == "Nuevo"
+    assert worksheet_find_cell(ws, 0, 0).is_none()
+}
+
+test "constant_memory set_row en fila nueva vuelca la anterior y conserva formato" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    ws.optimize = true
+    let sst = sst_new()
+    let fmt = format_new()
+    format_set_bold(mut fmt)
+    format_set_xf_index(mut fmt, 1)
+    let formats: Vec<Format> = [fmt]
+
+    assert worksheet_write_string(mut ws, mut sst, 0, 0, "A", .None) == LxwErrorCode.NoError
+    assert worksheet_set_row(mut ws, 3, 30.0, .Some(format_id_new(0))) == LxwErrorCode.NoError
+    assert ws.optimize_row is .Some(r3) && r3.row_num == 3 && !r3.data_changed && r3.row_changed
+    assert worksheet_set_row(mut ws, 1, 10.0, .None) == LxwErrorCode.WorksheetIndexOutOfRange
+
+    let xml = optimize_tests_bytes_str(worksheet_assemble_xml_file(mut ws, formats.view_of()))
+    assert xml.contains("<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>A</t></is></c></row>")
+    assert xml.contains("<row r=\"4\" s=\"1\" customFormat=\"1\" ht=\"30\" customHeight=\"1\"/>")
+}
+
+test "constant_memory sheetData vacío y resolución de estilos por fila/celda/columna" {
+    let ws = worksheet_data_new(0, "Hoja1", "Hoja1")
+    ws.optimize = true
+    let formats_void = Vec.new<Format>()
+    let empty = optimize_tests_bytes_str(worksheet_assemble_xml_file(mut ws, formats_void.view_of()))
+    assert empty.contains("<sheetData/>")
+
+    let ws2 = worksheet_data_new(0, "Hoja2", "Hoja2")
+    ws2.optimize = true
+    let f0 = format_new()
+    format_set_bold(mut f0)
+    format_set_xf_index(mut f0, 3)
+    let f1 = format_new()
+    format_set_italic(mut f1)
+    format_set_xf_index(mut f1, 4)
+    let formats: Vec<Format> = [f0, f1]
+
+    let _ = worksheet_set_column_opt(mut ws2, 1, 1, 12.0, .Some(format_id_new(1)), .None)
+    let _ = worksheet_write_number(mut ws2, 0, 0, 7.0, .Some(format_id_new(0)))
+    let _ = worksheet_write_number(mut ws2, 0, 1, 8.0, .None)
+    let xml = optimize_tests_bytes_str(worksheet_assemble_xml_file(mut ws2, formats.view_of()))
+    assert xml.contains("<c r=\"A1\" s=\"3\"><v>7</v></c>")
+    assert xml.contains("<c r=\"B1\" s=\"4\"><v>8</v></c>")
+}

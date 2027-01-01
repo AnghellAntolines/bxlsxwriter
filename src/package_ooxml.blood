@@ -17,6 +17,25 @@ priv fn zip_add_or_fail(
 
 /// Recolecta todos los `FormatId` referenciados en columnas, filas y celdas de una hoja.
 priv fn collect_worksheet_format_ids(ws: WorksheetData, mut ids: Vec<FormatId>) {
+    if ws.optimize {
+        // En constant_memory las filas ya se volcaron y sus formatos se registraron en orden
+        // de uso; las columnas se resuelven después al ensamblar `<cols>` (como en C).
+        for i in 0..ws.optimize_used_formats.len() {
+            ids.push(ws.optimize_used_formats[i])
+        }
+        for i in 0..ws.col_options.len() {
+            if ws.col_options[i].format is .Some(fid) {
+                ids.push(fid)
+            }
+        }
+        for i in 0..ws.col_formats.len() {
+            if ws.col_formats[i] is .Some(fid) {
+                ids.push(fid)
+            }
+        }
+        return
+    }
+
     for i in 0..ws.col_options.len() {
         if ws.col_options[i].format is .Some(fid) {
             ids.push(fid)
@@ -66,6 +85,17 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
     let dxf_ids = Vec.new<FormatId>()
     let has_dynamic = false
     let has_embedded = false
+
+    // En constant_memory volcar la última fila activa antes de recolectar formatos usados.
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) && ws.optimize {
+                let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>
+                    worksheet_optimize_finalize(mut ws)
+                })
+            }
+        }
+    }
 
     for i in 0..wb.sheets.len() {
         let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>

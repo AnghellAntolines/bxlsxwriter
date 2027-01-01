@@ -296,6 +296,8 @@ priv struct WorksheetData {
     priv row_size_changed: bool,
     priv optimize: bool,
     priv optimize_row: Option<RowData>,
+    priv optimize_rows_xml: std.bytes.Bytes,
+    priv optimize_used_formats: Vec<FormatId>,
 
     priv fit_height: u16,
     priv fit_width: u16,
@@ -573,7 +575,9 @@ priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> Worksheet
         col_size_changed: false,
         row_size_changed: false,
         optimize: false,
-        optimize_row: .None,
+        optimize_row: .Some(row_data_new(0)),
+        optimize_rows_xml: std.bytes.Bytes.new(),
+        optimize_used_formats: Vec.new<FormatId>(),
 
         fit_height: 0,
         fit_width: 0,
@@ -772,14 +776,58 @@ priv fn row_insert_cell(mut row: RowData, move cell: CellData) {
     }
 }
 
+/// Avanza la fila activa en modo `constant_memory`, volcando la anterior si es necesario
+/// (`worksheet.c: _get_row`).
+priv fn worksheet_optimize_advance(mut ws: WorksheetData, row_num: Row) -> bool {
+    let .Some(cur) = ws.optimize_row else {
+        ws.optimize_row = .Some(row_data_new(row_num))
+        return true
+    }
+    if row_num < cur.row_num {
+        return false
+    }
+    if row_num == cur.row_num {
+        return true
+    }
+    let old = std.mem.replace(mut ws.optimize_row, .None)
+    if old is .Some(row_data) {
+        worksheet_flush_optimize_row(mut ws, row_data)
+    }
+    ws.optimize_row = .Some(row_data_new(row_num))
+    true
+}
+
 /// Inserta o reemplaza una celda en `ws.rows` creando la fila si no existe (`worksheet.c: _insert_cell`).
 priv fn worksheet_insert_cell(mut ws: WorksheetData, move cell: CellData) {
+    if ws.optimize {
+        if !worksheet_optimize_advance(mut ws, cell.row_num) {
+            return
+        }
+        let old = std.mem.replace(mut ws.optimize_row, .None)
+        if old is .Some(row_data) {
+            let r = row_data
+            row_insert_cell(mut r, move cell)
+            ws.optimize_row = .Some(move r)
+        }
+        return
+    }
     let row_idx = row_get_or_create(mut ws, cell.row_num)
     row_insert_cell(mut ws.rows[row_idx], move cell)
 }
 
-/// Busca una celda por `(row_num, col_num)` en `ws.rows` y devuelve su vista si existe.
+/// Busca una celda por `(row_num, col_num)` en `ws.rows` o en la fila activa optimizada
+/// y devuelve su vista si existe.
 priv fn worksheet_find_cell(ws: WorksheetData, row_num: Row, col_num: Col) -> Option<view CellData> {
+    if ws.optimize {
+        if ws.optimize_row is .Some(opt_row) {
+            if opt_row.row_num == row_num {
+                if cell_find(opt_row, col_num) is .Some(cell_idx) {
+                    return opt_row.cells.get_view(cell_idx)
+                }
+            }
+        }
+        return .None
+    }
     let .Some(row_idx) = row_find(ws, row_num) else { return .None }
     let .Some(cell_idx) = cell_find(ws.rows[row_idx], col_num) else { return .None }
     ws.rows[row_idx].cells.get_view(cell_idx)
