@@ -1,0 +1,250 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas del escritor ZIP en memoria (`src/zip_writer.blood`).
+
+/// Lee un entero `u16` little-endian desde un slice en el desplazamiento `at`.
+priv fn test_read_u16_le(b: [u8], at: u64) -> u16 {
+    b[at].to_u16() | (b[at + 1].to_u16() << 8)
+}
+
+/// Lee un entero `u32` little-endian desde un slice en el desplazamiento `at`.
+priv fn test_read_u32_le(b: [u8], at: u64) -> u32 {
+    b[at].to_u32()
+        | (b[at + 1].to_u32() << 8)
+        | (b[at + 2].to_u32() << 16)
+        | (b[at + 3].to_u32() << 24)
+}
+
+/// Lee un entero `u64` little-endian desde un slice en el desplazamiento `at`.
+priv fn test_read_u64_le(b: [u8], at: u64) -> u64 {
+    test_read_u32_le(b, at).to_u64() | (test_read_u32_le(b, at + 4).to_u64() << 32)
+}
+
+test "zip crc32 standard vector and empty" {
+    let empty: [u8] = []
+    assert crc32(empty) == 0x00000000
+
+    let check_bytes: [u8] = "123456789"
+    assert crc32(check_bytes) == 0xCBF43926
+
+    // Verificación incremental en dos trozos.
+    let c1 = crc32_update(0, check_bytes[0..4])
+    let c2 = crc32_update(c1, check_bytes[4..9])
+    assert c2 == 0xCBF43926
+}
+
+test "zip stored entry headers eocd and roundtrip" {
+    let z = zip_writer_new()
+    assert zip_writer_entry_count(z) == 0
+
+    let payload: [u8] = "hola mundo zip"
+    let err = zip_add_entry_stored(mut z, "hello.txt", payload)
+    assert err == LxwErrorCode.NoError
+    assert zip_writer_entry_count(z) == 1
+
+    let out = zip_writer_finish(move z)
+    let raw = out.view_of()
+
+    // Local File Header en offset 0 (30 bytes fijos + 9 bytes nombre + 14 bytes datos = 53).
+    assert test_read_u32_le(raw, 0) == ZIP_LOCAL_HEADER_SIG
+    assert test_read_u16_le(raw, 4) == ZIP_VERSION_20
+    assert test_read_u16_le(raw, 6) == ZIP_FLAG_UTF8
+    assert test_read_u16_le(raw, 8) == ZIP_METHOD_STORED
+    assert test_read_u16_le(raw, 10) == ZIP_DOS_TIME_DEFAULT
+    assert test_read_u16_le(raw, 12) == ZIP_DOS_DATE_DEFAULT
+    assert test_read_u32_le(raw, 14) == crc32(payload)
+    assert test_read_u32_le(raw, 18) == 14
+    assert test_read_u32_le(raw, 22) == 14
+    assert test_read_u16_le(raw, 26) == 9
+    assert test_read_u16_le(raw, 28) == 0
+
+    // Nombre y payload almacenados sin compresión.
+    assert (std.text.from_utf8_slice(raw[30..39]) ?? "") == "hello.txt"
+    assert std.bytes.cmp(raw[39..53], payload) == Ordering.Equal
+
+    // Central Directory File Header en offset 53 (46 bytes fijos + 9 nombre = 55 -> fin 108).
+    assert test_read_u32_le(raw, 53) == ZIP_CENTRAL_HEADER_SIG
+    assert test_read_u16_le(raw, 57) == ZIP_VERSION_20
+    assert test_read_u16_le(raw, 59) == ZIP_VERSION_20
+    assert test_read_u16_le(raw, 63) == ZIP_METHOD_STORED
+    assert test_read_u32_le(raw, 69) == crc32(payload)
+    assert test_read_u32_le(raw, 73) == 14
+    assert test_read_u32_le(raw, 77) == 14
+    assert test_read_u16_le(raw, 81) == 9
+    assert test_read_u32_le(raw, 95) == 0
+    assert (std.text.from_utf8_slice(raw[99..108]) ?? "") == "hello.txt"
+
+    // EOCD en offset 108 (22 bytes -> total 130).
+    assert raw.len() == 130
+    assert test_read_u32_le(raw, 108) == ZIP_EOCD_SIG
+    assert test_read_u16_le(raw, 116) == 1
+    assert test_read_u16_le(raw, 118) == 1
+    assert test_read_u32_le(raw, 120) == 55
+    assert test_read_u32_le(raw, 124) == 53
+    assert test_read_u16_le(raw, 128) == 0
+}
+
+test "zip deflate entry roundtrip with inflate_raw" {
+    let z = zip_writer_new()
+    let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><workbook><sheets><sheet name=\"Hoja1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"
+    let xml_bytes: [u8] = xml
+
+    let err = zip_add_entry(mut z, "xl/workbook.xml", xml_bytes)
+    assert err == LxwErrorCode.NoError
+
+    let out = zip_writer_finish(move z)
+    let raw = out.view_of()
+
+    assert test_read_u32_le(raw, 0) == ZIP_LOCAL_HEADER_SIG
+    assert test_read_u16_le(raw, 8) == ZIP_METHOD_DEFLATED
+    let expected_crc = crc32(xml_bytes)
+    assert test_read_u32_le(raw, 14) == expected_crc
+    let comp_size = test_read_u32_le(raw, 18).to_u64()
+    let uncomp_size = test_read_u32_le(raw, 22).to_u64()
+    let name_len = test_read_u16_le(raw, 26).to_u64()
+    assert uncomp_size == xml_bytes.len()
+    assert comp_size < uncomp_size
+    assert name_len == 15
+
+    let data_start = 30 + name_len
+    let comp_slice = raw[data_start..data_start + comp_size]
+    let inflated: Vec<u8> = std.compress.deflate.inflate_raw(comp_slice, std.u64.MAX) catch {
+        err => {
+            dbg(err)
+            assert false
+            Vec.new()
+        },
+    }
+    assert inflated.len() == xml_bytes.len()
+    assert std.bytes.cmp(inflated.view_of(), xml_bytes) == Ordering.Equal
+    assert crc32(inflated.view_of()) == expected_crc
+}
+
+test "zip multiple files with nested paths and auto mode" {
+    let z = zip_writer_new()
+    zip_writer_set_dos_datetime(mut z, 0x1234, 0x5678)
+
+    let content_types: [u8] = "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>"
+    let rels: [u8] = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"/>"
+    let tiny: [u8] = "ok"
+
+    assert zip_add_entry(mut z, "[Content_Types].xml", content_types) == LxwErrorCode.NoError
+    assert zip_add_entry(mut z, "_rels/.rels", rels) == LxwErrorCode.NoError
+    assert zip_add_entry_auto(mut z, "xl/worksheets/sheet1.xml", tiny) == LxwErrorCode.NoError
+    assert zip_writer_entry_count(z) == 3
+
+    let out = zip_writer_finish(move z)
+    let raw = out.view_of()
+
+    // Verificar EOCD al final (últimos 22 bytes).
+    let eocd_off = raw.len() - 22
+    assert test_read_u32_le(raw, eocd_off) == ZIP_EOCD_SIG
+    assert test_read_u16_le(raw, eocd_off + 8) == 3
+    assert test_read_u16_le(raw, eocd_off + 10) == 3
+
+    let cd_size = test_read_u32_le(raw, eocd_off + 12).to_u64()
+    let cd_offset = test_read_u32_le(raw, eocd_off + 16).to_u64()
+    assert cd_offset + cd_size == eocd_off
+
+    // Recorrer las 3 entradas del directorio central y validar nombres y fecha/hora DOS.
+    let pos = cd_offset
+    assert test_read_u32_le(raw, pos) == ZIP_CENTRAL_HEADER_SIG
+    assert test_read_u16_le(raw, pos + 12) == 0x1234
+    assert test_read_u16_le(raw, pos + 14) == 0x5678
+    let n1 = test_read_u16_le(raw, pos + 28).to_u64()
+    assert (std.text.from_utf8_slice(raw[pos + 46..pos + 46 + n1]) ?? "") == "[Content_Types].xml"
+    pos = pos + 46 + n1
+
+    assert test_read_u32_le(raw, pos) == ZIP_CENTRAL_HEADER_SIG
+    let n2 = test_read_u16_le(raw, pos + 28).to_u64()
+    assert (std.text.from_utf8_slice(raw[pos + 46..pos + 46 + n2]) ?? "") == "_rels/.rels"
+    pos = pos + 46 + n2
+
+    assert test_read_u32_le(raw, pos) == ZIP_CENTRAL_HEADER_SIG
+    assert test_read_u16_le(raw, pos + 10) == ZIP_METHOD_STORED
+    let n3 = test_read_u16_le(raw, pos + 28).to_u64()
+    assert (std.text.from_utf8_slice(raw[pos + 46..pos + 46 + n3]) ?? "") == "xl/worksheets/sheet1.xml"
+    pos = pos + 46 + n3
+    assert pos == eocd_off
+}
+
+test "zip64 forced structure extra fields eocd64 and locator" {
+    let z = zip_writer_new_zip64(true)
+    let data: [u8] = "contenido zip64 de prueba repetido repetido repetido"
+    assert zip_add_entry(mut z, "dir/item.txt", data) == LxwErrorCode.NoError
+
+    let out = zip_writer_finish(move z)
+    let raw = out.view_of()
+
+    // Local File Header con versión 4.5, sentinels 0xFFFFFFFF y extra field ZIP64 de 20 bytes.
+    assert test_read_u32_le(raw, 0) == ZIP_LOCAL_HEADER_SIG
+    assert test_read_u16_le(raw, 4) == ZIP_VERSION_45
+    assert test_read_u32_le(raw, 18) == 0xFFFFFFFF
+    assert test_read_u32_le(raw, 22) == 0xFFFFFFFF
+    let lfh_name_len = test_read_u16_le(raw, 26).to_u64()
+    let lfh_extra_len = test_read_u16_le(raw, 28).to_u64()
+    assert lfh_name_len == 12
+    assert lfh_extra_len == 20
+
+    let lfh_extra_off = 30 + lfh_name_len
+    assert test_read_u16_le(raw, lfh_extra_off) == ZIP_EXTRA_ZIP64_ID
+    assert test_read_u16_le(raw, lfh_extra_off + 2) == 16
+    let lfh_uncomp64 = test_read_u64_le(raw, lfh_extra_off + 4)
+    let lfh_comp64 = test_read_u64_le(raw, lfh_extra_off + 12)
+    assert lfh_uncomp64 == data.len()
+
+    // Descomprimir payload usando el tamaño 64-bit del extra field.
+    let payload_off = lfh_extra_off + lfh_extra_len
+    let inflated: Vec<u8> = std.compress.deflate.inflate_raw(raw[payload_off..payload_off + lfh_comp64], std.u64.MAX) catch {
+        err => {
+            dbg(err)
+            assert false
+            Vec.new()
+        },
+    }
+    assert std.bytes.cmp(inflated.view_of(), data) == Ordering.Equal
+
+    // Verificar EOCD, EOCD64 Locator y EOCD64 al final del archivo.
+    let eocd_off = raw.len() - 22
+    let loc_off = eocd_off - 20
+    let eocd64_off = loc_off - 56
+
+    assert test_read_u32_le(raw, eocd_off) == ZIP_EOCD_SIG
+    assert test_read_u16_le(raw, eocd_off + 8) == 0xFFFF
+    assert test_read_u16_le(raw, eocd_off + 10) == 0xFFFF
+    assert test_read_u32_le(raw, eocd_off + 12) == 0xFFFFFFFF
+    assert test_read_u32_le(raw, eocd_off + 16) == 0xFFFFFFFF
+
+    assert test_read_u32_le(raw, loc_off) == ZIP_EOCD64_LOCATOR_SIG
+    assert test_read_u64_le(raw, loc_off + 8) == eocd64_off
+    assert test_read_u32_le(raw, loc_off + 16) == 1
+
+    assert test_read_u32_le(raw, eocd64_off) == ZIP_EOCD64_SIG
+    assert test_read_u64_le(raw, eocd64_off + 4) == 44
+    assert test_read_u64_le(raw, eocd64_off + 24) == 1
+    assert test_read_u64_le(raw, eocd64_off + 32) == 1
+    let cd_size64 = test_read_u64_le(raw, eocd64_off + 40)
+    let cd_off64 = test_read_u64_le(raw, eocd64_off + 48)
+    assert cd_off64 == payload_off + lfh_comp64
+    assert cd_off64 + cd_size64 == eocd64_off
+
+    // Central Directory Header con extra field ZIP64 de 28 bytes (header 4 + 3*u64 24).
+    assert test_read_u32_le(raw, cd_off64) == ZIP_CENTRAL_HEADER_SIG
+    assert test_read_u16_le(raw, cd_off64 + 30) == 28
+    assert test_read_u32_le(raw, cd_off64 + 42) == 0xFFFFFFFF
+    let cd_extra_off = cd_off64 + 46 + lfh_name_len
+    assert test_read_u16_le(raw, cd_extra_off) == ZIP_EXTRA_ZIP64_ID
+    assert test_read_u16_le(raw, cd_extra_off + 2) == 24
+    assert test_read_u64_le(raw, cd_extra_off + 4) == data.len()
+    assert test_read_u64_le(raw, cd_extra_off + 12) == lfh_comp64
+    assert test_read_u64_le(raw, cd_extra_off + 20) == 0
+}
+
+test "zip reject empty filename" {
+    let z = zip_writer_new()
+    let data: [u8] = "abc"
+    assert zip_add_entry(mut z, "", data) == LxwErrorCode.ZipParameterError
+    assert zip_add_entry_stored(mut z, "", data) == LxwErrorCode.ZipParameterError
+    assert zip_add_entry_auto(mut z, "", data) == LxwErrorCode.ZipParameterError
+    assert zip_writer_entry_count(z) == 0
+}

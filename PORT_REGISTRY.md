@@ -37,7 +37,7 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 | `src/utility.c` | 814 | `src/utility.blood`, `src/utility_date.blood` | Coordenadas A1 (`lxw_rowcol_to_cell`), fechas Excel, rutas, helpers UTF-8 | `[x] Portado` | F0-02: coordenadas, rangos, UTF-8/UTF-16, comillas de hoja y `strerror`; F0-03: fechas Excel 1900/1904, unixtime, versión y `hash_password`. Pruebas en `utility_tests.blood` y `utility_date_tests.blood` |
 | `src/hash_table.c` | 224 | `src/hash_table.blood` | Tabla hash interna (o reemplazo directo con `Map<K, V>`) | `[ ] Pendiente` | Evaluar `std.Map` vs tabla abierta según `bench` |
 | `src/xmlwriter.c` | 449 | `src/xmlwriter.blood` | Escritor XML en streaming, escape de atributos y texto | `[x] Portado` | Lote F0-05: `XmlWriter` sobre `Bytes` con `XmlAttr`, escape de atributos/datos/control/URL y formato `%.16G`; pruebas en `xmlwriter_tests.blood` |
-| `src/packager.c` | 2,271 | `src/packager.blood` | Generación de archivo `.xlsx` (ZIP32/ZIP64, CRC32, Deflate) | `[ ] Pendiente` | Usar `std.compress.deflate` + escritura directa en memoria sin archivos temporales |
+| `src/packager.c` | 2,271 | `src/zip_writer.blood`, `src/package_ooxml.blood` | Generación de archivo `.xlsx` (ZIP32/ZIP64, CRC32, Deflate) | `[~] En progreso` | F0-06a: escritor ZIP en memoria con CRC32, deflate raw, ZIP32/ZIP64 validado con `zipfile`/unzip; falta empaquetado OOXML (F2-15, F3-21) |
 | `src/shared_strings.c` | 279 | `src/shared_strings.blood` | Tabla de cadenas compartidas (`sst`) y deduplicación | `[ ] Pendiente` | Deduplicación O(1) con `Map<str, u32>` y `Bytes` plano |
 
 ### Fase 2 — Libro, hojas, estilos y metadatos base
@@ -98,6 +98,7 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 - **2027-01-01**: Creación inicial de `bxlsxwriter`, clonado de `upstream/libxlsxwriter` `v1.2.5` (34,552 líneas C), estructura de carpetas, documentación (`AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `PORT_REGISTRY.md`) y medidores comparativos (`bench/`).
 - **2027-01-01**: Se añade `PLAN_MIGRACION.md` con la cola de lotes cortos (F0–F5), reglas de tamaño para IAs pequeñas, contratos congelados, arquitectura destino de archivos y diseño de la fachada amigable. Sin cambios de código todavía.
+- **2027-01-01 — F0-06a**: Portado escritor ZIP en memoria (`src/zip_writer.blood`, `src/zip_writer_tests.blood`) con CRC32, deflate raw vía `std.compress.deflate`, ZIP32/ZIP64 y fechas DOS deterministas; validado externamente con Python `zipfile` (ZIP32 y ZIP64 forzado, `testzip()` correcto).
 - **2027-01-01 — F0-04/F0-05**: Portados MD5 puro (`src/md5.blood`, `src/md5_tests.blood`) y `xmlwriter.c` (`src/xmlwriter.blood`, `src/xmlwriter_tests.blood`). 39 pruebas en verde.
 - **2027-01-01 — F0-03**: Portado `utility.c` (validación y serialización de fechas Excel 1900/1904, unixtime, versión 1.2.5/125 y `hash_password`) a `src/utility_date.blood`; pruebas en `src/utility_date_tests.blood` (23 pruebas totales en verde).
 - **2027-01-01 — F0-02**: Portado `utility.c` (coordenadas A1, rangos, nombres, UTF-8/UTF-16, comillas de hoja, `strerror`) a `src/utility.blood`; pruebas en `src/utility_tests.blood`. `blood check && blood lint && blood test` en verde.

@@ -1,0 +1,380 @@
+namespace bxlsxwriter
+
+// Escritor ZIP en memoria sobre `std.bytes.Bytes` (sin archivos temporales ni FFI).
+// Implementa CRC32 puro (polinomio 0xEDB88320), cabeceras locales, directorio central,
+// EOCD, soporte ZIP64 y compresión raw deflate mediante `std.compress.deflate`.
+// Portado de referencia: `upstream/libxlsxwriter/src/packager.c` y `third_party/minizip/zip.h`.
+
+/// Firma de cabecera de archivo local (`PK\x03\x04`).
+priv const ZIP_LOCAL_HEADER_SIG: u32 = 0x04034B50
+/// Firma de cabecera de directorio central (`PK\x01\x02`).
+priv const ZIP_CENTRAL_HEADER_SIG: u32 = 0x02014B50
+/// Firma de registro Zip64 End of Central Directory (`PK\x06\x06`).
+priv const ZIP_EOCD64_SIG: u32 = 0x06064B50
+/// Firma de localizador Zip64 End of Central Directory (`PK\x06\x07`).
+priv const ZIP_EOCD64_LOCATOR_SIG: u32 = 0x07064B50
+/// Firma de registro End of Central Directory (`PK\x05\x06`).
+priv const ZIP_EOCD_SIG: u32 = 0x06054B50
+
+/// Identificador de campo extra ZIP64 (APPNOTE 4.5.3).
+priv const ZIP_EXTRA_ZIP64_ID: u16 = 0x0001
+
+/// Método de compresión sin compresión (`STORE`).
+priv const ZIP_METHOD_STORED: u16 = 0
+/// Método de compresión `DEFLATE` (RFC 1951).
+priv const ZIP_METHOD_DEFLATED: u16 = 8
+
+/// Versión mínima para extracción estándar (PKZIP 2.0).
+priv const ZIP_VERSION_20: u16 = 20
+/// Versión mínima para extracción con extensiones ZIP64 (PKZIP 4.5).
+priv const ZIP_VERSION_45: u16 = 45
+
+/// Bandera de propósito general: nombres de archivo codificados en UTF-8 (bit 11).
+priv const ZIP_FLAG_UTF8: u16 = 0x0800
+
+/// Hora DOS por defecto (`00:00:00`), usada por Excel/`libxlsxwriter`.
+priv const ZIP_DOS_TIME_DEFAULT: u16 = 0x0000
+/// Fecha DOS por defecto (`1980-01-01`), usada por Excel/`libxlsxwriter`.
+priv const ZIP_DOS_DATE_DEFAULT: u16 = 0x0021
+
+/// Límite máximo de tamaño/offset en formato ZIP32 (`0xFFFFFFFF`).
+priv const ZIP32_MAX_SIZE: u64 = 0xFFFFFFFF
+/// Límite máximo de entradas en formato ZIP32 (`0xFFFF`).
+priv const ZIP32_MAX_ENTRIES: u64 = 0xFFFF
+/// Longitud máxima de nombre de archivo en cabeceras ZIP (`u16::MAX`).
+priv const ZIP_MAX_FILENAME_LEN: u64 = 0xFFFF
+
+/// Tabla de consulta CRC32 IEEE 802.3 (polinomio reflejado `0xEDB88320`).
+priv const CRC32_TABLE: [u32; 256] = [
+    0x00000000, 0x77073096, 0xEE0E612C, 0x990951BA, 0x076DC419, 0x706AF48F, 0xE963A535, 0x9E6495A3,
+    0x0EDB8832, 0x79DCB8A4, 0xE0D5E91E, 0x97D2D988, 0x09B64C2B, 0x7EB17CBD, 0xE7B82D07, 0x90BF1D91,
+    0x1DB71064, 0x6AB020F2, 0xF3B97148, 0x84BE41DE, 0x1ADAD47D, 0x6DDDE4EB, 0xF4D4B551, 0x83D385C7,
+    0x136C9856, 0x646BA8C0, 0xFD62F97A, 0x8A65C9EC, 0x14015C4F, 0x63066CD9, 0xFA0F3D63, 0x8D080DF5,
+    0x3B6E20C8, 0x4C69105E, 0xD56041E4, 0xA2677172, 0x3C03E4D1, 0x4B04D447, 0xD20D85FD, 0xA50AB56B,
+    0x35B5A8FA, 0x42B2986C, 0xDBBBC9D6, 0xACBCF940, 0x32D86CE3, 0x45DF5C75, 0xDCD60DCF, 0xABD13D59,
+    0x26D930AC, 0x51DE003A, 0xC8D75180, 0xBFD06116, 0x21B4F4B5, 0x56B3C423, 0xCFBA9599, 0xB8BDA50F,
+    0x2802B89E, 0x5F058808, 0xC60CD9B2, 0xB10BE924, 0x2F6F7C87, 0x58684C11, 0xC1611DAB, 0xB6662D3D,
+    0x76DC4190, 0x01DB7106, 0x98D220BC, 0xEFD5102A, 0x71B18589, 0x06B6B51F, 0x9FBFE4A5, 0xE8B8D433,
+    0x7807C9A2, 0x0F00F934, 0x9609A88E, 0xE10E9818, 0x7F6A0DBB, 0x086D3D2D, 0x91646C97, 0xE6635C01,
+    0x6B6B51F4, 0x1C6C6162, 0x856530D8, 0xF262004E, 0x6C0695ED, 0x1B01A57B, 0x8208F4C1, 0xF50FC457,
+    0x65B0D9C6, 0x12B7E950, 0x8BBEB8EA, 0xFCB9887C, 0x62DD1DDF, 0x15DA2D49, 0x8CD37CF3, 0xFBD44C65,
+    0x4DB26158, 0x3AB551CE, 0xA3BC0074, 0xD4BB30E2, 0x4ADFA541, 0x3DD895D7, 0xA4D1C46D, 0xD3D6F4FB,
+    0x4369E96A, 0x346ED9FC, 0xAD678846, 0xDA60B8D0, 0x44042D73, 0x33031DE5, 0xAA0A4C5F, 0xDD0D7CC9,
+    0x5005713C, 0x270241AA, 0xBE0B1010, 0xC90C2086, 0x5768B525, 0x206F85B3, 0xB966D409, 0xCE61E49F,
+    0x5EDEF90E, 0x29D9C998, 0xB0D09822, 0xC7D7A8B4, 0x59B33D17, 0x2EB40D81, 0xB7BD5C3B, 0xC0BA6CAD,
+    0xEDB88320, 0x9ABFB3B6, 0x03B6E20C, 0x74B1D29A, 0xEAD54739, 0x9DD277AF, 0x04DB2615, 0x73DC1683,
+    0xE3630B12, 0x94643B84, 0x0D6D6A3E, 0x7A6A5AA8, 0xE40ECF0B, 0x9309FF9D, 0x0A00AE27, 0x7D079EB1,
+    0xF00F9344, 0x8708A3D2, 0x1E01F268, 0x6906C2FE, 0xF762575D, 0x806567CB, 0x196C3671, 0x6E6B06E7,
+    0xFED41B76, 0x89D32BE0, 0x10DA7A5A, 0x67DD4ACC, 0xF9B9DF6F, 0x8EBEEFF9, 0x17B7BE43, 0x60B08ED5,
+    0xD6D6A3E8, 0xA1D1937E, 0x38D8C2C4, 0x4FDFF252, 0xD1BB67F1, 0xA6BC5767, 0x3FB506DD, 0x48B2364B,
+    0xD80D2BDA, 0xAF0A1B4C, 0x36034AF6, 0x41047A60, 0xDF60EFC3, 0xA867DF55, 0x316E8EEF, 0x4669BE79,
+    0xCB61B38C, 0xBC66831A, 0x256FD2A0, 0x5268E236, 0xCC0C7795, 0xBB0B4703, 0x220216B9, 0x5505262F,
+    0xC5BA3BBE, 0xB2BD0B28, 0x2BB45A92, 0x5CB36A04, 0xC2D7FFA7, 0xB5D0CF31, 0x2CD99E8B, 0x5BDEAE1D,
+    0x9B64C2B0, 0xEC63F226, 0x756AA39C, 0x026D930A, 0x9C0906A9, 0xEB0E363F, 0x72076785, 0x05005713,
+    0x95BF4A82, 0xE2B87A14, 0x7BB12BAE, 0x0CB61B38, 0x92D28E9B, 0xE5D5BE0D, 0x7CDCEFB7, 0x0BDBDF21,
+    0x86D3D2D4, 0xF1D4E242, 0x68DDB3F8, 0x1FDA836E, 0x81BE16CD, 0xF6B9265B, 0x6FB077E1, 0x18B74777,
+    0x88085AE6, 0xFF0F6A70, 0x66063BCA, 0x11010B5C, 0x8F659EFF, 0xF862AE69, 0x616BFFD3, 0x166CCF45,
+    0xA00AE278, 0xD70DD2EE, 0x4E048354, 0x3903B3C2, 0xA7672661, 0xD06016F7, 0x4969474D, 0x3E6E77DB,
+    0xAED16A4A, 0xD9D65ADC, 0x40DF0B66, 0x37D83BF0, 0xA9BCAE53, 0xDEBB9EC5, 0x47B2CF7F, 0x30B5FFE9,
+    0xBDBDF21C, 0xCABAC28A, 0x53B39330, 0x24B4A3A6, 0xBAD03605, 0xCDD70693, 0x54DE5729, 0x23D967BF,
+    0xB3667A2E, 0xC4614AB8, 0x5D681B02, 0x2A6F2B94, 0xB40BBE37, 0xC30C8EA1, 0x5A05DF1B, 0x2D02EF8D,
+]
+
+/// Actualiza un cálculo CRC32 incremental sobre un slice de bytes.
+priv fn crc32_update(crc: u32, data: [u8]) -> u32 {
+    let c: u32 = crc ^ 0xFFFFFFFF
+    for i in 0..data.len() {
+        let idx = ((c ^ data[i].to_u32()) & 0xFF).to_u64()
+        c = (c >> 8) ^ CRC32_TABLE[idx]
+    }
+    c ^ 0xFFFFFFFF
+}
+
+/// Calcula el CRC32 IEEE 802.3 (polinomio `0xEDB88320`) de un slice de bytes.
+priv fn crc32(data: [u8]) -> u32 {
+    crc32_update(0, data)
+}
+
+/// Metadatos de una entrada escrita en el archivo ZIP para emitir su directorio central.
+priv struct ZipEntryMeta {
+    priv filename: str,
+    priv method: u16,
+    priv crc32: u32,
+    priv compressed_size: u64,
+    priv uncompressed_size: u64,
+    priv local_header_offset: u64,
+    priv dos_time: u16,
+    priv dos_date: u16,
+    priv use_zip64: bool,
+}
+
+/// Escritor ZIP en memoria sobre `std.bytes.Bytes` con soporte ZIP32/ZIP64 y raw deflate.
+priv struct ZipWriter {
+    priv buf: std.bytes.Bytes,
+    priv entries: Vec<ZipEntryMeta>,
+    priv use_zip64: bool,
+    priv dos_time: u16,
+    priv dos_date: u16,
+    priv scratch: std.compress.deflate.CompressScratch,
+    priv compress_buf: Vec<u8>,
+}
+
+/// Crea un nuevo `ZipWriter` en modo ZIP32 automático (activa ZIP64 solo si algún límite lo exige).
+priv fn zip_writer_new() -> ZipWriter {
+    zip_writer_new_zip64(false)
+}
+
+/// Crea un nuevo `ZipWriter` indicando si se debe forzar formato ZIP64 desde el inicio.
+priv fn zip_writer_new_zip64(use_zip64: bool) -> ZipWriter {
+    ZipWriter {
+        buf: std.bytes.Bytes.with_capacity(4096),
+        entries: Vec.with_capacity(16),
+        use_zip64,
+        dos_time: ZIP_DOS_TIME_DEFAULT,
+        dos_date: ZIP_DOS_DATE_DEFAULT,
+        scratch: std.compress.deflate.CompressScratch.new(),
+        compress_buf: Vec.new(),
+    }
+}
+
+/// Configura la fecha y hora MS-DOS usada para las entradas añadidas posteriormente.
+priv fn zip_writer_set_dos_datetime(mut z: ZipWriter, dos_time: u16, dos_date: u16) {
+    z.dos_time = dos_time
+    z.dos_date = dos_date
+}
+
+/// Devuelve el número de entradas añadidas hasta el momento.
+priv fn zip_writer_entry_count(z: ZipWriter) -> u64 {
+    z.entries.len()
+}
+
+/// Valida que el nombre de archivo de una entrada ZIP sea no vacío y quepa en 16 bits.
+priv fn zip_validate_filename(filename: str) -> LxwErrorCode {
+    let name_len = filename.len()
+    if name_len == 0 || name_len > ZIP_MAX_FILENAME_LEN {
+        return LxwErrorCode.ZipParameterError
+    }
+    LxwErrorCode.NoError
+}
+
+/// Escribe una cabecera de archivo local y su payload (comprimido o almacenado) en `z.buf`.
+priv fn zip_write_entry_raw(
+    mut z: ZipWriter,
+    filename: str,
+    method: u16,
+    crc: u32,
+    uncompressed_size: u64,
+    payload: [u8],
+) -> LxwErrorCode {
+    let err = zip_validate_filename(filename)
+    if !lxw_error_is_ok(err) {
+        return err
+    }
+
+    let compressed_size = payload.len()
+    let local_offset = z.buf.len()
+    let needs_zip64_lfh = z.use_zip64 || uncompressed_size >= ZIP32_MAX_SIZE || compressed_size >= ZIP32_MAX_SIZE
+
+    let version_needed = if needs_zip64_lfh { ZIP_VERSION_45 } else { ZIP_VERSION_20 }
+    let lfh_extra_len: u16 = if needs_zip64_lfh { 20 } else { 0 }
+    let lfh_comp_size: u32 = if needs_zip64_lfh { 0xFFFFFFFF } else { compressed_size.to_u32() }
+    let lfh_uncomp_size: u32 = if needs_zip64_lfh { 0xFFFFFFFF } else { uncompressed_size.to_u32() }
+
+    z.buf.push_u32_le(ZIP_LOCAL_HEADER_SIG)
+    z.buf.push_u16_le(version_needed)
+    z.buf.push_u16_le(ZIP_FLAG_UTF8)
+    z.buf.push_u16_le(method)
+    z.buf.push_u16_le(z.dos_time)
+    z.buf.push_u16_le(z.dos_date)
+    z.buf.push_u32_le(crc)
+    z.buf.push_u32_le(lfh_comp_size)
+    z.buf.push_u32_le(lfh_uncomp_size)
+    z.buf.push_u16_le(filename.len().to_u16())
+    z.buf.push_u16_le(lfh_extra_len)
+    z.buf.push_str(filename)
+
+    if needs_zip64_lfh {
+        z.buf.push_u16_le(ZIP_EXTRA_ZIP64_ID)
+        z.buf.push_u16_le(16)
+        z.buf.push_u64_le(uncompressed_size)
+        z.buf.push_u64_le(compressed_size)
+    }
+
+    z.buf.push_bytes(payload)
+
+    z.entries.push(ZipEntryMeta {
+        filename: filename.clone(),
+        method,
+        crc32: crc,
+        compressed_size,
+        uncompressed_size,
+        local_header_offset: local_offset,
+        dos_time: z.dos_time,
+        dos_date: z.dos_date,
+        use_zip64: z.use_zip64,
+    })
+
+    LxwErrorCode.NoError
+}
+
+/// Añade una entrada al ZIP comprimida mediante raw deflate (`DEFLATE`, método 8).
+priv fn zip_add_entry(mut z: ZipWriter, filename: str, data: [u8]) -> LxwErrorCode {
+    let err = zip_validate_filename(filename)
+    if !lxw_error_is_ok(err) {
+        return err
+    }
+
+    let crc = crc32(data)
+    z.compress_buf.clear()
+    let _written = std.compress.deflate.deflate_with_scratch_into(data, mut z.scratch, mut z.compress_buf)
+    zip_write_entry_raw(mut z, filename, ZIP_METHOD_DEFLATED, crc, data.len(), z.compress_buf.view_of())
+}
+
+/// Añade una entrada al ZIP sin compresión (`STORED`, método 0).
+priv fn zip_add_entry_stored(mut z: ZipWriter, filename: str, data: [u8]) -> LxwErrorCode {
+    let crc = crc32(data)
+    zip_write_entry_raw(mut z, filename, ZIP_METHOD_STORED, crc, data.len(), data)
+}
+
+/// Añade una entrada eligiendo automáticamente `DEFLATE` si reduce tamaño o `STORED` si no.
+priv fn zip_add_entry_auto(mut z: ZipWriter, filename: str, data: [u8]) -> LxwErrorCode {
+    let err = zip_validate_filename(filename)
+    if !lxw_error_is_ok(err) {
+        return err
+    }
+
+    let crc = crc32(data)
+    z.compress_buf.clear()
+    let _written = std.compress.deflate.deflate_with_scratch_into(data, mut z.scratch, mut z.compress_buf)
+    if z.compress_buf.len() < data.len() {
+        zip_write_entry_raw(mut z, filename, ZIP_METHOD_DEFLATED, crc, data.len(), z.compress_buf.view_of())
+    } else {
+        zip_write_entry_raw(mut z, filename, ZIP_METHOD_STORED, crc, data.len(), data)
+    }
+}
+
+/// Escribe una entrada en el directorio central (CDFH), incluyendo campo extra ZIP64 si aplica.
+priv fn zip_write_central_header(mut buf: std.bytes.Bytes, entry: view ZipEntryMeta) {
+    let needs_zip64_sizes = entry.use_zip64
+        || entry.uncompressed_size >= ZIP32_MAX_SIZE
+        || entry.compressed_size >= ZIP32_MAX_SIZE
+    let needs_zip64_offset = entry.use_zip64 || entry.local_header_offset >= ZIP32_MAX_SIZE
+    let needs_zip64_cd = needs_zip64_sizes || needs_zip64_offset
+
+    let extra_payload_len: u16 = (if needs_zip64_sizes { 16 } else { 0 }) + (if needs_zip64_offset { 8 } else { 0 })
+    let cd_extra_len: u16 = if needs_zip64_cd { 4 + extra_payload_len } else { 0 }
+    let version = if needs_zip64_cd { ZIP_VERSION_45 } else { ZIP_VERSION_20 }
+
+    let cd_comp_size: u32 = if needs_zip64_sizes { 0xFFFFFFFF } else { entry.compressed_size.to_u32() }
+    let cd_uncomp_size: u32 = if needs_zip64_sizes { 0xFFFFFFFF } else { entry.uncompressed_size.to_u32() }
+    let cd_offset: u32 = if needs_zip64_offset { 0xFFFFFFFF } else { entry.local_header_offset.to_u32() }
+
+    buf.push_u32_le(ZIP_CENTRAL_HEADER_SIG)
+    buf.push_u16_le(version)
+    buf.push_u16_le(version)
+    buf.push_u16_le(ZIP_FLAG_UTF8)
+    buf.push_u16_le(entry.method)
+    buf.push_u16_le(entry.dos_time)
+    buf.push_u16_le(entry.dos_date)
+    buf.push_u32_le(entry.crc32)
+    buf.push_u32_le(cd_comp_size)
+    buf.push_u32_le(cd_uncomp_size)
+    buf.push_u16_le(entry.filename.len().to_u16())
+    buf.push_u16_le(cd_extra_len)
+    buf.push_u16_le(0)
+    buf.push_u16_le(0)
+    buf.push_u16_le(0)
+    buf.push_u32_le(0)
+    buf.push_u32_le(cd_offset)
+    buf.push_str(entry.filename)
+
+    if needs_zip64_cd {
+        buf.push_u16_le(ZIP_EXTRA_ZIP64_ID)
+        buf.push_u16_le(extra_payload_len)
+        if needs_zip64_sizes {
+            buf.push_u64_le(entry.uncompressed_size)
+            buf.push_u64_le(entry.compressed_size)
+        }
+        if needs_zip64_offset {
+            buf.push_u64_le(entry.local_header_offset)
+        }
+    }
+}
+
+/// Escribe el registro Zip64 End of Central Directory y su localizador.
+priv fn zip_write_eocd64(
+    mut buf: std.bytes.Bytes,
+    entry_count: u64,
+    cd_size: u64,
+    cd_offset: u64,
+) {
+    let eocd64_offset = buf.len()
+
+    // Zip64 End of Central Directory Record (56 bytes: 12 de cabecera + 44 de cuerpo).
+    buf.push_u32_le(ZIP_EOCD64_SIG)
+    buf.push_u64_le(44)
+    buf.push_u16_le(ZIP_VERSION_45)
+    buf.push_u16_le(ZIP_VERSION_45)
+    buf.push_u32_le(0)
+    buf.push_u32_le(0)
+    buf.push_u64_le(entry_count)
+    buf.push_u64_le(entry_count)
+    buf.push_u64_le(cd_size)
+    buf.push_u64_le(cd_offset)
+
+    // Zip64 End of Central Directory Locator (20 bytes).
+    buf.push_u32_le(ZIP_EOCD64_LOCATOR_SIG)
+    buf.push_u32_le(0)
+    buf.push_u64_le(eocd64_offset)
+    buf.push_u32_le(1)
+}
+
+/// Finaliza el archivo ZIP escribiendo el directorio central y EOCD (ZIP32/ZIP64),
+/// consumiendo el `ZipWriter` y devolviendo el buffer `std.bytes.Bytes` completo.
+priv fn zip_writer_finish(move z: ZipWriter) -> std.bytes.Bytes {
+    let cd_offset = z.buf.len()
+    let entry_count = z.entries.len()
+
+    for i in 0..entry_count {
+        let .Some(entry_view) = z.entries.get_view(i) else { continue }
+        zip_write_central_header(mut z.buf, entry_view)
+    }
+
+    let cd_size = z.buf.len() - cd_offset
+    let needs_zip64_eocd = z.use_zip64
+        || entry_count >= ZIP32_MAX_ENTRIES
+        || cd_size >= ZIP32_MAX_SIZE
+        || cd_offset >= ZIP32_MAX_SIZE
+
+    if needs_zip64_eocd {
+        zip_write_eocd64(mut z.buf, entry_count, cd_size, cd_offset)
+    }
+
+    let eocd_count: u16 = if z.use_zip64 || entry_count >= ZIP32_MAX_ENTRIES {
+        0xFFFF
+    } else {
+        entry_count.to_u16()
+    }
+    let eocd_cd_size: u32 = if z.use_zip64 || cd_size >= ZIP32_MAX_SIZE {
+        0xFFFFFFFF
+    } else {
+        cd_size.to_u32()
+    }
+    let eocd_cd_offset: u32 = if z.use_zip64 || cd_offset >= ZIP32_MAX_SIZE {
+        0xFFFFFFFF
+    } else {
+        cd_offset.to_u32()
+    }
+
+    // End of Central Directory Record (22 bytes).
+    z.buf.push_u32_le(ZIP_EOCD_SIG)
+    z.buf.push_u16_le(0)
+    z.buf.push_u16_le(0)
+    z.buf.push_u16_le(eocd_count)
+    z.buf.push_u16_le(eocd_count)
+    z.buf.push_u32_le(eocd_cd_size)
+    z.buf.push_u32_le(eocd_cd_offset)
+    z.buf.push_u16_le(0)
+
+    z.buf
+}
