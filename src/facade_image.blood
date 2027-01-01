@@ -23,6 +23,7 @@ pub struct ImageSpec {
     priv decorative: bool,
     priv url: str,
     priv tip: str,
+    priv cell_format: Option<FormatId>,
 }
 
 /// Crea una especificación de imagen con valores por defecto (`escala = 1.0`, `offset = (0, 0)`).
@@ -37,6 +38,7 @@ pub fn ImageSpec.new() -> ImageSpec {
         decorative: false,
         url: "",
         tip: "",
+        cell_format: .None,
     }
 }
 
@@ -84,6 +86,12 @@ pub fn ImageSpec.tip(move spec: ImageSpec, tip: str) -> ImageSpec {
     spec
 }
 
+/// Asigna un formato de celda a la imagen embebida (`embed_image`).
+pub fn ImageSpec.cell_format(move spec: ImageSpec, format: FormatId) -> ImageSpec {
+    spec.cell_format = .Some(format)
+    spec
+}
+
 /// Convierte `ImageAnchor` público al tipo interno `ObjectPosition`.
 priv fn image_anchor_to_object_position(anchor: ImageAnchor) -> ObjectPosition {
     match anchor {
@@ -112,6 +120,7 @@ priv fn image_spec_to_options(spec: ImageSpec, default_description: str) -> Imag
         decorative: spec.decorative,
         url: spec.url.clone(),
         tip: spec.tip.clone(),
+        cell_format: spec.cell_format,
     }
 }
 
@@ -197,6 +206,92 @@ pub fn Workbook.insert_image(
     }
     put_worksheet(mut wb, sheet, move ws)
     check_lxw_error(err, "Error al insertar imagen '${path}' en (${row}, ${col})")?
+}
+
+/// Incrusta una imagen en una celda desde un buffer en memoria (`embed_image_buffer`).
+pub fn Workbook.embed_image_buffer(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+    data: [u8],
+    spec: ImageSpec,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let opts = image_spec_to_options(spec, "")
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_embed_image_buffer_opt(
+        mut ws,
+        mut wb.inner.sst,
+        r,
+        c,
+        data,
+        .Some(opts),
+    )
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al incrustar imagen desde buffer en (${row}, ${col})")?
+}
+
+/// Incrusta una imagen en la celda indicada en notación `A1` desde un buffer.
+pub fn Workbook.embed_image_buffer_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    a1: str,
+    data: [u8],
+    spec: ImageSpec,
+) fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    wb.embed_image_buffer(sheet, r.to_u64(), c.to_u64(), data, spec)?
+}
+
+/// Incrusta una imagen en una celda leyendo el archivo desde `path`.
+pub fn Workbook.embed_image(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+    path: str,
+    spec: ImageSpec,
+) needs { std.sys.Fs } fails { XlsxError } {
+    if path.is_empty() {
+        fail xlsx_error(
+            LxwErrorCode.NullParameterIgnored,
+            "La ruta de imagen embebida no puede estar vacía",
+        )
+    }
+    let raw = std.sys.Fs.read(path) catch {
+        io_err => fail XlsxError.Io {
+            detail: "No se pudo leer la imagen embebida '${path}': ${io_err}",
+        },
+    }
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let opts = image_spec_to_options(spec, "")
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_embed_image_opt(
+        mut ws,
+        mut wb.inner.sst,
+        r,
+        c,
+        path,
+        raw.view_of(),
+        .Some(opts),
+    )
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al incrustar imagen '${path}' en (${row}, ${col})")?
+}
+
+/// Incrusta una imagen en la celda indicada en notación `A1` leyendo el archivo desde `path`.
+pub fn Workbook.embed_image_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    a1: str,
+    path: str,
+    spec: ImageSpec,
+) needs { std.sys.Fs } fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    wb.embed_image(sheet, r.to_u64(), c.to_u64(), path, spec)?
 }
 
 /// Inserta una imagen en la celda `a1` leyendo el archivo desde `path`.

@@ -1,0 +1,119 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias e integración para imágenes embebidas en celdas y rich values.
+
+test "worksheet_embed_image_buffer registra propiedades y valida entradas" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let sst = sst_new()
+    let png = test_make_png(192, 192, 0, 0, false)
+
+    let empty: [u8] = []
+    assert worksheet_embed_image_buffer(mut ws, mut sst, 0, 0, empty) == LxwErrorCode.NullParameterIgnored
+
+    let garbage: [u8] = [1, 2, 3, 4, 5, 6]
+    assert worksheet_embed_image_buffer(mut ws, mut sst, 0, 0, garbage) == LxwErrorCode.ImageDimensions
+
+    assert worksheet_embed_image_buffer(mut ws, mut sst, 1, 2, png.view_of()) == LxwErrorCode.NoError
+    assert ws.embedded_image_props.len() == 1
+    assert ws.embedded_image_props[0].image_type == ImageType.Png
+    assert ws.embedded_image_props[0].extension == "png"
+    assert ws.embedded_image_props[0].row == 1
+    assert ws.embedded_image_props[0].col == 2
+    assert ws.embedded_image_props[0].is_image_buffer
+    assert ws.dim_rowmax == 1 && ws.dim_colmax == 2
+
+    assert worksheet_embed_image_buffer(mut ws, mut sst, LXW_ROW_MAX - 1, 0, png.view_of()) == LxwErrorCode.NoError
+}
+
+test "worksheet_embed_image_opt aplica formato, descripcion, decorativa y URL" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let sst = sst_new()
+    let fmt_id = format_id_new(1)
+    ws.default_url_format = .Some(fmt_id)
+    let png = test_make_png(64, 20, 0, 0, false)
+
+    let opts = image_options_default()
+    opts.description = "Texto alternativo"
+    opts.decorative = true
+    opts.url = "http://www.cpan.org/"
+    opts.cell_format = .None
+
+    assert worksheet_embed_image_opt(
+        mut ws,
+        mut sst,
+        0,
+        0,
+        "red.png",
+        png.view_of(),
+        .Some(opts),
+    ) == LxwErrorCode.NoError
+    assert ws.embedded_image_props.len() == 1
+    assert ws.embedded_image_props[0].description == "Texto alternativo"
+    assert ws.embedded_image_props[0].decorative
+    assert ws.embedded_image_props[0].filename == "red.png"
+    assert !ws.embedded_image_props[0].is_image_buffer
+    assert ws.embedded_image_props[0].format == .Some(fmt_id)
+    assert !ws.storing_embedded_image
+    assert ws.hlink_count == 1
+    assert ws.external_hyperlinks.len() == 1
+}
+
+test "workbook_prepare_drawings deduplica imagenes embebidas y crea celdas de error vm" {
+    let wb = workbook_new("")
+    let sheet = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    let png = test_make_png(64, 20, 0, 0, false)
+    let _ = workbook_with_worksheet_mut(mut wb, sheet, { ws =>
+        let sst = sst_new()
+        let _ = worksheet_embed_image_buffer(mut ws, mut sst, 0, 0, png.view_of())
+        let _ = worksheet_embed_image_buffer(mut ws, mut sst, 4, 2, png.view_of())
+    })
+
+    workbook_prepare_drawings(mut wb)
+    assert wb.num_embedded_images == 1
+
+    let .Some(ws) = workbook_worksheet(wb, sheet) else { assert false; return }
+    assert !ws.embedded_image_props[0].is_duplicate
+    assert ws.embedded_image_props[1].is_duplicate
+
+    let .Some(c0) = worksheet_find_cell(ws, 0, 0) else { assert false; return }
+    match c0.value {
+        CellValue.Error(rid) => assert rid == 1,
+        _ => assert false,
+    }
+    let .Some(c1) = worksheet_find_cell(ws, 4, 2) else { assert false; return }
+    match c1.value {
+        CellValue.Error(rid) => assert rid == 1,
+        _ => assert false,
+    }
+}
+
+test "rich_value_from_workbook refleja duplicados, decorativas y descripciones" {
+    let wb = workbook_new("")
+    let sheet = workbook_add_worksheet(mut wb, .None) catch { _ => { assert false; return } }
+    let png = test_make_png(64, 20, 0, 0, false)
+    let _ = workbook_with_worksheet_mut(mut wb, sheet, { ws =>
+        let sst = sst_new()
+        let opts = image_options_default()
+        opts.description = "Alt"
+        opts.decorative = true
+        let _ = worksheet_embed_image_buffer_opt(mut ws, mut sst, 0, 0, png.view_of(), .Some(opts))
+    })
+    workbook_prepare_drawings(mut wb)
+
+    let rv = rich_value_from_workbook(wb)
+    assert rv.num_embedded_images == 1
+    assert rv.images.len() == 1
+    assert rv.images[0].decorative
+    assert rv.images[0].description == "Alt"
+    let xml = std.bytes.Bytes.into_str_lossy(rich_value_assemble_xml_file(rv))
+    assert xml.contains("<rv s=\"0\"><v>0</v><v>6</v><v>Alt</v></rv>")
+}
+
+test "fachada embed_image_buffer genera paquete con richData y metadata" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    let png = test_make_png(64, 20, 0, 0, false)
+    wb.embed_image_buffer_a1(ws, "A1", png.view_of(), ImageSpec.new().description("Logo"))?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 1000
+}

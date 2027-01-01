@@ -76,7 +76,7 @@ priv enum CellValue {
     FormulaStr { formula: str, result: str },
     ArrayFormula { formula: str, range: Option<str>, result: f64, is_dynamic: bool },
     Boolean(bool),
-    Error(u8),
+    Error(u32),
     HyperlinkUrl { url: str, display: Option<str>, tooltip: Option<str> },
     HyperlinkInternal { url: str, display: Option<str>, tooltip: Option<str> },
     HyperlinkExternal { url: str, display: Option<str>, tooltip: Option<str> },
@@ -231,13 +231,6 @@ priv struct ConditionalFormatRef {
     priv sqref: str,
 }
 
-/// Referencia diferida mínima a objeto gráfico o imagen en hoja.
-priv struct WorksheetObjectRef {
-    priv row: Row,
-    priv col: Col,
-    priv name: str,
-}
-
 /// Referencia diferida mínima a regla de filtro por columna.
 @derive(Copy, Eq)
 priv struct FilterRuleRef {
@@ -268,7 +261,7 @@ priv struct WorksheetData {
     priv data_validations: Vec<DataValidationObj>,
     priv conditional_formats: Vec<ConditionalFormatObj>,
     priv image_props: Vec<ImageProps>,
-    priv embedded_image_props: Vec<WorksheetObjectRef>,
+    priv embedded_image_props: Vec<ImageProps>,
     priv chart_data: Vec<ChartPlacement>,
     priv drawing: Option<Drawing>,
     priv table_objs: Vec<TableId>,
@@ -548,7 +541,7 @@ priv fn worksheet_data_new(index: u16, name: str, quoted_name: str) -> Worksheet
         data_validations: Vec.new<DataValidationObj>(),
         conditional_formats: Vec.new<ConditionalFormatObj>(),
         image_props: Vec.new<ImageProps>(),
-        embedded_image_props: Vec.new<WorksheetObjectRef>(),
+        embedded_image_props: Vec.new<ImageProps>(),
         chart_data: Vec.new<ChartPlacement>(),
         drawing: .None,
         table_objs: Vec.new<TableId>(),

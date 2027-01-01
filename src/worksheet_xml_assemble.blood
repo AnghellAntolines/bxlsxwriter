@@ -47,6 +47,7 @@ priv fn write_hyperlink_external(
     location: Option<str>,
     tooltip: Option<str>,
     id: u16,
+    as_display: bool,
 ) {
     let cell_ref = rowcol_to_cell(row_num, col_num)
     let r_id = "rId${id}"
@@ -56,7 +57,11 @@ priv fn write_hyperlink_external(
     attrs.push(xml_attr_str("r:id", r_id))
 
     if location is .Some(loc) {
-        attrs.push(xml_attr_str("location", loc))
+        if as_display {
+            attrs.push(xml_attr_str("display", loc))
+        } else {
+            attrs.push(xml_attr_str("location", loc))
+        }
     }
     if tooltip is .Some(tip) {
         attrs.push(xml_attr_str("tooltip", tip))
@@ -110,8 +115,9 @@ priv fn write_hyperlinks(mut w: XmlWriter, mut ws: WorksheetData) {
         for c_idx in 0..cells.len() {
             let link = cells[c_idx]
             match link.value {
-                CellValue.HyperlinkUrl { url: _, display: loc, tooltip: tip } => {
+                CellValue.HyperlinkUrl { url, display: loc, tooltip: tip } => {
                     ws.rel_count += 1
+                    let as_display = if loc is .Some(l) { l == url } else { false }
                     write_hyperlink_external(
                         mut w,
                         link.row_num,
@@ -119,10 +125,12 @@ priv fn write_hyperlinks(mut w: XmlWriter, mut ws: WorksheetData) {
                         loc,
                         tip,
                         ws.rel_count,
+                        as_display,
                     )
                 },
-                CellValue.HyperlinkExternal { url: _, display: loc, tooltip: tip } => {
+                CellValue.HyperlinkExternal { url, display: loc, tooltip: tip } => {
                     ws.rel_count += 1
+                    let as_display = if loc is .Some(l) { l == url } else { false }
                     write_hyperlink_external(
                         mut w,
                         link.row_num,
@@ -130,6 +138,7 @@ priv fn write_hyperlinks(mut w: XmlWriter, mut ws: WorksheetData) {
                         loc,
                         tip,
                         ws.rel_count,
+                        as_display,
                     )
                 },
                 CellValue.HyperlinkInternal { url: loc, display: disp, tooltip: tip } => {

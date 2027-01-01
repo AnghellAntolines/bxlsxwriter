@@ -97,6 +97,10 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
         }
     }
 
+    // Preparar imágenes/dibujos (incluye imágenes embebidas y sus celdas de error)
+    // antes de recolectar los formatos usados por las celdas.
+    workbook_prepare_drawings(mut wb)
+
     for i in 0..wb.sheets.len() {
         let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>
             if ws.index == active_sheet {
@@ -169,7 +173,6 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
     workbook_prepare_defined_names(mut wb)
     workbook_prepare_tables(mut wb)
     workbook_prepare_charts(mut wb)
-    workbook_prepare_drawings(mut wb)
     workbook_prepare_vml(mut wb)
 
     LxwErrorCode.NoError
@@ -676,11 +679,24 @@ priv fn write_rich_value_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwEr
     )?
 
     let rels = relationships_new()
-    let rel_count = wb.num_embedded_images
-    let idx: u32 = 1
-    while idx <= rel_count {
-        relationships_add_document(mut rels, "/image", "../media/image${idx}.")
-        idx += 1
+    let rel_idx: u32 = 1
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                for j in 0..ws.embedded_image_props.len() {
+                    let props = ws.embedded_image_props[j]
+                    if props.is_duplicate {
+                        continue
+                    }
+                    relationships_add_document(
+                        mut rels,
+                        "/image",
+                        "../media/image${rel_idx}.${props.extension}",
+                    )
+                    rel_idx += 1
+                }
+            }
+        }
     }
     let rels_bytes = relationships_assemble_xml_file(rels)
     zip_add_or_fail(
@@ -917,6 +933,26 @@ priv fn write_drawing_rels_files(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
 /// (`packager.c: _write_image_files`).
 priv fn write_image_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
     let image_index: u32 = 1
+
+    // Primero las imágenes embebidas (ids 1..N) para coincidir con richValueRel.
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                for j in 0..ws.embedded_image_props.len() {
+                    let props = ws.embedded_image_props[j]
+                    if props.is_duplicate {
+                        continue
+                    }
+                    zip_add_or_fail(
+                        mut z,
+                        "xl/media/image${image_index}.${props.extension}",
+                        props.image_data.view_of(),
+                    )?
+                    image_index += 1
+                }
+            }
+        }
+    }
 
     for i in 0..wb.sheets.len() {
         if wb.sheets.get_view(i) is .Some(sheet_ref) {

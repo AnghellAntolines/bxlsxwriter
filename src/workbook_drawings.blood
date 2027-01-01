@@ -22,6 +22,66 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
     let chart_ref_id: u32 = 0
     let drawing_id: u32 = 0
     let image_md5s: Map<str, u32> = Map.new<str, u32>()
+    let embedded_md5s: Map<str, u32> = Map.new<str, u32>()
+
+    // Primera pasada: imágenes embebidas en todas las hojas para asignarles los ids 1..N
+    // y escribir las celdas de error `#VALUE!` con `vm` (`workbook.c: _prepare_drawings`).
+    for i in 0..wb.sheets.len() {
+        let .Some(sheet_view) = wb.sheets.get_view(i) else { continue }
+        if sheet_view is SheetRef.Chartsheet(_) {
+            continue
+        }
+        let placeholder = SheetRef.Chartsheet(chartsheet_placeholder())
+        let old = wb.sheets.replace(i, move placeholder) catch {
+            NotFound {} => continue,
+        }
+        match move old {
+            SheetRef.Worksheet(ws) => {
+                let pending = Vec.new<(Row, Col, Option<FormatId>, u32)>()
+                for j in 0..ws.embedded_image_props.len() {
+                    workbook_store_image_type(mut wb, ws.embedded_image_props[j].image_type)
+                    if !ws.embedded_image_props[j].description.is_empty() {
+                        wb.has_embedded_image_descriptions = true
+                    }
+                    let md5 = ws.embedded_image_props[j].md5.clone()
+                    let ref_id: u32 = 0
+                    if !md5.is_empty() {
+                        if embedded_md5s.lookup(md5) is .Some(existing_id) {
+                            ref_id = existing_id
+                            ws.embedded_image_props[j].is_duplicate = true
+                        } else {
+                            image_ref_id += 1
+                            ref_id = image_ref_id
+                            wb.num_embedded_images += 1
+                            embedded_md5s.insert(md5, ref_id)
+                        }
+                    } else {
+                        image_ref_id += 1
+                        ref_id = image_ref_id
+                        wb.num_embedded_images += 1
+                    }
+                    pending.push((
+                        ws.embedded_image_props[j].row,
+                        ws.embedded_image_props[j].col,
+                        ws.embedded_image_props[j].format,
+                        ref_id,
+                    ))
+                }
+                for k in 0..pending.len() {
+                    let (row, col, fmt, rid) = pending[k]
+                    worksheet_set_error_cell(mut ws, row, col, fmt, rid)
+                }
+                let _ = wb.sheets.replace(i, SheetRef.Worksheet(move ws)) catch {
+                    NotFound {} => continue,
+                }
+            },
+            SheetRef.Chartsheet(cs) => {
+                let _ = wb.sheets.replace(i, SheetRef.Chartsheet(move cs)) catch {
+                    NotFound {} => continue,
+                }
+            },
+        }
+    }
 
     for i in 0..wb.sheets.len() {
         if wb.sheets.get_view(i).is_none() {

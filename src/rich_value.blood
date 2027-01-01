@@ -64,10 +64,11 @@ priv fn rich_value_from_workbook(wb: WorkbookData) -> RichValue {
             SheetRef.Worksheet(ws) => {
                 let j: u64 = 0
                 while j < ws.embedded_image_props.len() {
+                    let props = ws.embedded_image_props[j]
                     rv.images.push(RichValueImage {
-                        is_duplicate: false,
-                        decorative: false,
-                        description: "",
+                        is_duplicate: props.is_duplicate,
+                        decorative: props.decorative,
+                        description: props.description.clone(),
                     })
                     j += 1
                 }

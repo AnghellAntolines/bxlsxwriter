@@ -121,6 +121,15 @@ priv fn worksheet_write_url_opt(
         url_copy = url_copy[0..hash_idx].clone()
     }
 
+    // En imágenes embebidas con URL, la celda contiene un error `#VALUE!`,
+    // por lo que el hipervínculo necesita el atributo `display`.
+    if ws.storing_embedded_image
+        && url_string.is_none()
+        && (link_type == CellType.HyperlinkUrl || link_type == CellType.HyperlinkExternal)
+    {
+        url_string = .Some(string_copy.clone())
+    }
+
     // Escapa caracteres especiales en URLs web y externas.
     if link_type == CellType.HyperlinkUrl || link_type == CellType.HyperlinkExternal {
         url_copy = escape_url_characters(url_copy, false)

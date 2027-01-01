@@ -55,11 +55,8 @@ test "rich_value_from_workbook omite chartsheets y lee embedded_image_props de h
     wb.sheets.push(SheetRef.Chartsheet(cs))
 
     let ws = worksheet_data_new(1, "Sheet1", "Sheet1")
-    ws.embedded_image_props.push(WorksheetObjectRef {
-        row: 0,
-        col: 0,
-        name: "img1.png",
-    })
+    let img = image_props_default(0, 0, std.bytes.Bytes.new())
+    ws.embedded_image_props.push(move img)
     wb.sheets.push(SheetRef.Worksheet(ws))
 
     let rv = rich_value_new()

@@ -15,6 +15,7 @@ priv struct ImageOptions {
     priv decorative: bool,
     priv url: str,
     priv tip: str,
+    priv cell_format: Option<FormatId>,
 }
 
 /// Crea opciones de imagen por defecto (`x_scale = 1.0`, `y_scale = 1.0`).
@@ -29,6 +30,7 @@ priv fn image_options_default() -> ImageOptions {
         decorative: false,
         url: "",
         tip: "",
+        cell_format: .None,
     }
 }
 
@@ -53,6 +55,7 @@ priv struct ImageProps {
     priv decorative: bool,
     priv url: str,
     priv tip: str,
+    priv format: Option<FormatId>,
     priv is_image_buffer: bool,
     priv is_duplicate: bool,
     priv is_background: bool,
@@ -81,6 +84,7 @@ priv fn image_props_default(row: Row, col: Col, move data: std.bytes.Bytes) -> I
         decorative: false,
         url: "",
         tip: "",
+        format: .None,
         is_image_buffer: true,
         is_duplicate: false,
         is_background: false,
@@ -410,6 +414,139 @@ priv fn worksheet_insert_image_buffer(
     data: [u8],
 ) -> LxwErrorCode {
     worksheet_insert_image_buffer_opt(mut ws, row, col, data, .None)
+}
+
+/// Implementación común para incrustar una imagen en una celda
+/// (`worksheet.c: worksheet_embed_image_opt` y `worksheet_embed_image_buffer_opt`).
+priv fn worksheet_embed_image_common(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    row: Row,
+    col: Col,
+    filename: str,
+    data: [u8],
+    is_buffer: bool,
+    options: Option<ImageOptions>,
+) -> LxwErrorCode {
+    if is_buffer && data.is_empty() {
+        return LxwErrorCode.NullParameterIgnored
+    }
+    if !is_buffer && filename.is_empty() {
+        return LxwErrorCode.NullParameterIgnored
+    }
+
+    let err = worksheet_check_dimensions(mut ws, row, col, false, false)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+
+    let buf = std.bytes.Bytes.with_capacity(data.len())
+    buf.push_bytes(data)
+    let props = image_props_default(row, col, move buf)
+    props.filename = if is_buffer { "image_buffer" } else { filename.clone() }
+    props.is_image_buffer = is_buffer
+
+    if options is .Some(opts) {
+        if opts.cell_format is .Some(fid) {
+            props.format = .Some(fid)
+        }
+        if !opts.url.is_empty() {
+            if props.format is .None {
+                props.format = ws.default_url_format
+            }
+            ws.storing_embedded_image = true
+            let url_err = worksheet_write_url_opt(
+                mut ws,
+                mut sst,
+                row,
+                col,
+                opts.url,
+                props.format,
+                .None,
+                .None,
+            )
+            ws.storing_embedded_image = false
+            if url_err != LxwErrorCode.NoError {
+                return url_err
+            }
+        }
+        props.decorative = opts.decorative
+        if !opts.description.is_empty() {
+            props.description = opts.description.clone()
+        }
+    }
+
+    let img_err = get_image_properties(mut props, data)
+    if img_err != LxwErrorCode.NoError {
+        return img_err
+    }
+
+    ws.embedded_image_props.push(move props)
+    LxwErrorCode.NoError
+}
+
+/// Incrusta una imagen desde un buffer con opciones (`worksheet.c: worksheet_embed_image_buffer_opt`).
+priv fn worksheet_embed_image_buffer_opt(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    row: Row,
+    col: Col,
+    data: [u8],
+    options: Option<ImageOptions>,
+) -> LxwErrorCode {
+    worksheet_embed_image_common(mut ws, mut sst, row, col, "image_buffer", data, true, options)
+}
+
+/// Incrusta una imagen desde un buffer sin opciones (`worksheet.c: worksheet_embed_image_buffer`).
+priv fn worksheet_embed_image_buffer(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    row: Row,
+    col: Col,
+    data: [u8],
+) -> LxwErrorCode {
+    worksheet_embed_image_common(mut ws, mut sst, row, col, "image_buffer", data, true, .None)
+}
+
+/// Incrusta una imagen desde archivo (datos ya cargados) con opciones
+/// (`worksheet.c: worksheet_embed_image_opt`).
+priv fn worksheet_embed_image_opt(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    row: Row,
+    col: Col,
+    filename: str,
+    data: [u8],
+    options: Option<ImageOptions>,
+) -> LxwErrorCode {
+    worksheet_embed_image_common(mut ws, mut sst, row, col, filename, data, false, options)
+}
+
+/// Incrusta una imagen desde archivo (datos ya cargados) sin opciones
+/// (`worksheet.c: worksheet_embed_image`).
+priv fn worksheet_embed_image(
+    mut ws: WorksheetData,
+    mut sst: Sst,
+    row: Row,
+    col: Col,
+    filename: str,
+    data: [u8],
+) -> LxwErrorCode {
+    worksheet_embed_image_common(mut ws, mut sst, row, col, filename, data, false, .None)
+}
+
+/// Escribe una celda de error `#VALUE!` con índice de metadatos `ref_id`
+/// como fallback para versiones de Excel sin imágenes embebidas
+/// (`worksheet.c: worksheet_set_error_cell`).
+priv fn worksheet_set_error_cell(
+    mut ws: WorksheetData,
+    row: Row,
+    col: Col,
+    format: Option<FormatId>,
+    ref_id: u32,
+) {
+    let cell = cell_data_new(row, col, CellValue.Error(ref_id), format)
+    worksheet_insert_cell(mut ws, move cell)
 }
 
 /// Convierte `ObjectPosition` de hoja a `DrawingAnchor` de DrawingML.
