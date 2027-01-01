@@ -1,0 +1,67 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/rich_value.blood` (`rich_value.c`).
+// Portado directo desde `upstream/libxlsxwriter/test/unit/rich_value/test_rich_value_xml_declaration.c`
+// y casos completos de `xl/richData/rdrichvalue.xml`.
+
+/// Convierte `Bytes` de salida XML a `str` para aserciones exactas en pruebas.
+priv fn rich_value_bytes_to_str(move b: std.bytes.Bytes) -> str {
+    b.into_str() catch {
+        std.Malformed { .. } => "__MALFORMED_UTF8__",
+    }
+}
+
+test "rich_value_xml_declaration escribe cabecera XML estandar" {
+    let w = xml_writer_new()
+    rich_value_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "rich_value vacio ensambla rvData con count 0" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<rvData xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2017/richdata\" count=\"0\"></rvData>"
+
+    let rv = rich_value_new()
+    let got = rich_value_bytes_to_str(rich_value_assemble_xml_file(rv))
+    assert got == exp
+}
+
+test "rich_value ensambla imagenes normales, decorativas, duplicadas y con descripcion escapada" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<rvData xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2017/richdata\" count=\"3\"><rv s=\"0\"><v>0</v><v>5</v></rv><rv s=\"0\"><v>1</v><v>6</v><v>Logo &amp; &lt;Brand&gt;</v></rv><rv s=\"0\"><v>2</v><v>5</v><v>Chart preview</v></rv></rvData>"
+
+    let rv = rich_value_new()
+    rich_value_set_num_embedded_images(mut rv, 3)
+    rich_value_add_image(mut rv, rich_value_image_new(false, false, ""))
+    rich_value_add_image(mut rv, rich_value_image_new(true, false, "Ignored duplicate"))
+    rich_value_add_image(mut rv, rich_value_image_new(false, true, "Logo & <Brand>"))
+    rich_value_add_image(mut rv, rich_value_image_new(false, false, "Chart preview"))
+
+    let got = rich_value_bytes_to_str(rich_value_assemble_xml_file(rv))
+    assert got == exp
+}
+
+test "rich_value_from_workbook omite chartsheets y lee embedded_image_props de hojas" {
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<rvData xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2017/richdata\" count=\"1\"><rv s=\"0\"><v>0</v><v>5</v></rv></rvData>"
+
+    let wb = workbook_new("")
+    wb.num_embedded_images = 1
+
+    let cs = ChartsheetData {
+        name: "Chart1",
+        quoted_name: "Chart1",
+        index: 0,
+        hidden: false,
+    }
+    wb.sheets.push(SheetRef.Chartsheet(cs))
+
+    let ws = worksheet_data_new(1, "Sheet1", "Sheet1")
+    ws.embedded_image_props.push(WorksheetObjectRef {
+        row: 0,
+        col: 0,
+        name: "img1.png",
+    })
+    wb.sheets.push(SheetRef.Worksheet(ws))
+
+    let rv = rich_value_new()
+    let got = rich_value_bytes_to_str(rich_value_assemble_xml_from_workbook(rv, wb))
+    assert got == exp
+}

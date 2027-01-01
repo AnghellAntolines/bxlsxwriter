@@ -1,0 +1,174 @@
+namespace bxlsxwriter
+
+// Generación de `xl/richData/rdrichvalue.xml` para imágenes embebidas en celdas.
+// Portado directo desde `upstream/libxlsxwriter/src/rich_value.c` y `include/xlsxwriter/rich_value.h`.
+
+/// Espacio de nombres de RichData (`rich_value.c: _rich_value_write_rv_data`).
+priv const LXW_RICH_VALUE_XMLNS: str =
+    "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"
+
+/// Propiedades de imagen embebida necesarias para serializar `<rv>` en `rdrichvalue.xml`.
+priv struct RichValueImage {
+    priv is_duplicate: bool,
+    priv decorative: bool,
+    priv description: str,
+}
+
+/// Construye un descriptor de imagen embebida para `RichValue`.
+priv fn rich_value_image_new(
+    is_duplicate: bool,
+    decorative: bool,
+    description: str,
+) -> RichValueImage {
+    RichValueImage {
+        is_duplicate: is_duplicate,
+        decorative: decorative,
+        description: description.clone(),
+    }
+}
+
+/// Estado del generador de `xl/richData/rdrichvalue.xml` (`rich_value.h: struct lxw_rich_value`).
+priv struct RichValue {
+    priv num_embedded_images: u32,
+    priv images: Vec<RichValueImage>,
+}
+
+/// Crea un objeto `RichValue` vacío (`rich_value.c: lxw_rich_value_new`).
+priv fn rich_value_new() -> RichValue {
+    RichValue {
+        num_embedded_images: 0,
+        images: Vec.new<RichValueImage>(),
+    }
+}
+
+/// Establece el contador de imágenes embebidas para el atributo `count` de `<rvData>`.
+priv fn rich_value_set_num_embedded_images(mut rv: RichValue, count: u32) {
+    rv.num_embedded_images = count
+}
+
+/// Añade una entrada de imagen embebida a `RichValue`.
+priv fn rich_value_add_image(mut rv: RichValue, move img: RichValueImage) {
+    rv.images.push(move img)
+}
+
+/// Construye un `RichValue` extrayendo `num_embedded_images` y las hojas con imágenes de `WorkbookData`.
+priv fn rich_value_from_workbook(wb: WorkbookData) -> RichValue {
+    let rv = RichValue {
+        num_embedded_images: wb.num_embedded_images,
+        images: Vec.new<RichValueImage>(),
+    }
+    let i: u64 = 0
+    while i < wb.sheets.len() {
+        match wb.sheets[i] {
+            SheetRef.Chartsheet(_) => {}
+            SheetRef.Worksheet(ws) => {
+                let j: u64 = 0
+                while j < ws.embedded_image_props.len() {
+                    rv.images.push(RichValueImage {
+                        is_duplicate: false,
+                        decorative: false,
+                        description: "",
+                    })
+                    j += 1
+                }
+            }
+        }
+        i += 1
+    }
+    rv
+}
+
+/// Crea un atributo XML con valor entero sin signo `u32`.
+priv fn rich_value_attr_u32(key: str, value: u32) -> XmlAttr {
+    let val_str = ""
+    std.text.push_u64(mut val_str, value.to_u64())
+    XmlAttr { key: key.clone(), value: val_str }
+}
+
+/// Escribe la declaración XML estándar de `rdrichvalue.xml` (`rich_value.c: _rich_value_xml_declaration`).
+priv fn rich_value_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe el elemento `<v>...</v>` (`rich_value.c: _rich_value_write_v`).
+priv fn rich_value_write_v(mut w: XmlWriter, value: str) {
+    xml_data_element(mut w, "v", value, [])
+}
+
+/// Escribe la etiqueta de apertura `<rv s="0">` (`rich_value.c: _rich_value_write_rv`).
+priv fn rich_value_write_rv(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [xml_attr_str("s", "0")]
+    xml_start_tag(mut w, "rv", attrs)
+}
+
+/// Escribe `<rvData xmlns="..." count="...">` (`rich_value.c: _rich_value_write_rv_data`).
+priv fn rich_value_write_rv_data(mut w: XmlWriter, count: u32) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", LXW_RICH_VALUE_XMLNS),
+        rich_value_attr_u32("count", count),
+    ]
+    xml_start_tag(mut w, "rvData", attrs)
+}
+
+/// Escribe los bloques `<rv>` para cada imagen embebida no duplicada (`rich_value.c: lxw_rich_value_write_images`).
+priv fn rich_value_write_images(mut w: XmlWriter, images: [RichValueImage]) {
+    let index: u32 = 0
+    let i: u64 = 0
+    while i < images.len() {
+        let img = images[i]
+        if img.is_duplicate {
+            i += 1
+            continue
+        }
+
+        let img_type: u8 = if img.decorative { 6 } else { 5 }
+
+        rich_value_write_rv(mut w)
+
+        let idx_str = ""
+        std.text.push_u64(mut idx_str, index.to_u64())
+        rich_value_write_v(mut w, idx_str)
+
+        let type_str = ""
+        std.text.push_u64(mut type_str, img_type.to_u64())
+        rich_value_write_v(mut w, type_str)
+
+        if !img.description.is_empty() {
+            rich_value_write_v(mut w, img.description)
+        }
+
+        xml_end_tag(mut w, "rv")
+        index += 1
+        i += 1
+    }
+}
+
+/// Ensambla el contenido completo de `xl/richData/rdrichvalue.xml` (`rich_value.c: lxw_rich_value_assemble_xml_file`).
+priv fn rich_value_assemble_xml_file(rv: RichValue) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(512)
+
+    rich_value_xml_declaration(mut w)
+    rich_value_write_rv_data(mut w, rv.num_embedded_images)
+    rich_value_write_images(mut w, rv.images.view_of())
+    xml_end_tag(mut w, "rvData")
+
+    xml_writer_into_bytes(move w)
+}
+
+/// Ensambla `xl/richData/rdrichvalue.xml` tomando las hojas y el contador desde `WorkbookData`.
+priv fn rich_value_assemble_xml_from_workbook(rv: RichValue, wb: WorkbookData) -> std.bytes.Bytes {
+    if rv.images.is_empty() {
+        let derived = rich_value_from_workbook(wb)
+        return rich_value_assemble_xml_file(derived)
+    }
+
+    let w = xml_writer_with_capacity(512)
+    let count = if rv.num_embedded_images > 0 { rv.num_embedded_images } else { wb.num_embedded_images }
+
+    rich_value_xml_declaration(mut w)
+    rich_value_write_rv_data(mut w, count)
+    rich_value_write_images(mut w, rv.images.view_of())
+    xml_end_tag(mut w, "rvData")
+
+    xml_writer_into_bytes(move w)
+}

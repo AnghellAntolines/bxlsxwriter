@@ -1,0 +1,591 @@
+namespace bxlsxwriter
+
+// Modelo y generación XML de tablas de hoja de cálculo (`table.h`, `table.c` y validaciones de `worksheet.c`).
+// Portado directo desde `upstream/libxlsxwriter/src/table.c`,
+// `upstream/libxlsxwriter/include/xlsxwriter/table.h` y
+// `upstream/libxlsxwriter/src/worksheet.c` (lotes F3-01 / F3-02).
+
+/// Espacio de nombres XML principal de SpreadsheetML para tablas (`table.c: _table_write_table`).
+priv const LXW_TABLE_XMLNS: str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+
+/// Prefijo de referencia de fila actual en fórmulas estructuradas de tabla (`worksheet.c: LXW_THIS_ROW`).
+priv const LXW_THIS_ROW: str = "[#This Row],"
+
+/// Longitud máxima permitida por Excel para nombres de tabla y encabezados de columna (`worksheet.c: 255`).
+priv const LXW_TABLE_MAX_NAME_LEN: u64 = 255
+
+/// Tipo de estilo predefinido de tabla (`worksheet.h: enum lxw_table_style_type`).
+@derive(Copy, Eq)
+priv enum TableStyleType {
+    Default,
+    Light,
+    Medium,
+    Dark,
+}
+
+/// Funciones estándar de totales disponibles en la fila de totales de una tabla (`worksheet.h: enum lxw_table_total_functions`).
+@derive(Copy, Eq)
+priv enum TableTotalFunction {
+    None,
+    Average,
+    CountNums,
+    Count,
+    Max,
+    Min,
+    StdDev,
+    Sum,
+    Var,
+}
+
+/// Devuelve el código numérico de función `SUBTOTAL` asociado a `TableTotalFunction` (`worksheet.h: enum lxw_table_total_functions`).
+priv fn table_total_function_code(f: TableTotalFunction) -> u8 {
+    match f {
+        TableTotalFunction.None => 0,
+        TableTotalFunction.Average => 101,
+        TableTotalFunction.CountNums => 102,
+        TableTotalFunction.Count => 103,
+        TableTotalFunction.Max => 104,
+        TableTotalFunction.Min => 105,
+        TableTotalFunction.StdDev => 107,
+        TableTotalFunction.Sum => 109,
+        TableTotalFunction.Var => 110,
+    }
+}
+
+/// Devuelve el nombre XML OOXML de `totalsRowFunction` para `TableTotalFunction` (`table.c: _table_write_table_column`).
+priv fn table_total_function_name(f: TableTotalFunction) -> Option<str> {
+    match f {
+        TableTotalFunction.None => .None,
+        TableTotalFunction.Average => .Some("average"),
+        TableTotalFunction.CountNums => .Some("countNums"),
+        TableTotalFunction.Count => .Some("count"),
+        TableTotalFunction.Max => .Some("max"),
+        TableTotalFunction.Min => .Some("min"),
+        TableTotalFunction.StdDev => .Some("stdDev"),
+        TableTotalFunction.Sum => .Some("sum"),
+        TableTotalFunction.Var => .Some("var"),
+    }
+}
+
+/// Configuración de una columna dentro de una tabla (`worksheet.h: struct lxw_table_column`).
+priv struct TableColumn {
+    priv header: Option<str>,
+    priv formula: Option<str>,
+    priv total_string: Option<str>,
+    priv total_function: TableTotalFunction,
+    priv header_format: Option<FormatId>,
+    priv format: Option<FormatId>,
+    priv data_dxf_id: Option<i32>,
+    priv total_value: f64,
+}
+
+/// Crea una columna de tabla con valores por defecto (`worksheet.h: lxw_table_column`).
+priv fn table_column_default() -> TableColumn {
+    TableColumn {
+        header: .None,
+        formula: .None,
+        total_string: .None,
+        total_function: TableTotalFunction.None,
+        header_format: .None,
+        format: .None,
+        data_dxf_id: .None,
+        total_value: 0.0,
+    }
+}
+
+/// Opciones de usuario para crear una tabla en la hoja (`worksheet.h: struct lxw_table_options`).
+priv struct TableOptions {
+    priv name: Option<str>,
+    priv no_header_row: bool,
+    priv no_autofilter: bool,
+    priv no_banded_rows: bool,
+    priv banded_columns: bool,
+    priv first_column: bool,
+    priv last_column: bool,
+    priv style_type: TableStyleType,
+    priv style_type_number: u8,
+    priv total_row: bool,
+    priv columns: Vec<TableColumn>,
+}
+
+/// Crea opciones de tabla con los valores por defecto de `libxlsxwriter` (`worksheet.h: lxw_table_options`).
+priv fn table_options_default() -> TableOptions {
+    TableOptions {
+        name: .None,
+        no_header_row: false,
+        no_autofilter: false,
+        no_banded_rows: false,
+        banded_columns: false,
+        first_column: false,
+        last_column: false,
+        style_type: TableStyleType.Default,
+        style_type_number: 0,
+        total_row: false,
+        columns: Vec.new<TableColumn>(),
+    }
+}
+
+/// Representación interna completa de una tabla de hoja de cálculo (`worksheet.h: struct lxw_table_obj` y `table.h: struct lxw_table`).
+priv struct Table {
+    priv id: u32,
+    priv name: str,
+    priv has_custom_name: bool,
+    priv first_row: Row,
+    priv first_col: Col,
+    priv last_row: Row,
+    priv last_col: Col,
+    priv num_cols: u16,
+    priv sqref: str,
+    priv filter_sqref: str,
+    priv no_header_row: bool,
+    priv no_autofilter: bool,
+    priv no_banded_rows: bool,
+    priv banded_columns: bool,
+    priv first_column: bool,
+    priv last_column: bool,
+    priv style_type: TableStyleType,
+    priv style_type_number: u8,
+    priv total_row: bool,
+    priv columns: Vec<TableColumn>,
+}
+
+/// Indica si un estilo `(style_type, number)` pertenece al conjunto de estilos builtin válidos de Excel (`worksheet.c: _check_and_copy_table_style`).
+priv fn table_is_valid_style(style_type: TableStyleType, number: u8) -> bool {
+    match style_type {
+        TableStyleType.Default => true,
+        TableStyleType.Light => number <= 21,
+        TableStyleType.Medium => number >= 1 && number <= 28,
+        TableStyleType.Dark => number >= 1 && number <= 11,
+    }
+}
+
+/// Construye el nombre OOXML de un estilo de tabla (`table.c: _table_write_table_style_info`).
+/// Devuelve `.None` cuando `style_type == TableStyleType.Light` y `number == 0` (sin estilo).
+priv fn table_style_name(style_type: TableStyleType, number: u8) -> Option<str> {
+    match style_type {
+        TableStyleType.Light => {
+            if number == 0 {
+                .None
+            } else {
+                let s = "TableStyleLight"
+                std.text.push_u64(mut s, number.to_u64())
+                .Some(s)
+            }
+        }
+        TableStyleType.Medium => {
+            let s = "TableStyleMedium"
+            std.text.push_u64(mut s, number.to_u64())
+            .Some(s)
+        }
+        TableStyleType.Dark => {
+            let s = "TableStyleDark"
+            std.text.push_u64(mut s, number.to_u64())
+            .Some(s)
+        }
+        TableStyleType.Default => .Some("TableStyleMedium9"),
+    }
+}
+
+/// Valida y normaliza el estilo de tabla; si es inválido usa `TableStyleMedium9` (`worksheet.c: _check_and_copy_table_style`).
+priv fn table_resolve_style(mut table: Table, style_type: TableStyleType, style_type_number: u8) {
+    if table_is_valid_style(style_type, style_type_number) {
+        table.style_type = style_type
+        table.style_type_number = style_type_number
+    } else {
+        table.style_type = TableStyleType.Medium
+        table.style_type_number = 9
+    }
+}
+
+/// Verifica que la tabla tenga al menos una fila no-encabezado (`worksheet.c: _check_table_rows`).
+priv fn table_check_rows(first_row: Row, last_row: Row, no_header_row: bool) fails { LxwErrorCode } {
+    let num_non_header_rows = last_row - first_row
+    if no_header_row {
+        num_non_header_rows += 1
+    }
+    if num_non_header_rows == 0 {
+        fail LxwErrorCode.ParameterValidation
+    }
+}
+
+/// Indica si un byte pertenece al conjunto de caracteres prohibidos en cualquier posición del nombre de tabla (`worksheet.c: _check_table_name`).
+priv fn is_invalid_table_name_char(b: u8) -> bool {
+    // " !\"#$%&'()*+,-/:;<=>?@[\\]^`{|}~"
+    b == 32
+        || (b >= 33 && b <= 45)
+        || b == 47
+        || (b >= 58 && b <= 64)
+        || (b >= 91 && b <= 94)
+        || b == 96
+        || (b >= 123 && b <= 126)
+}
+
+/// Indica si un byte pertenece al conjunto de caracteres prohibidos al inicio del nombre de tabla (`worksheet.c: _check_table_name`).
+priv fn is_invalid_table_name_first_char(b: u8) -> bool {
+    // " !\"#$%&'()*+,-./0123456789:;<=>?@[\\]^`{|}~"
+    is_invalid_table_name_char(b) || b == 46 || (b >= 48 && b <= 57)
+}
+
+/// Valida el nombre de la tabla según las reglas de Excel y `libxlsxwriter` (`worksheet.c: _check_table_name`).
+priv fn table_check_name(name: str) fails { LxwErrorCode } {
+    if utf16_strlen(name) > LXW_TABLE_MAX_NAME_LEN {
+        fail LxwErrorCode.String255LengthExceeded
+    }
+
+    if name.len() == 1 {
+        let b0 = name.byte(0)
+        if b0 == 67 || b0 == 99 || b0 == 82 || b0 == 114 {
+            fail LxwErrorCode.String255LengthExceeded
+        }
+    }
+
+    let len = name.len()
+    if len > 0 && is_invalid_table_name_first_char(name.byte(0)) {
+        fail LxwErrorCode.ParameterValidation
+    }
+
+    for i in 0..len {
+        if is_invalid_table_name_char(name.byte(i)) {
+            fail LxwErrorCode.ParameterValidation
+        }
+    }
+}
+
+/// Expande referencias estructuradas `@` de Excel 2010 a `[#This Row],` de Excel 2007 y elimina el `=` inicial (`worksheet.c: _expand_table_formula`).
+priv fn table_expand_formula(formula: str) -> str {
+    let start: u64 = if formula.len() > 0 && formula.byte(0) == 61 { 1 } else { 0 }
+    let slice = formula[start..formula.len()]
+
+    let has_at = for i in 0..slice.len() {
+        if slice.byte(i) == 64 {
+            break true
+        }
+    } else {
+        false
+    }
+
+    if !has_at {
+        return slice.clone()
+    }
+
+    let out = std.bytes.Bytes.with_capacity(slice.len() + 24)
+    for i in 0..slice.len() {
+        let b = slice.byte(i)
+        if b == 64 {
+            out.push_str(LXW_THIS_ROW)
+        } else {
+            out.push_byte(b)
+        }
+    }
+
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+/// Construye la fórmula `SUBTOTAL(código,[columna])` escapando `'`, `#`, `[` y `]` (`worksheet.c: _write_column_function`).
+priv fn table_subtotal_formula(header: str, total_function: TableTotalFunction) -> str {
+    let code = table_total_function_code(total_function)
+    let out = std.bytes.Bytes.with_capacity(32 + header.len())
+    out.push_str("SUBTOTAL(")
+    out.push_u64(code.to_u64())
+    out.push_str(",[")
+
+    for i in 0..header.len() {
+        let b = header.byte(i)
+        // Escapa '\'', '#', '[', ']' anteponiendo '\''
+        if b == 39 || b == 35 || b == 91 || b == 93 {
+            out.push_byte(39)
+        }
+        out.push_byte(b)
+    }
+
+    out.push_str("])")
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+/// Inicializa las columnas por defecto (`Column1`, `Column2`, ...) de una tabla (`worksheet.c: _set_default_table_columns`).
+priv fn table_init_default_columns(num_cols: u16) -> Vec<TableColumn> {
+    let cols = Vec.with_capacity<TableColumn>(num_cols.to_u64())
+    for i in 0..num_cols.to_u64() {
+        let h = "Column"
+        std.text.push_u64(mut h, i + 1)
+        let col = table_column_default()
+        col.header = .Some(h)
+        cols.push(move col)
+    }
+    cols
+}
+
+/// Aplica las columnas personalizadas del usuario sobre las columnas por defecto (`worksheet.c: _set_custom_table_columns`).
+priv fn table_apply_custom_columns(mut table: Table, user_cols: [TableColumn]) fails { LxwErrorCode } {
+    let limit = if user_cols.len() < table.columns.len() {
+        user_cols.len()
+    } else {
+        table.columns.len()
+    }
+
+    for i in 0..limit {
+        let ucol = user_cols[i]
+        if ucol.header is .Some(h) {
+            if utf16_strlen(h) > LXW_TABLE_MAX_NAME_LEN {
+                fail LxwErrorCode.String255LengthExceeded
+            }
+            table.columns[i].header = .Some(h.clone())
+        }
+        if ucol.total_string is .Some(ts) {
+            table.columns[i].total_string = .Some(ts.clone())
+        }
+        if ucol.formula is .Some(f) {
+            table.columns[i].formula = .Some(table_expand_formula(f))
+        }
+        table.columns[i].format = ucol.format
+        table.columns[i].total_value = ucol.total_value
+        table.columns[i].header_format = ucol.header_format
+        table.columns[i].total_function = ucol.total_function
+        table.columns[i].data_dxf_id = ucol.data_dxf_id
+    }
+}
+
+/// Crea y valida una nueva tabla sobre el rango `(first_row, first_col)..(last_row, last_col)` (`table.c: lxw_table_new` y `worksheet.c: worksheet_add_table`).
+priv fn table_new(
+    first_row_in: Row,
+    first_col_in: Col,
+    last_row_in: Row,
+    last_col_in: Col,
+    options: Option<TableOptions>,
+) -> Table fails { LxwErrorCode } {
+    let first_row = first_row_in
+    let last_row = last_row_in
+    if first_row > last_row {
+        let tmp = last_row
+        last_row = first_row
+        first_row = tmp
+    }
+
+    let first_col = first_col_in
+    let last_col = last_col_in
+    if first_col > last_col {
+        let tmp = last_col
+        last_col = first_col
+        first_col = tmp
+    }
+
+    let num_cols: u16 = (last_col - first_col) + 1
+
+    let no_header_row = if options is .Some(opts) { opts.no_header_row } else { false }
+    table_check_rows(first_row, last_row, no_header_row)?
+
+    if options is .Some(opts) {
+        if opts.name is .Some(n) {
+            table_check_name(n)?
+        }
+    }
+
+    let columns = table_init_default_columns(num_cols)
+    let sqref = rowcol_to_range(first_row, first_col, last_row, last_col)
+    let filter_sqref = sqref.clone()
+
+    let table = Table {
+        id: 1,
+        name: "Table1",
+        has_custom_name: false,
+        first_row: first_row,
+        first_col: first_col,
+        last_row: last_row,
+        last_col: last_col,
+        num_cols: num_cols,
+        sqref: sqref,
+        filter_sqref: filter_sqref,
+        no_header_row: false,
+        no_autofilter: false,
+        no_banded_rows: false,
+        banded_columns: false,
+        first_column: false,
+        last_column: false,
+        style_type: TableStyleType.Medium,
+        style_type_number: 9,
+        total_row: false,
+        columns: columns,
+    }
+
+    if options is .Some(opts) {
+        table_set_options(mut table, opts)?
+    }
+
+    table
+}
+
+/// Aplica `TableOptions` a una tabla existente validando estilo, columnas y nombre (`worksheet.c: worksheet_add_table`).
+priv fn table_set_options(mut table: Table, opts: TableOptions) fails { LxwErrorCode } {
+    if opts.name is .Some(n) {
+        table_check_name(n)?
+        table.name = n.clone()
+        table.has_custom_name = true
+    }
+
+    table_check_rows(table.first_row, table.last_row, opts.no_header_row)?
+    table_resolve_style(mut table, opts.style_type, opts.style_type_number)
+
+    table.total_row = opts.total_row
+    table.last_column = opts.last_column
+    table.first_column = opts.first_column
+    table.no_autofilter = opts.no_autofilter
+    table.no_header_row = opts.no_header_row
+    table.no_banded_rows = opts.no_banded_rows
+    table.banded_columns = opts.banded_columns
+
+    if opts.no_header_row {
+        table.no_autofilter = true
+    }
+
+    if opts.columns.len() > 0 {
+        table_apply_custom_columns(mut table, opts.columns.view_of())?
+    }
+
+    if opts.total_row {
+        table.filter_sqref = rowcol_to_range(
+            table.first_row,
+            table.first_col,
+            Row(table.last_row - 1),
+            table.last_col,
+        )
+    } else {
+        table.filter_sqref = table.sqref.clone()
+    }
+}
+
+/// Asigna el identificador numérico `id` de la tabla (`worksheet.c: _prepare_tables`).
+priv fn table_set_id(mut table: Table, id: u32) {
+    table.id = id
+}
+
+/// Asigna el nombre de la tabla sin marcarlo como personalizado (uso interno en `prepare_tables`).
+priv fn table_set_default_name(mut table: Table, name: str) {
+    table.name = name.clone()
+}
+
+/// Asigna el `dataDxfId` resuelto para la columna `col_idx` (`table.c: _table_write_table_column`).
+priv fn table_set_column_dxf_id(mut table: Table, col_idx: u64, dxf_id: i32) {
+    if col_idx < table.columns.len() {
+        table.columns[col_idx].data_dxf_id = .Some(dxf_id)
+    }
+}
+
+// ============================================================================
+// Funciones de escritura XML (`table.c`)
+// ============================================================================
+
+/// Escribe la declaración XML estándar de la tabla (`table.c: _table_xml_declaration`).
+priv fn table_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe la etiqueta de apertura `<table>` con sus atributos (`table.c: _table_write_table`).
+priv fn table_write_table(table: Table, mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", LXW_TABLE_XMLNS),
+        xml_attr_int("id", table.id.to_i32()),
+    ]
+
+    let table_name = if table.name.len() > 0 { table.name } else { "Table1" }
+    attrs.push(xml_attr_str("name", table_name))
+    attrs.push(xml_attr_str("displayName", table_name))
+    attrs.push(xml_attr_str("ref", table.sqref))
+
+    if table.no_header_row {
+        attrs.push(xml_attr_str("headerRowCount", "0"))
+    }
+
+    if table.total_row {
+        attrs.push(xml_attr_str("totalsRowCount", "1"))
+    } else {
+        attrs.push(xml_attr_str("totalsRowShown", "0"))
+    }
+
+    xml_start_tag(mut w, "table", attrs)
+}
+
+/// Escribe el elemento `<autoFilter>` si está habilitado (`table.c: _table_write_auto_filter`).
+priv fn table_write_auto_filter(table: Table, mut w: XmlWriter) {
+    if table.no_autofilter {
+        return
+    }
+
+    let attrs: Vec<XmlAttr> = [xml_attr_str("ref", table.filter_sqref)]
+    xml_empty_tag(mut w, "autoFilter", attrs)
+}
+
+/// Escribe un elemento `<tableColumn>` individual (`table.c: _table_write_table_column`).
+priv fn table_write_table_column(id: u16, column: TableColumn, mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [xml_attr_int("id", id.to_i32())]
+
+    let col_name = match column.header {
+        .Some(h) => h,
+        .None => {
+            let s = "Column"
+            std.text.push_u64(mut s, id.to_u64())
+            s
+        }
+    }
+    attrs.push(xml_attr_str("name", col_name))
+
+    if column.total_string is .Some(ts) {
+        attrs.push(xml_attr_str("totalsRowLabel", ts))
+    } else if table_total_function_name(column.total_function) is .Some(fn_name) {
+        attrs.push(xml_attr_str("totalsRowFunction", fn_name))
+    }
+
+    if column.data_dxf_id is .Some(dxf_id) {
+        attrs.push(xml_attr_int("dataDxfId", dxf_id))
+    }
+
+    if column.formula is .Some(f) {
+        xml_start_tag(mut w, "tableColumn", attrs)
+        xml_data_element(mut w, "calculatedColumnFormula", f, [])
+        xml_end_tag(mut w, "tableColumn")
+    } else {
+        xml_empty_tag(mut w, "tableColumn", attrs)
+    }
+}
+
+/// Escribe el contenedor `<tableColumns>` y todas las columnas de la tabla (`table.c: _table_write_table_columns`).
+priv fn table_write_table_columns(table: Table, mut w: XmlWriter) {
+    let count = table.columns.len()
+    let attrs: Vec<XmlAttr> = [xml_attr_int("count", count.to_i32())]
+    xml_start_tag(mut w, "tableColumns", attrs)
+
+    for i in 0..count {
+        table_write_table_column((i + 1).to_u16(), table.columns[i], mut w)
+    }
+
+    xml_end_tag(mut w, "tableColumns")
+}
+
+/// Escribe el elemento `<tableStyleInfo>` con el estilo y las opciones visuales (`table.c: _table_write_table_style_info`).
+priv fn table_write_table_style_info(table: Table, mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(5)
+
+    if table_style_name(table.style_type, table.style_type_number) is .Some(style_name) {
+        attrs.push(xml_attr_str("name", style_name))
+    }
+
+    attrs.push(xml_attr_str("showFirstColumn", if table.first_column { "1" } else { "0" }))
+    attrs.push(xml_attr_str("showLastColumn", if table.last_column { "1" } else { "0" }))
+    attrs.push(xml_attr_str("showRowStripes", if table.no_banded_rows { "0" } else { "1" }))
+    attrs.push(xml_attr_str("showColumnStripes", if table.banded_columns { "1" } else { "0" }))
+
+    xml_empty_tag(mut w, "tableStyleInfo", attrs)
+}
+
+/// Ensambla el archivo XML completo `xl/tables/tableN.xml` en un `std.bytes.Bytes` (`table.c: lxw_table_assemble_xml_file`).
+priv fn table_assemble_xml_file(table: Table) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(512 + table.columns.len() * 96)
+
+    table_xml_declaration(mut w)
+    table_write_table(table, mut w)
+    table_write_auto_filter(table, mut w)
+    table_write_table_columns(table, mut w)
+    table_write_table_style_info(table, mut w)
+    xml_end_tag(mut w, "table")
+
+    xml_writer_into_bytes(move w)
+}

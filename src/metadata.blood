@@ -1,0 +1,278 @@
+namespace bxlsxwriter
+
+// Generación de `xl/metadata.xml` para funciones dinámicas e imágenes embebidas OOXML.
+// Portado directo desde `upstream/libxlsxwriter/src/metadata.c` y `include/xlsxwriter/metadata.h`.
+
+/// Espacio de nombres principal de SpreadsheetML para `<metadata>`.
+priv const LXW_METADATA_XMLNS: str =
+    "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+
+/// Espacio de nombres para arreglos dinámicos (`xmlns:xda`).
+priv const LXW_METADATA_XMLNS_XDA: str =
+    "http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray"
+
+/// Espacio de nombres para datos enriquecidos (`xmlns:xlrd`).
+priv const LXW_METADATA_XMLNS_XLRD: str =
+    "http://schemas.microsoft.com/office/spreadsheetml/2017/richdata"
+
+/// Estado del generador de `xl/metadata.xml` (`metadata.h: struct lxw_metadata`).
+@derive(Copy)
+priv struct Metadata {
+    priv has_dynamic_functions: bool,
+    priv has_embedded_images: bool,
+    priv num_embedded_images: u32,
+}
+
+/// Crea un objeto `Metadata` con todas las banderas desactivadas (`metadata.c: lxw_metadata_new`).
+priv fn metadata_new() -> Metadata {
+    Metadata {
+        has_dynamic_functions: false,
+        has_embedded_images: false,
+        num_embedded_images: 0,
+    }
+}
+
+/// Activa o desactiva la presencia de funciones dinámicas (`XLDAPR`).
+priv fn metadata_set_has_dynamic_functions(mut metadata: Metadata, value: bool) {
+    metadata.has_dynamic_functions = value
+}
+
+/// Activa o desactiva la presencia de imágenes embebidas (`XLRICHVALUE`).
+priv fn metadata_set_has_embedded_images(mut metadata: Metadata, value: bool) {
+    metadata.has_embedded_images = value
+}
+
+/// Establece el número de imágenes embebidas únicas referenciadas en `xl/metadata.xml`.
+priv fn metadata_set_num_embedded_images(mut metadata: Metadata, count: u32) {
+    metadata.num_embedded_images = count
+}
+
+/// Crea un atributo XML con valor entero sin signo `u32`.
+priv fn metadata_attr_u32(key: str, value: u32) -> XmlAttr {
+    let val_str = ""
+    std.text.push_u64(mut val_str, value.to_u64())
+    XmlAttr { key: key.clone(), value: val_str }
+}
+
+/// Crea un atributo XML con valor entero sin signo `u8`.
+priv fn metadata_attr_u8(key: str, value: u8) -> XmlAttr {
+    let val_str = ""
+    std.text.push_u64(mut val_str, value.to_u64())
+    XmlAttr { key: key.clone(), value: val_str }
+}
+
+/// Escribe la declaración XML estándar de `metadata.xml` (`metadata.c: _metadata_xml_declaration`).
+priv fn metadata_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe la etiqueta de apertura `<metadata ...>` (`metadata.c: _metadata_write_metadata`).
+priv fn metadata_write_metadata(mut w: XmlWriter, metadata: Metadata) {
+    let attrs: Vec<XmlAttr> = Vec.with_capacity<XmlAttr>(3)
+    attrs.push(xml_attr_str("xmlns", LXW_METADATA_XMLNS))
+
+    if metadata.has_embedded_images {
+        attrs.push(xml_attr_str("xmlns:xlrd", LXW_METADATA_XMLNS_XLRD))
+    }
+
+    if metadata.has_dynamic_functions {
+        attrs.push(xml_attr_str("xmlns:xda", LXW_METADATA_XMLNS_XDA))
+    }
+
+    xml_start_tag(mut w, "metadata", attrs)
+}
+
+/// Escribe `<metadataType>` para funciones dinámicas (`metadata.c: _metadata_write_cell_metadata_type`).
+priv fn metadata_write_cell_metadata_type(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("name", "XLDAPR"),
+        xml_attr_int("minSupportedVersion", 120000),
+        xml_attr_int("copy", 1),
+        xml_attr_int("pasteAll", 1),
+        xml_attr_int("pasteValues", 1),
+        xml_attr_int("merge", 1),
+        xml_attr_int("splitFirst", 1),
+        xml_attr_int("rowColShift", 1),
+        xml_attr_int("clearFormats", 1),
+        xml_attr_int("clearComments", 1),
+        xml_attr_int("assign", 1),
+        xml_attr_int("coerce", 1),
+        xml_attr_int("cellMeta", 1),
+    ]
+    xml_empty_tag(mut w, "metadataType", attrs)
+}
+
+/// Escribe `<metadataType>` para imágenes embebidas (`metadata.c: _metadata_write_value_metadata_type`).
+priv fn metadata_write_value_metadata_type(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("name", "XLRICHVALUE"),
+        xml_attr_int("minSupportedVersion", 120000),
+        xml_attr_int("copy", 1),
+        xml_attr_int("pasteAll", 1),
+        xml_attr_int("pasteValues", 1),
+        xml_attr_int("merge", 1),
+        xml_attr_int("splitFirst", 1),
+        xml_attr_int("rowColShift", 1),
+        xml_attr_int("clearFormats", 1),
+        xml_attr_int("clearComments", 1),
+        xml_attr_int("assign", 1),
+        xml_attr_int("coerce", 1),
+    ]
+    xml_empty_tag(mut w, "metadataType", attrs)
+}
+
+/// Escribe `<metadataTypes>` (`metadata.c: _metadata_write_metadata_types`).
+priv fn metadata_write_metadata_types(mut w: XmlWriter, metadata: Metadata) {
+    let count: u8 = 0
+    if metadata.has_dynamic_functions {
+        count += 1
+    }
+    if metadata.has_embedded_images {
+        count += 1
+    }
+
+    let attrs: Vec<XmlAttr> = [metadata_attr_u8("count", count)]
+    xml_start_tag(mut w, "metadataTypes", attrs)
+
+    if metadata.has_dynamic_functions {
+        metadata_write_cell_metadata_type(mut w)
+    }
+    if metadata.has_embedded_images {
+        metadata_write_value_metadata_type(mut w)
+    }
+
+    xml_end_tag(mut w, "metadataTypes")
+}
+
+/// Escribe `<xda:dynamicArrayProperties/>` (`metadata.c: _metadata_write_xda_dynamic_array_properties`).
+priv fn metadata_write_xda_dynamic_array_properties(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("fDynamic", "1"),
+        xml_attr_str("fCollapsed", "0"),
+    ]
+    xml_empty_tag(mut w, "xda:dynamicArrayProperties", attrs)
+}
+
+/// Escribe `<ext>` para funciones dinámicas (`metadata.c: _metadata_write_cell_ext`).
+priv fn metadata_write_cell_ext(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("uri", "{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"),
+    ]
+    xml_start_tag(mut w, "ext", attrs)
+    metadata_write_xda_dynamic_array_properties(mut w)
+    xml_end_tag(mut w, "ext")
+}
+
+/// Escribe `<xlrd:rvb i="..."/>` (`metadata.c: _metadata_write_xlrd_rvb`).
+priv fn metadata_write_xlrd_rvb(mut w: XmlWriter, index: u32) {
+    let attrs: Vec<XmlAttr> = [metadata_attr_u32("i", index)]
+    xml_empty_tag(mut w, "xlrd:rvb", attrs)
+}
+
+/// Escribe `<ext>` para imágenes embebidas (`metadata.c: _metadata_write_value_ext`).
+priv fn metadata_write_value_ext(mut w: XmlWriter, index: u32) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("uri", "{3e2802c4-a4d2-4d8b-9148-e3be6c30e623}"),
+    ]
+    xml_start_tag(mut w, "ext", attrs)
+    metadata_write_xlrd_rvb(mut w, index)
+    xml_end_tag(mut w, "ext")
+}
+
+/// Escribe `<futureMetadata>` para funciones dinámicas (`metadata.c: _metadata_write_cell_future_metadata`).
+priv fn metadata_write_cell_future_metadata(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("name", "XLDAPR"),
+        xml_attr_int("count", 1),
+    ]
+    xml_start_tag(mut w, "futureMetadata", attrs)
+    xml_start_tag(mut w, "bk", [])
+    xml_start_tag(mut w, "extLst", [])
+    metadata_write_cell_ext(mut w)
+    xml_end_tag(mut w, "extLst")
+    xml_end_tag(mut w, "bk")
+    xml_end_tag(mut w, "futureMetadata")
+}
+
+/// Escribe `<futureMetadata>` para imágenes embebidas (`metadata.c: _metadata_write_value_future_metadata`).
+priv fn metadata_write_value_future_metadata(mut w: XmlWriter, metadata: Metadata) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("name", "XLRICHVALUE"),
+        metadata_attr_u32("count", metadata.num_embedded_images),
+    ]
+    xml_start_tag(mut w, "futureMetadata", attrs)
+
+    let i: u32 = 0
+    while i < metadata.num_embedded_images {
+        xml_start_tag(mut w, "bk", [])
+        xml_start_tag(mut w, "extLst", [])
+        metadata_write_value_ext(mut w, i)
+        xml_end_tag(mut w, "extLst")
+        xml_end_tag(mut w, "bk")
+        i += 1
+    }
+
+    xml_end_tag(mut w, "futureMetadata")
+}
+
+/// Escribe `<rc t="..." v="..."/>` (`metadata.c: _metadata_write_rc`).
+priv fn metadata_write_rc(mut w: XmlWriter, meta_type: u8, index: u32) {
+    let attrs: Vec<XmlAttr> = [
+        metadata_attr_u8("t", meta_type),
+        metadata_attr_u32("v", index),
+    ]
+    xml_empty_tag(mut w, "rc", attrs)
+}
+
+/// Escribe `<cellMetadata>` para funciones dinámicas (`metadata.c: _metadata_write_cell_metadata`).
+priv fn metadata_write_cell_metadata(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [xml_attr_str("count", "1")]
+    xml_start_tag(mut w, "cellMetadata", attrs)
+    xml_start_tag(mut w, "bk", [])
+    metadata_write_rc(mut w, 1, 0)
+    xml_end_tag(mut w, "bk")
+    xml_end_tag(mut w, "cellMetadata")
+}
+
+/// Escribe `<valueMetadata>` para imágenes embebidas (`metadata.c: _metadata_write_value_metadata`).
+priv fn metadata_write_value_metadata(mut w: XmlWriter, metadata: Metadata) {
+    let meta_type: u8 = if metadata.has_dynamic_functions { 2 } else { 1 }
+    let attrs: Vec<XmlAttr> = [metadata_attr_u32("count", metadata.num_embedded_images)]
+    xml_start_tag(mut w, "valueMetadata", attrs)
+
+    let i: u32 = 0
+    while i < metadata.num_embedded_images {
+        xml_start_tag(mut w, "bk", [])
+        metadata_write_rc(mut w, meta_type, i)
+        xml_end_tag(mut w, "bk")
+        i += 1
+    }
+
+    xml_end_tag(mut w, "valueMetadata")
+}
+
+/// Ensambla el contenido completo de `xl/metadata.xml` (`metadata.c: lxw_metadata_assemble_xml_file`).
+priv fn metadata_assemble_xml_file(metadata: Metadata) -> std.bytes.Bytes {
+    let w = xml_writer_with_capacity(1024)
+
+    metadata_xml_declaration(mut w)
+    metadata_write_metadata(mut w, metadata)
+    metadata_write_metadata_types(mut w, metadata)
+
+    if metadata.has_dynamic_functions {
+        metadata_write_cell_future_metadata(mut w)
+    }
+    if metadata.has_embedded_images {
+        metadata_write_value_future_metadata(mut w, metadata)
+    }
+
+    if metadata.has_dynamic_functions {
+        metadata_write_cell_metadata(mut w)
+    }
+    if metadata.has_embedded_images {
+        metadata_write_value_metadata(mut w, metadata)
+    }
+
+    xml_end_tag(mut w, "metadata")
+    xml_writer_into_bytes(move w)
+}

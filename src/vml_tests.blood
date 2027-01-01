@@ -1,0 +1,191 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/vml.blood` (`vml.c` líneas 1-550, lote F3-08).
+
+test "vml_new y setters básicos inicializan el modelo correctamente" {
+    let vml = vml_new()
+    assert vml.vml_type == 0
+    assert vml.vml_shape_id == 0
+    assert vml.vml_data_id_str.is_none()
+    assert vml.comment_display_default == CommentDisplayType.Default
+    assert vml.comment_objs.is_empty()
+    assert vml.button_objs.is_empty()
+    assert vml.image_objs.is_empty()
+
+    vml_set_data_id(mut vml, "1024")
+    vml_set_shape_id(mut vml, 1025)
+    vml_set_comment_display_default(mut vml, CommentDisplayType.Visible)
+
+    assert vml.vml_data_id_str == .Some("1024")
+    assert vml.vml_shape_id == 1025
+    assert vml.comment_display_default == CommentDisplayType.Visible
+}
+
+test "vml_obj constructores y setters actualizan todos los campos" {
+    let c = vml_obj_new_comment(2, 3, "Nota de prueba")
+    vml_obj_set_author(mut c, "Ana")
+    vml_obj_set_color(mut c, 0xFFFFE1)
+    vml_obj_set_visible(mut c, CommentDisplayType.Hidden)
+    vml_obj_set_font(mut c, "Tahoma", 8.0, 2)
+    vml_obj_set_anchor(
+        mut c,
+        drawing_coords_new(4, 1, 15.0, 10.0),
+        drawing_coords_new(6, 5, 31.0, 12.0),
+    )
+
+    assert c.row == 2
+    assert c.col == 3
+    assert c.text == .Some("Nota de prueba")
+    assert c.author == .Some("Ana")
+    assert c.color == 0xFFFFE1
+    assert c.visible == CommentDisplayType.Hidden
+    assert c.font_name == .Some("Tahoma")
+    assert c.font_size == 8.0
+    assert c.font_family == 2
+    assert c.from.col == 4
+    assert c.to.row == 5
+
+    let b = vml_obj_new_button(1, 1, "Sheet1.btn_click", "Enviar")
+    vml_obj_set_size(mut b, 64, 20)
+    vml_obj_set_offsets(mut b, 4, 2)
+    vml_obj_set_absolute_pos(mut b, 64, 20)
+    vml_obj_set_text(mut b, "Aceptar")
+    vml_obj_set_name(mut b, "Aceptar")
+    vml_obj_set_macro(mut b, "Module1.Run")
+
+    assert b.macro_name == .Some("Module1.Run")
+    assert b.text == .Some("Aceptar")
+    assert b.width == 64
+    assert b.height == 20
+    assert b.x_offset == 4
+    assert b.y_offset == 2
+    assert b.col_absolute == 64
+    assert b.row_absolute == 20
+
+    let img = vml_obj_new_header_image("LH", "logo", 1, 100, 50, 96.0, 96.0)
+    vml_obj_set_dpi(mut img, 72.0, 72.0)
+    vml_obj_set_rel_index(mut img, 3)
+    vml_obj_set_image_position(mut img, "CH")
+
+    assert img.x_dpi == 72.0
+    assert img.y_dpi == 72.0
+    assert img.rel_index == 3
+    assert img.image_position == .Some("CH")
+
+    let vml = vml_new()
+    vml_add_comment(mut vml, move c)
+    vml_add_button(mut vml, move b)
+    vml_add_image(mut vml, move img)
+
+    assert vml.comment_objs.len() == 1
+    assert vml.button_objs.len() == 1
+    assert vml.image_objs.len() == 1
+}
+
+test "vml writers simples coinciden con upstream" {
+    let w = xml_writer_new()
+    vml_write_visible(mut w)
+    vml_write_text_halign(mut w)
+    vml_write_text_valign(mut w)
+    vml_write_print_object(mut w)
+    vml_write_auto_fill(mut w)
+    vml_write_size_with_cells(mut w)
+    vml_write_move_with_cells(mut w)
+    vml_write_shadow(mut w)
+    vml_write_stroke(mut w)
+    vml_write_aspect_ratio_lock(mut w)
+    vml_write_rotation_lock(mut w)
+    vml_write_shapetype_lock(mut w)
+
+    let exp = "<x:Visible/>"
+    exp.push("<x:TextHAlign>Center</x:TextHAlign>")
+    exp.push("<x:TextVAlign>Center</x:TextVAlign>")
+    exp.push("<x:PrintObject>False</x:PrintObject>")
+    exp.push("<x:AutoFill>False</x:AutoFill>")
+    exp.push("<x:SizeWithCells/>")
+    exp.push("<x:MoveWithCells/>")
+    exp.push("<v:shadow on=\"t\" color=\"black\" obscured=\"t\"/>")
+    exp.push("<v:stroke joinstyle=\"miter\"/>")
+    exp.push("<o:lock v:ext=\"edit\" aspectratio=\"t\"/>")
+    exp.push("<o:lock v:ext=\"edit\" rotation=\"t\"/>")
+    exp.push("<o:lock v:ext=\"edit\" shapetype=\"t\"/>")
+
+    assert xml_writer_str(w) == exp
+}
+
+test "vml_write_row, vml_write_column y vml_write_anchor coinciden con upstream" {
+    let obj = vml_obj_new_comment(7, 4, "Hola")
+    vml_obj_set_anchor(
+        mut obj,
+        drawing_coords_new(5, 6, 15.9, 10.1),
+        drawing_coords_new(7, 10, 31.0, 4.0),
+    )
+
+    let w = xml_writer_new()
+    vml_write_row(mut w, obj)
+    vml_write_column(mut w, obj)
+    vml_write_anchor(mut w, obj)
+
+    assert xml_writer_str(w) == "<x:Row>7</x:Row><x:Column>4</x:Column><x:Anchor>5, 15, 6, 10, 7, 31, 10, 4</x:Anchor>"
+}
+
+test "vml_write_image_shapetype y vml_write_image_shape coinciden con upstream" {
+    let w_type = xml_writer_new()
+    vml_write_image_shapetype(mut w_type)
+
+    let exp_type = "<v:shapetype id=\"_x0000_t75\" coordsize=\"21600,21600\" o:spt=\"75\" o:preferrelative=\"t\" path=\"m@4@5l@4@11@9@11@9@5xe\" filled=\"f\" stroked=\"f\">"
+    exp_type.push("<v:stroke joinstyle=\"miter\"/>")
+    exp_type.push("<v:formulas>")
+    exp_type.push("<v:f eqn=\"if lineDrawn pixelLineWidth 0\"/>")
+    exp_type.push("<v:f eqn=\"sum @0 1 0\"/>")
+    exp_type.push("<v:f eqn=\"sum 0 0 @1\"/>")
+    exp_type.push("<v:f eqn=\"prod @2 1 2\"/>")
+    exp_type.push("<v:f eqn=\"prod @3 21600 pixelWidth\"/>")
+    exp_type.push("<v:f eqn=\"prod @3 21600 pixelHeight\"/>")
+    exp_type.push("<v:f eqn=\"sum @0 0 1\"/>")
+    exp_type.push("<v:f eqn=\"prod @6 1 2\"/>")
+    exp_type.push("<v:f eqn=\"prod @7 21600 pixelWidth\"/>")
+    exp_type.push("<v:f eqn=\"sum @8 21600 0\"/>")
+    exp_type.push("<v:f eqn=\"prod @7 21600 pixelHeight\"/>")
+    exp_type.push("<v:f eqn=\"sum @10 21600 0\"/>")
+    exp_type.push("</v:formulas>")
+    exp_type.push("<v:path o:extrusionok=\"f\" gradientshapeok=\"t\" o:connecttype=\"rect\"/>")
+    exp_type.push("<o:lock v:ext=\"edit\" aspectratio=\"t\"/>")
+    exp_type.push("</v:shapetype>")
+    assert xml_writer_str(w_type) == exp_type
+
+    let img = vml_obj_new_header_image("LH", "red_square", 1, 32, 32, 96.0, 96.0)
+    let w_shape = xml_writer_new()
+    vml_write_image_shape(mut w_shape, 1025, 1, img)
+
+    let exp_shape = "<v:shape id=\"LH\" o:spid=\"_x0000_s1025\" type=\"#_x0000_t75\" style=\"position:absolute;margin-left:0;margin-top:0;width:24pt;height:24pt;z-index:1\">"
+    exp_shape.push("<v:imagedata o:relid=\"rId1\" o:title=\"red_square\"/>")
+    exp_shape.push("<o:lock v:ext=\"edit\" rotation=\"t\"/>")
+    exp_shape.push("</v:shape>")
+    assert xml_writer_str(w_shape) == exp_shape
+}
+
+test "vml_write_button_textbox y vml_write_button_client_data coinciden con upstream" {
+    let btn = vml_obj_new_button(0, 0, "Sheet1.button_1", "Press Me")
+    vml_obj_set_anchor(
+        mut btn,
+        drawing_coords_new(0, 0, 0.0, 0.0),
+        drawing_coords_new(1, 1, 0.0, 0.0),
+    )
+
+    let w_tb = xml_writer_new()
+    vml_write_button_textbox(mut w_tb, btn)
+    assert xml_writer_str(w_tb) == "<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\"><div style=\"text-align:center\"><font face=\"Calibri\" size=\"220\" color=\"#000000\">Press Me</font></div></v:textbox>"
+
+    let w_cd = xml_writer_new()
+    vml_write_button_client_data(mut w_cd, btn)
+    let exp_cd = "<x:ClientData ObjectType=\"Button\">"
+    exp_cd.push("<x:Anchor>0, 0, 0, 0, 1, 0, 1, 0</x:Anchor>")
+    exp_cd.push("<x:PrintObject>False</x:PrintObject>")
+    exp_cd.push("<x:AutoFill>False</x:AutoFill>")
+    exp_cd.push("<x:FmlaMacro>Sheet1.button_1</x:FmlaMacro>")
+    exp_cd.push("<x:TextHAlign>Center</x:TextHAlign>")
+    exp_cd.push("<x:TextVAlign>Center</x:TextVAlign>")
+    exp_cd.push("</x:ClientData>")
+    assert xml_writer_str(w_cd) == exp_cd
+}

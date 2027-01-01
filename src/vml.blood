@@ -1,0 +1,551 @@
+namespace bxlsxwriter
+
+// Modelo de objetos VML y utilidades XML de formas (primera parte de `vml.c`, lote F3-08).
+// Portado directo desde `upstream/libxlsxwriter/src/vml.c` (líneas 1-550),
+// `upstream/libxlsxwriter/include/xlsxwriter/vml.h` y `worksheet.h` (`struct lxw_vml_obj`).
+//
+// Alcance F3-08:
+// - `DrawingCoords`, `VmlObj`, `Vml`, `vml_new()`, constructores de objetos (comentario,
+//   botón e imagen de encabezado/pie) y setters principales.
+// - Writers XML de formas, atributos comunes, imágenes de encabezado/pie y subelementos
+//   de botones (`vml.c` líneas 1-550).
+//
+// Pendiente para F3-09 (`vml.c` líneas 551-1063):
+// - Writers XML de relleno/trazo/forma de botones, elementos de comentarios
+//   (`vml_write_comment_*`, `vml_write_shapetype`), raíz `<xml>` y `vml_assemble_xml_file`.
+
+/// Coordenadas de anclaje de un objeto de dibujo o VML (`drawing.h: struct lxw_drawing_coords`).
+@derive(Copy)
+priv struct DrawingCoords {
+    priv col: u32,
+    priv row: u32,
+    priv col_offset: f64,
+    priv row_offset: f64,
+}
+
+/// Crea un `DrawingCoords` con columna, fila y desplazamientos explícitos.
+priv fn drawing_coords_new(col: u32, row: u32, col_offset: f64, row_offset: f64) -> DrawingCoords {
+    DrawingCoords {
+        col: col,
+        row: row,
+        col_offset: col_offset,
+        row_offset: row_offset,
+    }
+}
+
+/// Crea un `DrawingCoords` inicializado en cero.
+priv fn drawing_coords_default() -> DrawingCoords {
+    DrawingCoords {
+        col: 0,
+        row: 0,
+        col_offset: 0.0,
+        row_offset: 0.0,
+    }
+}
+
+/// Objeto VML individual para comentarios, botones o imágenes de encabezado/pie (`worksheet.h: struct lxw_vml_obj`).
+priv struct VmlObj {
+    priv row: Row,
+    priv col: Col,
+    priv start_row: Row,
+    priv start_col: Col,
+    priv x_offset: i32,
+    priv y_offset: i32,
+    priv col_absolute: u64,
+    priv row_absolute: u64,
+    priv width: u32,
+    priv height: u32,
+    priv x_dpi: f64,
+    priv y_dpi: f64,
+    priv color: ColorRgb,
+    priv font_family: u8,
+    priv visible: CommentDisplayType,
+    priv author_id: u32,
+    priv rel_index: u32,
+    priv font_size: f64,
+    priv from: DrawingCoords,
+    priv to: DrawingCoords,
+    priv author: Option<str>,
+    priv font_name: Option<str>,
+    priv text: Option<str>,
+    priv image_position: Option<str>,
+    priv name: Option<str>,
+    priv macro_name: Option<str>,
+}
+
+/// Contenedor VML de una hoja (`vml.h: struct lxw_vml`).
+/// Sustituye las colas enlazadas `STAILQ` de C por `Vec<VmlObj>` planos.
+priv struct Vml {
+    priv vml_type: u8,
+    priv button_objs: Vec<VmlObj>,
+    priv comment_objs: Vec<VmlObj>,
+    priv image_objs: Vec<VmlObj>,
+    priv vml_data_id_str: Option<str>,
+    priv vml_shape_id: u32,
+    priv comment_display_default: CommentDisplayType,
+}
+
+/// Crea un objeto `VmlObj` inicializado por defecto (`worksheet.h: lxw_vml_obj`).
+priv fn vml_obj_new() -> VmlObj {
+    VmlObj {
+        row: 0,
+        col: 0,
+        start_row: 0,
+        start_col: 0,
+        x_offset: 0,
+        y_offset: 0,
+        col_absolute: 0,
+        row_absolute: 0,
+        width: 0,
+        height: 0,
+        x_dpi: 0.0,
+        y_dpi: 0.0,
+        color: LXW_COLOR_UNSET,
+        font_family: 0,
+        visible: CommentDisplayType.Default,
+        author_id: 0,
+        rel_index: 0,
+        font_size: 0.0,
+        from: drawing_coords_default(),
+        to: drawing_coords_default(),
+        author: .None,
+        font_name: .None,
+        text: .None,
+        image_position: .None,
+        name: .None,
+        macro_name: .None,
+    }
+}
+
+/// Crea un `VmlObj` configurado para un comentario de celda.
+priv fn vml_obj_new_comment(row: Row, col: Col, text: str) -> VmlObj {
+    let obj = vml_obj_new()
+    obj.row = row
+    obj.col = col
+    obj.text = .Some(text.clone())
+    obj
+}
+
+/// Crea un `VmlObj` configurado para un botón de formulario.
+priv fn vml_obj_new_button(row: Row, col: Col, macro_name: str, caption: str) -> VmlObj {
+    let obj = vml_obj_new()
+    obj.row = row
+    obj.col = col
+    obj.macro_name = .Some(macro_name.clone())
+    obj.name = .Some(caption.clone())
+    obj.text = .Some(caption.clone())
+    obj
+}
+
+/// Crea un `VmlObj` configurado para una imagen de encabezado o pie de página.
+priv fn vml_obj_new_header_image(
+    image_position: str,
+    name: str,
+    rel_index: u32,
+    width: u32,
+    height: u32,
+    x_dpi: f64,
+    y_dpi: f64,
+) -> VmlObj {
+    let obj = vml_obj_new()
+    obj.image_position = .Some(image_position.clone())
+    obj.name = .Some(name.clone())
+    obj.rel_index = rel_index
+    obj.width = width
+    obj.height = height
+    obj.x_dpi = x_dpi
+    obj.y_dpi = y_dpi
+    obj
+}
+
+/// Crea un contenedor `Vml` vacío (`vml.c: lxw_vml_new`).
+priv fn vml_new() -> Vml {
+    Vml {
+        vml_type: 0,
+        button_objs: Vec.new<VmlObj>(),
+        comment_objs: Vec.new<VmlObj>(),
+        image_objs: Vec.new<VmlObj>(),
+        vml_data_id_str: .None,
+        vml_shape_id: 0,
+        comment_display_default: CommentDisplayType.Default,
+    }
+}
+
+/// Añade un objeto de comentario al contenedor `Vml`.
+priv fn vml_add_comment(mut vml: Vml, move obj: VmlObj) {
+    vml.comment_objs.push(move obj)
+}
+
+/// Añade un objeto de botón al contenedor `Vml`.
+priv fn vml_add_button(mut vml: Vml, move obj: VmlObj) {
+    vml.button_objs.push(move obj)
+}
+
+/// Añade un objeto de imagen de encabezado/pie al contenedor `Vml`.
+priv fn vml_add_image(mut vml: Vml, move obj: VmlObj) {
+    vml.image_objs.push(move obj)
+}
+
+/// Establece el identificador de datos VML (`vml_data_id_str`).
+priv fn vml_set_data_id(mut vml: Vml, data_id: str) {
+    vml.vml_data_id_str = .Some(data_id.clone())
+}
+
+/// Establece el identificador base de forma VML (`vml_shape_id`).
+priv fn vml_set_shape_id(mut vml: Vml, shape_id: u32) {
+    vml.vml_shape_id = shape_id
+}
+
+/// Establece el modo de visibilidad por defecto para comentarios.
+priv fn vml_set_comment_display_default(mut vml: Vml, display: CommentDisplayType) {
+    vml.comment_display_default = display
+}
+
+/// Establece el autor de un objeto VML.
+priv fn vml_obj_set_author(mut obj: VmlObj, author: str) {
+    obj.author = .Some(author.clone())
+}
+
+/// Establece el texto de un objeto VML.
+priv fn vml_obj_set_text(mut obj: VmlObj, text: str) {
+    obj.text = .Some(text.clone())
+}
+
+/// Establece la macro asociada a un botón VML.
+priv fn vml_obj_set_macro(mut obj: VmlObj, macro_name: str) {
+    obj.macro_name = .Some(macro_name.clone())
+}
+
+/// Establece el nombre de un objeto VML.
+priv fn vml_obj_set_name(mut obj: VmlObj, name: str) {
+    obj.name = .Some(name.clone())
+}
+
+/// Establece la posición de imagen de encabezado/pie (`LH`, `CH`, `RH`, `LF`, `CF`, `RF`).
+priv fn vml_obj_set_image_position(mut obj: VmlObj, image_position: str) {
+    obj.image_position = .Some(image_position.clone())
+}
+
+/// Establece el anclaje `from`/`to` de un objeto VML.
+priv fn vml_obj_set_anchor(mut obj: VmlObj, from: DrawingCoords, to: DrawingCoords) {
+    obj.from = from
+    obj.to = to
+}
+
+/// Establece la visibilidad explícita de un objeto VML.
+priv fn vml_obj_set_visible(mut obj: VmlObj, visible: CommentDisplayType) {
+    obj.visible = visible
+}
+
+/// Establece el color de relleno RGB de un objeto VML.
+priv fn vml_obj_set_color(mut obj: VmlObj, color: ColorRgb) {
+    obj.color = color
+}
+
+/// Establece la configuración de fuente de un objeto VML.
+priv fn vml_obj_set_font(mut obj: VmlObj, font_name: str, font_size: f64, font_family: u8) {
+    obj.font_name = .Some(font_name.clone())
+    obj.font_size = font_size
+    obj.font_family = font_family
+}
+
+/// Establece las dimensiones en píxeles de un objeto VML.
+priv fn vml_obj_set_size(mut obj: VmlObj, width: u32, height: u32) {
+    obj.width = width
+    obj.height = height
+}
+
+/// Establece la resolución DPI de una imagen VML.
+priv fn vml_obj_set_dpi(mut obj: VmlObj, x_dpi: f64, y_dpi: f64) {
+    obj.x_dpi = x_dpi
+    obj.y_dpi = y_dpi
+}
+
+/// Establece los desplazamientos relativos en píxeles de un objeto VML.
+priv fn vml_obj_set_offsets(mut obj: VmlObj, x_offset: i32, y_offset: i32) {
+    obj.x_offset = x_offset
+    obj.y_offset = y_offset
+}
+
+/// Establece la posición absoluta en píxeles de un objeto VML.
+priv fn vml_obj_set_absolute_pos(mut obj: VmlObj, col_absolute: u64, row_absolute: u64) {
+    obj.col_absolute = col_absolute
+    obj.row_absolute = row_absolute
+}
+
+/// Establece el índice de relación OOXML (`rId`) de un objeto VML.
+priv fn vml_obj_set_rel_index(mut obj: VmlObj, rel_index: u32) {
+    obj.rel_index = rel_index
+}
+
+// ============================================================================
+// Writers XML de formas y elementos VML (`vml.c` líneas 50-550)
+// ============================================================================
+
+/// Escribe el elemento `<x:Visible/>` (`vml.c: _vml_write_visible`).
+priv fn vml_write_visible(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "x:Visible", Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<v:f eqn="..."/>` (`vml.c: _vml_write_formula`).
+priv fn vml_write_formula(mut w: XmlWriter, equation: str) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("eqn", equation))
+    xml_empty_tag(mut w, "v:f", attrs)
+}
+
+/// Escribe el bloque `<v:formulas>...</v:formulas>` con las 12 ecuaciones estándar (`vml.c: _vml_write_formulas`).
+priv fn vml_write_formulas(mut w: XmlWriter) {
+    xml_start_tag(mut w, "v:formulas", Vec.new<XmlAttr>())
+
+    vml_write_formula(mut w, "if lineDrawn pixelLineWidth 0")
+    vml_write_formula(mut w, "sum @0 1 0")
+    vml_write_formula(mut w, "sum 0 0 @1")
+    vml_write_formula(mut w, "prod @2 1 2")
+    vml_write_formula(mut w, "prod @3 21600 pixelWidth")
+    vml_write_formula(mut w, "prod @3 21600 pixelHeight")
+    vml_write_formula(mut w, "sum @0 0 1")
+    vml_write_formula(mut w, "prod @6 1 2")
+    vml_write_formula(mut w, "prod @7 21600 pixelWidth")
+    vml_write_formula(mut w, "sum @8 21600 0")
+    vml_write_formula(mut w, "prod @7 21600 pixelHeight")
+    vml_write_formula(mut w, "sum @10 21600 0")
+
+    xml_end_tag(mut w, "v:formulas")
+}
+
+/// Escribe el elemento `<x:TextHAlign>Center</x:TextHAlign>` (`vml.c: _vml_write_text_halign`).
+priv fn vml_write_text_halign(mut w: XmlWriter) {
+    xml_data_element(mut w, "x:TextHAlign", "Center", Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<x:TextVAlign>Center</x:TextVAlign>` (`vml.c: _vml_write_text_valign`).
+priv fn vml_write_text_valign(mut w: XmlWriter) {
+    xml_data_element(mut w, "x:TextVAlign", "Center", Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<x:FmlaMacro>...</x:FmlaMacro>` (`vml.c: _vml_write_fmla_macro`).
+priv fn vml_write_fmla_macro(mut w: XmlWriter, vml_obj: VmlObj) {
+    let macro_str = match vml_obj.macro_name {
+        .Some(m) => m,
+        .None => "",
+    }
+    xml_data_element(mut w, "x:FmlaMacro", macro_str, Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<x:PrintObject>False</x:PrintObject>` (`vml.c: _vml_write_print_object`).
+priv fn vml_write_print_object(mut w: XmlWriter) {
+    xml_data_element(mut w, "x:PrintObject", "False", Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<o:lock v:ext="edit" aspectratio="t"/>` (`vml.c: _vml_write_aspect_ratio_lock`).
+priv fn vml_write_aspect_ratio_lock(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("v:ext", "edit"))
+    attrs.push(xml_attr_str("aspectratio", "t"))
+    xml_empty_tag(mut w, "o:lock", attrs)
+}
+
+/// Escribe el elemento `<o:lock v:ext="edit" rotation="t"/>` (`vml.c: _vml_write_rotation_lock`).
+priv fn vml_write_rotation_lock(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("v:ext", "edit"))
+    attrs.push(xml_attr_str("rotation", "t"))
+    xml_empty_tag(mut w, "o:lock", attrs)
+}
+
+/// Escribe el elemento `<x:Column>{col}</x:Column>` (`vml.c: _vml_write_column`).
+priv fn vml_write_column(mut w: XmlWriter, vml_obj: VmlObj) {
+    let data = ""
+    std.text.push_u64(mut data, vml_obj.col.to_u64())
+    xml_data_element(mut w, "x:Column", data, Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<x:Row>{row}</x:Row>` (`vml.c: _vml_write_row`).
+priv fn vml_write_row(mut w: XmlWriter, vml_obj: VmlObj) {
+    let data = ""
+    std.text.push_u64(mut data, vml_obj.row.to_u64())
+    xml_data_element(mut w, "x:Row", data, Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<x:AutoFill>False</x:AutoFill>` (`vml.c: _vml_write_auto_fill`).
+priv fn vml_write_auto_fill(mut w: XmlWriter) {
+    xml_data_element(mut w, "x:AutoFill", "False", Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<x:Anchor>c1, dx1, r1, dy1, c2, dx2, r2, dy2</x:Anchor>` (`vml.c: _vml_write_anchor`).
+priv fn vml_write_anchor(mut w: XmlWriter, vml_obj: VmlObj) {
+    let f = vml_obj.from
+    let t = vml_obj.to
+    let dx1 = f.col_offset.to_u32()
+    let dy1 = f.row_offset.to_u32()
+    let dx2 = t.col_offset.to_u32()
+    let dy2 = t.row_offset.to_u32()
+    let anchor_data = "${f.col}, $dx1, ${f.row}, $dy1, ${t.col}, $dx2, ${t.row}, $dy2"
+    xml_data_element(mut w, "x:Anchor", anchor_data, Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<x:SizeWithCells/>` (`vml.c: _vml_write_size_with_cells`).
+priv fn vml_write_size_with_cells(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "x:SizeWithCells", Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<x:MoveWithCells/>` (`vml.c: _vml_write_move_with_cells`).
+priv fn vml_write_move_with_cells(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "x:MoveWithCells", Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<v:shadow on="t" color="black" obscured="t"/>` (`vml.c: _vml_write_shadow`).
+priv fn vml_write_shadow(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(3)
+    attrs.push(xml_attr_str("on", "t"))
+    attrs.push(xml_attr_str("color", "black"))
+    attrs.push(xml_attr_str("obscured", "t"))
+    xml_empty_tag(mut w, "v:shadow", attrs)
+}
+
+/// Escribe el elemento `<v:stroke joinstyle="miter"/>` (`vml.c: _vml_write_stroke`).
+priv fn vml_write_stroke(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("joinstyle", "miter"))
+    xml_empty_tag(mut w, "v:stroke", attrs)
+}
+
+/// Escribe el elemento `<o:lock v:ext="edit" shapetype="t"/>` (`vml.c: _vml_write_shapetype_lock`).
+priv fn vml_write_shapetype_lock(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("v:ext", "edit"))
+    attrs.push(xml_attr_str("shapetype", "t"))
+    xml_empty_tag(mut w, "o:lock", attrs)
+}
+
+/// Escribe el elemento `<font face="Calibri" size="220" color="#000000">{name}</font>` (`vml.c: _vml_write_font`).
+priv fn vml_write_font(mut w: XmlWriter, vml_obj: VmlObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(3)
+    attrs.push(xml_attr_str("face", "Calibri"))
+    attrs.push(xml_attr_str("size", "220"))
+    attrs.push(xml_attr_str("color", "#000000"))
+
+    let name = match vml_obj.name {
+        .Some(n) => n,
+        .None => "",
+    }
+    xml_data_element(mut w, "font", name, attrs)
+}
+
+/// Escribe el elemento `<v:imagedata o:relid="rId..." o:title="..."/>` (`vml.c: _vml_write_imagedata`).
+priv fn vml_write_imagedata(mut w: XmlWriter, rel_index: u32, name: str) {
+    let rel_id = "rId$rel_index"
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("o:relid", rel_id))
+    attrs.push(xml_attr_str("o:title", name))
+    xml_empty_tag(mut w, "v:imagedata", attrs)
+}
+
+/// Escribe el elemento `<v:path o:extrusionok="f" gradientshapeok="t" o:connecttype="rect"/>` (`vml.c: _vml_write_image_path`).
+priv fn vml_write_image_path(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(3)
+    attrs.push(xml_attr_str("o:extrusionok", "f"))
+    attrs.push(xml_attr_str("gradientshapeok", "t"))
+    attrs.push(xml_attr_str("o:connecttype", "rect"))
+    xml_empty_tag(mut w, "v:path", attrs)
+}
+
+/// Calcula dimensiones escaladas a 72/96 DPI como hace Excel para imágenes VML (`vml.c: _vml_write_image_shape`).
+priv fn vml_scale_image_dimension(pixels: u32, dpi: f64) -> f64 {
+    let effective_dpi = if dpi > 0.0 { dpi } else { 96.0 }
+    let scaled = pixels.to_f64() * (72.0 / effective_dpi)
+    let rounded = (scaled * 96.0 / 72.0 + 0.25).to_u32()
+    72.0 / 96.0 * rounded.to_f64()
+}
+
+/// Escribe el elemento `<v:shape>` para una imagen de encabezado/pie (`vml.c: _vml_write_image_shape`).
+priv fn vml_write_image_shape(
+    mut w: XmlWriter,
+    vml_shape_id: u32,
+    z_index: u32,
+    image_obj: VmlObj,
+) {
+    let width = vml_scale_image_dimension(image_obj.width, image_obj.x_dpi)
+    let height = vml_scale_image_dimension(image_obj.height, image_obj.y_dpi)
+
+    let width_str = format_dbl(width)
+    let height_str = format_dbl(height)
+    let o_spid = "_x0000_s$vml_shape_id"
+    let style = "position:absolute;margin-left:0;margin-top:0;width:${width_str}pt;height:${height_str}pt;z-index:$z_index"
+
+    let pos = match image_obj.image_position {
+        .Some(p) => p,
+        .None => "",
+    }
+    let name = match image_obj.name {
+        .Some(n) => n,
+        .None => "",
+    }
+
+    let attrs = Vec.with_capacity<XmlAttr>(4)
+    attrs.push(xml_attr_str("id", pos))
+    attrs.push(xml_attr_str("o:spid", o_spid))
+    attrs.push(xml_attr_str("type", "#_x0000_t75"))
+    attrs.push(xml_attr_str("style", style))
+
+    xml_start_tag(mut w, "v:shape", attrs)
+    vml_write_imagedata(mut w, image_obj.rel_index, name)
+    vml_write_rotation_lock(mut w)
+    xml_end_tag(mut w, "v:shape")
+}
+
+/// Escribe el elemento `<v:shapetype id="_x0000_t75" ...>` para imágenes (`vml.c: _vml_write_image_shapetype`).
+priv fn vml_write_image_shapetype(mut w: XmlWriter) {
+    let attrs = Vec.with_capacity<XmlAttr>(7)
+    attrs.push(xml_attr_str("id", "_x0000_t75"))
+    attrs.push(xml_attr_str("coordsize", "21600,21600"))
+    attrs.push(xml_attr_str("o:spt", "75"))
+    attrs.push(xml_attr_str("o:preferrelative", "t"))
+    attrs.push(xml_attr_str("path", "m@4@5l@4@11@9@11@9@5xe"))
+    attrs.push(xml_attr_str("filled", "f"))
+    attrs.push(xml_attr_str("stroked", "f"))
+
+    xml_start_tag(mut w, "v:shapetype", attrs)
+    vml_write_stroke(mut w)
+    vml_write_formulas(mut w)
+    vml_write_image_path(mut w)
+    vml_write_aspect_ratio_lock(mut w)
+    xml_end_tag(mut w, "v:shapetype")
+}
+
+/// Escribe el elemento `<x:ClientData ObjectType="Button">...</x:ClientData>` (`vml.c: _vml_write_button_client_data`).
+priv fn vml_write_button_client_data(mut w: XmlWriter, vml_obj: VmlObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("ObjectType", "Button"))
+
+    xml_start_tag(mut w, "x:ClientData", attrs)
+    vml_write_anchor(mut w, vml_obj)
+    vml_write_print_object(mut w)
+    vml_write_auto_fill(mut w)
+    vml_write_fmla_macro(mut w, vml_obj)
+    vml_write_text_halign(mut w)
+    vml_write_text_valign(mut w)
+    xml_end_tag(mut w, "x:ClientData")
+}
+
+/// Escribe el elemento `<div style="text-align:center"><font ...>...</font></div>` (`vml.c: _vml_write_button_div`).
+priv fn vml_write_button_div(mut w: XmlWriter, vml_obj: VmlObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("style", "text-align:center"))
+
+    xml_start_tag(mut w, "div", attrs)
+    vml_write_font(mut w, vml_obj)
+    xml_end_tag(mut w, "div")
+}
+
+/// Escribe el elemento `<v:textbox ...><div>...</div></v:textbox>` de un botón (`vml.c: _vml_write_button_textbox`).
+priv fn vml_write_button_textbox(mut w: XmlWriter, vml_obj: VmlObj) {
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    attrs.push(xml_attr_str("style", "mso-direction-alt:auto"))
+    attrs.push(xml_attr_str("o:singleclick", "f"))
+
+    xml_start_tag(mut w, "v:textbox", attrs)
+    vml_write_button_div(mut w, vml_obj)
+    xml_end_tag(mut w, "v:textbox")
+}

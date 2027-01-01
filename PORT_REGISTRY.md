@@ -59,14 +59,14 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 | Archivo C (`upstream`) | Líneas C | Módulo destino (`src/`) | Responsabilidad principal | Estado | Notas de rendimiento en Blood |
 |---|---:|---|---|---|---|
-| `src/table.c` | 305 | `src/table.blood` | Tablas de Excel (`xl/tables/table*.xml`) | `[ ] Pendiente` | `Vec` de columnas y totales |
+| `src/table.c` | 305 | `src/table.blood` | Tablas de Excel (`xl/tables/table*.xml`) | `[x] Portado` | F3-01/F3-02: modelo de tabla/columnas, estilos builtin, totales y XML exacto; pruebas en `table_tests.blood`. Integración en hoja/paquete pendiente F3-03/F3-21 |
 | `src/drawing.c` | 967 | `src/drawing.blood` | Dibujos e imágenes (`xl/drawings/drawing*.xml`) | `[ ] Pendiente` | Cero copias en buffers de imagen |
-| `src/comment.c` | 444 | `src/comment.blood` | Comentarios de celda (`xl/comments*.xml`) | `[ ] Pendiente` | `Vec` de comentarios |
-| `src/vml.c` | 1,063 | `src/vml.blood` | VML heredado para comentarios y botones (`xl/drawings/vmlDrawing*.vml`) | `[ ] Pendiente` | Escritura directa a `Bytes` |
+| `src/comment.c` | 444 | `src/comment.blood` | Comentarios de celda (`xl/comments*.xml`) | `[x] Portado` | F3-07: modelo y XML exacto de comentarios; pruebas en `comment_tests.blood`. Integración hoja/VML/paquete pendiente |
+| `src/vml.c` | 1,063 | `src/vml.blood` | VML heredado para comentarios y botones (`xl/drawings/vmlDrawing*.vml`) | `[~] En progreso` | F3-08: modelo VML y writers 1-550; pendiente F3-09 (writers restantes y ensamblado) |
 | `src/chart.c` | 7,051 | `src/chart.blood` | Gráficos (barras, líneas, área, pastel, dispersión, radar, ejes, series, leyendas) | `[ ] Pendiente` | Estructuras planas sin árbol dinámico de punteros |
 | `src/chartsheet.c` | 519 | `src/chartsheet.blood` | Hojas dedicadas de gráfico (`xl/chartsheets/sheet*.xml`) | `[ ] Pendiente` | Reutiliza configuración de página de `worksheet` |
-| `src/metadata.c` | 439 | `src/metadata.blood` | `xl/metadata.xml` (arreglos dinámicos y rich values) | `[ ] Pendiente` | Buffer XML directo |
-| `src/rich_value.c` | 191 | `src/rich_value.blood` | `xl/richData/rdrichvalue.xml` | `[ ] Pendiente` | — |
+| `src/metadata.c` | 439 | `src/metadata.blood` | `xl/metadata.xml` (arreglos dinámicos y rich values) | `[x] Portado` | F3-20a: XML exacto de metadata dinámica/rich values; pruebas en `metadata_tests.blood` |
+| `src/rich_value.c` | 191 | `src/rich_value.blood` | `xl/richData/rdrichvalue.xml` | `[x] Portado` | F3-20a: `RichValue` y XML exacto; pruebas en `rich_value_tests.blood`. Integración paquete pendiente |
 | `src/rich_value_rel.c` | 142 | `src/rich_value_rel.blood` | `xl/richData/richValueRel.xml` | `[ ] Pendiente` | — |
 | `src/rich_value_structure.c` | 162 | `src/rich_value_structure.blood` | `xl/richData/rdrichvaluestructure.xml` | `[ ] Pendiente` | — |
 | `src/rich_value_types.c` | 199 | `src/rich_value_types.blood` | `xl/richData/rdpropertybag*.xml` | `[ ] Pendiente` | — |
@@ -98,6 +98,7 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 - **2027-01-01**: Creación inicial de `bxlsxwriter`, clonado de `upstream/libxlsxwriter` `v1.2.5` (34,552 líneas C), estructura de carpetas, documentación (`AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `PORT_REGISTRY.md`) y medidores comparativos (`bench/`).
 - **2027-01-01**: Se añade `PLAN_MIGRACION.md` con la cola de lotes cortos (F0–F5), reglas de tamaño para IAs pequeñas, contratos congelados, arquitectura destino de archivos y diseño de la fachada amigable. Sin cambios de código todavía.
+- **2027-01-01 — Fase 3 (parcial)**: Portados `table.c`, `comment.c`, `metadata.c`, `rich_value.c` y primera mitad de `vml.c`; auditados los archivos dejados por los agentes interrumpidos (correcciones de sintaxis/ownership en `comment.blood`/`table.blood`, lint limpio). 254 pruebas en verde.
 - **2027-01-01 — Fase 4 (fachada básica)**: F4-01 y F4-02: `Workbook` real sobre `WorkbookData`, IDs públicos movidos a fachada, `FormatSpec`/`Color`/`Align`/`BorderStyle`/`Pattern`, escritura de celdas/fórmulas/URLs, layout/vista, `to_bytes` y `save` a disco. 233 pruebas en verde y `pub` solo en `src/facade*.blood`. Pendientes fachada de tablas/validación/condicional/gráficos y ejemplos (F4-05..F4-08).
 - **2027-01-01 — Fase 2 (núcleo funcional)**: Portados modelo de hoja/libro, escritura de celdas, fórmulas, fechas, URLs, comentarios básicos, columnas/filas/merge, vista/página/protección, nombres definidos, formatos/estilos, XML de libro y hoja y empaquetado OOXML básico. Validación dorada REAL: `simple01`, `simple02` y `simple03` coinciden con los `.xlsx` de upstream vía `scripts/compare_xlsx.py`. 221 pruebas Blood en verde. Funcionalidades enriquecidas quedan para Fase 3.
 - **2027-01-01 — Fase 1 (F1-01..F1-06)**: Portados completos `format.c`, `styles.c`, `theme.c`, `relationships.c`, `content_types.c`, `core.c`, `app.c` y `custom.c` con pruebas unitarias exactas de upstream; 118 pruebas Blood en verde y lint limpio. Fase 1 cerrada.

@@ -1,0 +1,132 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/comment.blood` (`comment.c`).
+// Portado directo desde `upstream/libxlsxwriter/test/unit/comment/`.
+
+/// Convierte el resultado de `comment_assemble_xml_file` a `str` para aserciones en pruebas.
+priv fn comment_xml_str(mut c: Comment) -> str fails { std.Malformed } {
+    comment_assemble_xml_file(mut c).into_str()?
+}
+
+test "comment declaracion xml replica upstream test_comment_xml_declaration" {
+    let w = xml_writer_new()
+    comment_xml_declaration(mut w)
+    assert xml_writer_str(w) == "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+}
+
+test "comment vacio sin autor por defecto replica XML exacto" {
+    let c = comment_new()
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<comments xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
+    exp.push("<authors><author></author></authors>")
+    exp.push("<commentList></commentList>")
+    exp.push("</comments>")
+
+    assert comment_xml_str(mut c)? == exp
+}
+
+test "comment simple con autor de hoja por defecto replica XML exacto" {
+    let c = comment_new()
+    comment_set_author(mut c, "John")
+    comment_add_simple(mut c, 0, 0, "Some text")
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<comments xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
+    exp.push("<authors><author>John</author></authors>")
+    exp.push("<commentList>")
+    exp.push("<comment ref=\"A1\" authorId=\"0\">")
+    exp.push("<text><r><rPr><sz val=\"8\"/><color indexed=\"81\"/><rFont val=\"Tahoma\"/><family val=\"2\"/></rPr>")
+    exp.push("<t>Some text</t></r></text>")
+    exp.push("</comment>")
+    exp.push("</commentList>")
+    exp.push("</comments>")
+
+    assert comment_xml_str(mut c)? == exp
+}
+
+test "comment multiples autores deduplicados y opciones personalizadas" {
+    let c = comment_new()
+    comment_set_author(mut c, "DefaultAuthor")
+
+    let opts1 = comment_options_default()
+    opts1.author = .Some("Alice")
+    opts1.font_name = .Some("Calibri")
+    opts1.font_size = 10.5
+    opts1.font_family = 1
+    opts1.visible = CommentDisplayType.Visible
+
+    let opts2 = comment_options_default()
+    opts2.author = .Some("Bob")
+
+    let opts3 = comment_options_default()
+    opts3.author = .Some("Alice")
+
+    comment_add(mut c, comment_obj_with_options(1, 2, "First", opts1))
+    comment_add(mut c, comment_obj_with_options(2, 3, "Second", opts2))
+    comment_add(mut c, comment_obj_with_options(3, 4, "Third", opts3))
+    comment_add_simple(mut c, 0, 0, "Default")
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<comments xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
+    exp.push("<authors>")
+    exp.push("<author>DefaultAuthor</author>")
+    exp.push("<author>Alice</author>")
+    exp.push("<author>Bob</author>")
+    exp.push("</authors>")
+    exp.push("<commentList>")
+    exp.push("<comment ref=\"C2\" authorId=\"1\">")
+    exp.push("<text><r><rPr><sz val=\"10.5\"/><color indexed=\"81\"/><rFont val=\"Calibri\"/><family val=\"1\"/></rPr>")
+    exp.push("<t>First</t></r></text>")
+    exp.push("</comment>")
+    exp.push("<comment ref=\"D3\" authorId=\"2\">")
+    exp.push("<text><r><rPr><sz val=\"8\"/><color indexed=\"81\"/><rFont val=\"Tahoma\"/><family val=\"2\"/></rPr>")
+    exp.push("<t>Second</t></r></text>")
+    exp.push("</comment>")
+    exp.push("<comment ref=\"E4\" authorId=\"1\">")
+    exp.push("<text><r><rPr><sz val=\"8\"/><color indexed=\"81\"/><rFont val=\"Tahoma\"/><family val=\"2\"/></rPr>")
+    exp.push("<t>Third</t></r></text>")
+    exp.push("</comment>")
+    exp.push("<comment ref=\"A1\" authorId=\"0\">")
+    exp.push("<text><r><rPr><sz val=\"8\"/><color indexed=\"81\"/><rFont val=\"Tahoma\"/><family val=\"2\"/></rPr>")
+    exp.push("<t>Default</t></r></text>")
+    exp.push("</comment>")
+    exp.push("</commentList>")
+    exp.push("</comments>")
+
+    assert comment_xml_str(mut c)? == exp
+}
+
+test "comment escape XML en autor, fuente y texto" {
+    let c = comment_new()
+    comment_set_author(mut c, "A & B <C>")
+
+    let opts = comment_options_default()
+    opts.font_name = .Some("Font \"A\" & <B>")
+    comment_add(mut c, comment_obj_with_options(0, 1, "Line 1 <tag> & \"q\"\nLine 2", opts))
+
+    let exp = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+    exp.push("<comments xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
+    exp.push("<authors><author>A &amp; B &lt;C&gt;</author></authors>")
+    exp.push("<commentList>")
+    exp.push("<comment ref=\"B1\" authorId=\"0\">")
+    exp.push("<text><r><rPr><sz val=\"8\"/><color indexed=\"81\"/><rFont val=\"Font &quot;A&quot; &amp; &lt;B&gt;\"/><family val=\"2\"/></rPr>")
+    exp.push("<t>Line 1 &lt;tag&gt; &amp; \"q\"\nLine 2</t></r></text>")
+    exp.push("</comment>")
+    exp.push("</commentList>")
+    exp.push("</comments>")
+
+    assert comment_xml_str(mut c)? == exp
+}
+
+test "comment ensamblado repetido es idempotente" {
+    let c = comment_new()
+    comment_set_author(mut c, "Author")
+    let opts = comment_options_default()
+    opts.author = .Some("Extra")
+    comment_add(mut c, comment_obj_with_options(4, 5, "Hello", opts))
+
+    let first = comment_xml_str(mut c)?
+    let second = comment_xml_str(mut c)?
+    assert first == second
+}

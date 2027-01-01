@@ -1,0 +1,322 @@
+namespace bxlsxwriter
+
+// Modelo y generación XML de comentarios de celda (`xl/commentsN.xml`).
+// Portado directo desde `upstream/libxlsxwriter/src/comment.c` y `comment.h`.
+// Sustituye las listas enlazadas (`STAILQ`) y árboles RB de C por `Vec<CommentObj>` y `Map<str, u32>`.
+
+/// Opciones de configuración para un comentario de celda (`worksheet.h: struct lxw_comment_options`).
+priv struct CommentOptions {
+    priv visible: CommentDisplayType,
+    priv author: Option<str>,
+    priv width: u32,
+    priv height: u32,
+    priv x_scale: f64,
+    priv y_scale: f64,
+    priv color: ColorRgb,
+    priv font_name: Option<str>,
+    priv font_size: f64,
+    priv font_family: u8,
+    priv start_row: Row,
+    priv start_col: Col,
+    priv x_offset: i32,
+    priv y_offset: i32,
+}
+
+/// Construye las opciones por defecto para un comentario de celda (`worksheet.h: lxw_comment_options`).
+priv fn comment_options_default() -> CommentOptions {
+    CommentOptions {
+        visible: CommentDisplayType.Default,
+        author: .None,
+        width: 128,
+        height: 74,
+        x_scale: 1.0,
+        y_scale: 1.0,
+        color: LXW_COLOR_UNSET,
+        font_name: .None,
+        font_size: 8.0,
+        font_family: 2,
+        start_row: 0,
+        start_col: 0,
+        x_offset: 0,
+        y_offset: 0,
+    }
+}
+
+/// Objeto de comentario de celda (`worksheet.h: struct lxw_vml_obj` para comentarios).
+priv struct CommentObj {
+    priv row: Row,
+    priv col: Col,
+    priv start_row: Row,
+    priv start_col: Col,
+    priv x_offset: i32,
+    priv y_offset: i32,
+    priv col_absolute: u64,
+    priv row_absolute: u64,
+    priv width: u32,
+    priv height: u32,
+    priv x_dpi: f64,
+    priv y_dpi: f64,
+    priv color: ColorRgb,
+    priv font_family: u8,
+    priv visible: CommentDisplayType,
+    priv author_id: u32,
+    priv rel_index: u32,
+    priv font_size: f64,
+    priv author: Option<str>,
+    priv font_name: Option<str>,
+    priv text: str,
+}
+
+/// Crea un `CommentObj` con valores por defecto de Excel/libxlsxwriter (`worksheet.c: _get_comment_params`).
+priv fn comment_obj_new(row: Row, col: Col, text: str) -> CommentObj {
+    CommentObj {
+        row: row,
+        col: col,
+        start_row: 0,
+        start_col: 0,
+        x_offset: 0,
+        y_offset: 0,
+        col_absolute: 0,
+        row_absolute: 0,
+        width: 128,
+        height: 74,
+        x_dpi: 96.0,
+        y_dpi: 96.0,
+        color: LXW_COLOR_UNSET,
+        font_family: 2,
+        visible: CommentDisplayType.Default,
+        author_id: 0,
+        rel_index: 0,
+        font_size: 8.0,
+        author: .None,
+        font_name: .None,
+        text: text.clone(),
+    }
+}
+
+/// Crea un `CommentObj` aplicando las opciones indicadas (`worksheet.c: _get_comment_params`).
+priv fn comment_obj_with_options(row: Row, col: Col, text: str, opts: CommentOptions) -> CommentObj {
+    let width = if opts.width > 0 { opts.width } else { 128 }
+    let height = if opts.height > 0 { opts.height } else { 74 }
+    let font_size = if opts.font_size > 0.0 { opts.font_size } else { 8.0 }
+    let font_family = if opts.font_family > 0 { opts.font_family } else { 2 }
+
+    CommentObj {
+        row: row,
+        col: col,
+        start_row: opts.start_row,
+        start_col: opts.start_col,
+        x_offset: opts.x_offset,
+        y_offset: opts.y_offset,
+        col_absolute: 0,
+        row_absolute: 0,
+        width: width,
+        height: height,
+        x_dpi: 96.0,
+        y_dpi: 96.0,
+        color: opts.color,
+        font_family: font_family,
+        visible: opts.visible,
+        author_id: 0,
+        rel_index: 0,
+        font_size: font_size,
+        author: opts.author.clone(),
+        font_name: opts.font_name.clone(),
+        text: text.clone(),
+    }
+}
+
+/// Contenedor de comentarios de una hoja (`comment.h: struct lxw_comment`).
+priv struct Comment {
+    priv comment_objs: Vec<CommentObj>,
+    priv author_ids: Map<str, u32>,
+    priv comment_author: Option<str>,
+    priv author_id: u32,
+}
+
+/// Crea un contenedor `Comment` vacío (`comment.c: lxw_comment_new`).
+priv fn comment_new() -> Comment {
+    Comment {
+        comment_objs: Vec.new<CommentObj>(),
+        author_ids: Map.new<str, u32>(),
+        comment_author: .None,
+        author_id: 0,
+    }
+}
+
+/// Establece el autor por defecto de los comentarios de la hoja (`comment.h: comment_author`).
+priv fn comment_set_author(mut c: Comment, author: str) {
+    c.comment_author = .Some(author.clone())
+}
+
+/// Añade un `CommentObj` al contenedor (`comment.h: comment_objs`).
+priv fn comment_add(mut c: Comment, move obj: CommentObj) {
+    c.comment_objs.push(move obj)
+}
+
+/// Añade un comentario simple con valores por defecto en `(row, col)`.
+priv fn comment_add_simple(mut c: Comment, row: Row, col: Col, text: str) {
+    c.comment_objs.push(comment_obj_new(row, col, text))
+}
+
+/// Verifica si un autor ya está registrado en la tabla de autores (`comment.c: _check_author`).
+priv fn comment_check_author(c: Comment, author: Option<str>) -> bool {
+    let .Some(name) = author else {
+        return true
+    }
+    c.author_ids.contains(name)
+}
+
+/// Obtiene o asigna el índice numérico de un autor (`comment.c: _get_author_index`).
+priv fn comment_get_author_index(mut c: Comment, author: Option<str>) -> u32 {
+    let .Some(name) = author else {
+        return 0
+    }
+    if c.author_ids.lookup(name) is .Some(existing_id) {
+        return existing_id
+    }
+    let id = c.author_id
+    c.author_id += 1
+    c.author_ids.insert(name.clone(), id)
+    id
+}
+
+/// Escribe la declaración XML estándar (`comment.c: _comment_xml_declaration`).
+priv fn comment_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Escribe el elemento `<t>` con el texto del comentario (`comment.c: _comment_write_text_t`).
+priv fn comment_write_text_t(mut w: XmlWriter, comment_obj: CommentObj) {
+    xml_data_element(mut w, "t", comment_obj.text, Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<family>` (`comment.c: _comment_write_family`).
+priv fn comment_write_family(mut w: XmlWriter, comment_obj: CommentObj) {
+    let attrs: Vec<XmlAttr> = [xml_attr_int("val", comment_obj.font_family.to_i32())]
+    xml_empty_tag(mut w, "family", attrs)
+}
+
+/// Escribe el elemento `<rFont>` (`comment.c: _comment_write_r_font`).
+priv fn comment_write_r_font(mut w: XmlWriter, comment_obj: CommentObj) {
+    let font_name = comment_obj.font_name ?? "Tahoma"
+    let attrs: Vec<XmlAttr> = [xml_attr_str("val", font_name)]
+    xml_empty_tag(mut w, "rFont", attrs)
+}
+
+/// Escribe el elemento `<color indexed="81"/>` (`comment.c: _comment_write_color`).
+priv fn comment_write_color(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [xml_attr_str("indexed", "81")]
+    xml_empty_tag(mut w, "color", attrs)
+}
+
+/// Escribe el elemento `<sz>` (`comment.c: _comment_write_sz`).
+priv fn comment_write_sz(mut w: XmlWriter, comment_obj: CommentObj) {
+    let attrs: Vec<XmlAttr> = [xml_attr_dbl("val", comment_obj.font_size)]
+    xml_empty_tag(mut w, "sz", attrs)
+}
+
+/// Escribe el elemento `<rPr>` (`comment.c: _comment_write_r_pr`).
+priv fn comment_write_r_pr(mut w: XmlWriter, comment_obj: CommentObj) {
+    xml_start_tag(mut w, "rPr", Vec.new<XmlAttr>())
+    comment_write_sz(mut w, comment_obj)
+    comment_write_color(mut w)
+    comment_write_r_font(mut w, comment_obj)
+    comment_write_family(mut w, comment_obj)
+    xml_end_tag(mut w, "rPr")
+}
+
+/// Escribe el elemento `<r>` (`comment.c: _comment_write_r`).
+priv fn comment_write_r(mut w: XmlWriter, comment_obj: CommentObj) {
+    xml_start_tag(mut w, "r", Vec.new<XmlAttr>())
+    comment_write_r_pr(mut w, comment_obj)
+    comment_write_text_t(mut w, comment_obj)
+    xml_end_tag(mut w, "r")
+}
+
+/// Escribe el elemento `<text>` (`comment.c: _comment_write_text`).
+priv fn comment_write_text(mut w: XmlWriter, comment_obj: CommentObj) {
+    xml_start_tag(mut w, "text", Vec.new<XmlAttr>())
+    comment_write_r(mut w, comment_obj)
+    xml_end_tag(mut w, "text")
+}
+
+/// Escribe el elemento `<comment>` (`comment.c: _comment_write_comment`).
+priv fn comment_write_comment(mut w: XmlWriter, comment_obj: CommentObj) {
+    let cell_ref = rowcol_to_cell(comment_obj.row, comment_obj.col)
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("ref", cell_ref),
+        xml_attr_int("authorId", comment_obj.author_id.to_i32()),
+    ]
+    xml_start_tag(mut w, "comment", attrs)
+    comment_write_text(mut w, comment_obj)
+    xml_end_tag(mut w, "comment")
+}
+
+/// Escribe el elemento `<commentList>` (`comment.c: _comment_write_comment_list`).
+priv fn comment_write_comment_list(mut w: XmlWriter, c: Comment) {
+    xml_start_tag(mut w, "commentList", Vec.new<XmlAttr>())
+    for obj in c.comment_objs {
+        comment_write_comment(mut w, obj)
+    }
+    xml_end_tag(mut w, "commentList")
+}
+
+/// Escribe un elemento `<author>` (`comment.c: _comment_write_author`).
+priv fn comment_write_author(mut w: XmlWriter, author: str) {
+    xml_data_element(mut w, "author", author, Vec.new<XmlAttr>())
+}
+
+/// Escribe el elemento `<authors>` y asigna `author_id` a cada comentario (`comment.c: _comment_write_authors`).
+priv fn comment_write_authors(mut w: XmlWriter, mut c: Comment) {
+    xml_start_tag(mut w, "authors", Vec.new<XmlAttr>())
+
+    let default_author = c.comment_author.clone()
+    if default_author is .Some(da) {
+        let name = da.clone()
+        let _ = comment_get_author_index(mut c, .Some(name.clone()))
+        comment_write_author(mut w, name)
+    } else {
+        let _ = comment_get_author_index(mut c, .Some(""))
+        comment_write_author(mut w, "")
+    }
+
+    let len = c.comment_objs.len()
+    for i in 0..len {
+        let author_opt = c.comment_objs[i].author.clone()
+        if author_opt is .Some(author_name) {
+            let name = author_name.clone()
+            if !comment_check_author(c, .Some(name.clone())) {
+                comment_write_author(mut w, name)
+            }
+            let id = comment_get_author_index(mut c, .Some(name))
+            c.comment_objs[i].author_id = id
+        } else {
+            c.comment_objs[i].author_id = 0
+        }
+    }
+
+    xml_end_tag(mut w, "authors")
+}
+
+/// Escribe el elemento raíz `<comments>` (`comment.c: _comment_write_comments`).
+priv fn comment_write_comments(mut w: XmlWriter) {
+    let attrs: Vec<XmlAttr> = [
+        xml_attr_str("xmlns", "http://schemas.openxmlformats.org/spreadsheetml/2006/main"),
+    ]
+    xml_start_tag(mut w, "comments", attrs)
+}
+
+/// Ensambla el archivo XML completo `xl/commentsN.xml` en `std.bytes.Bytes` (`comment.c: lxw_comment_assemble_xml_file`).
+priv fn comment_assemble_xml_file(mut c: Comment) -> std.bytes.Bytes {
+    c.author_ids.clear()
+    c.author_id = 0
+
+    let w = xml_writer_with_capacity(512)
+    comment_xml_declaration(mut w)
+    comment_write_comments(mut w)
+    comment_write_authors(mut w, mut c)
+    comment_write_comment_list(mut w, c)
+    xml_end_tag(mut w, "comments")
+    xml_writer_into_bytes(move w)
+}
