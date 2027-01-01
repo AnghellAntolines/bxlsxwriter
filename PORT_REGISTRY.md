@@ -33,8 +33,8 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 | Archivo C (`upstream`) | Líneas C | Módulo destino (`src/`) | Responsabilidad principal | Estado | Notas de rendimiento en Blood |
 |---|---:|---|---|---|---|
-| `include/xlsxwriter/common.h` | — | `src/types.blood`, `src/error.blood`, `src/consts.blood` | Enums, códigos de error `lxw_error`, constantes OOXML | `[ ] Pendiente` | Enums nativos sin macros C |
-| `src/utility.c` | 814 | `src/utility.blood` | Coordenadas A1 (`lxw_rowcol_to_cell`), fechas Excel, rutas, helpers UTF-8 | `[ ] Pendiente` | Conversión A1 directa en buffer sin `malloc` por celda |
+| `include/xlsxwriter/common.h` | — | `src/types.blood`, `src/error.blood`, `src/consts.blood` | Enums, códigos de error `lxw_error`, constantes OOXML | `[x] Portado` | Lote F0-01: enums nativos, ids opacos `Copy`, límites refinados de fila/columna y mapeo `LxwErrorCode`→`XlsxError`; contratos en `docs/CONTRATOS_NUCLEO.md` |
+| `src/utility.c` | 814 | `src/utility.blood`, `src/utility_date.blood` | Coordenadas A1 (`lxw_rowcol_to_cell`), fechas Excel, rutas, helpers UTF-8 | `[~] En progreso` | F0-02: coordenadas, rangos, UTF-8/UTF-16, comillas de hoja y `strerror` en `utility.blood`; falta F0-03 (fechas/versión/hash) |
 | `src/hash_table.c` | 224 | `src/hash_table.blood` | Tabla hash interna (o reemplazo directo con `Map<K, V>`) | `[ ] Pendiente` | Evaluar `std.Map` vs tabla abierta según `bench` |
 | `src/xmlwriter.c` | 449 | `src/xmlwriter.blood` | Escritor XML en streaming, escape de atributos y texto | `[ ] Pendiente` | Escribir directo a `std.bytes.Bytes` con fast-path ASCII |
 | `src/packager.c` | 2,271 | `src/packager.blood` | Generación de archivo `.xlsx` (ZIP32/ZIP64, CRC32, Deflate) | `[ ] Pendiente` | Usar `std.compress.deflate` + escritura directa en memoria sin archivos temporales |
@@ -98,3 +98,5 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 - **2027-01-01**: Creación inicial de `bxlsxwriter`, clonado de `upstream/libxlsxwriter` `v1.2.5` (34,552 líneas C), estructura de carpetas, documentación (`AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `PORT_REGISTRY.md`) y medidores comparativos (`bench/`).
 - **2027-01-01**: Se añade `PLAN_MIGRACION.md` con la cola de lotes cortos (F0–F5), reglas de tamaño para IAs pequeñas, contratos congelados, arquitectura destino de archivos y diseño de la fachada amigable. Sin cambios de código todavía.
+- **2027-01-01 — F0-02**: Portado `utility.c` (coordenadas A1, rangos, nombres, UTF-8/UTF-16, comillas de hoja, `strerror`) a `src/utility.blood`; pruebas en `src/utility_tests.blood`. `blood check && blood lint && blood test` en verde.
+- **2027-01-01 — F0-01**: Portado `common.h` a `src/types.blood`, `src/error.blood`, `src/consts.blood`; creado `docs/CONTRATOS_NUCLEO.md`; pruebas en `src/core_tests.blood`. Auditoría corrigió cotas de `Row`/`Col` a índices máximos válidos (1048575/16383). `blood check && blood lint && blood test` en verde.

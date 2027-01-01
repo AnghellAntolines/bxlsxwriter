@@ -1,0 +1,113 @@
+namespace bxlsxwriter
+
+// Códigos de error internos del núcleo y mapeo hacia `XlsxError`.
+// Portado directo desde `upstream/libxlsxwriter/include/xlsxwriter/common.h` (`enum lxw_error`).
+
+/// Códigos de error internos de `libxlsxwriter` (`common.h: enum lxw_error`).
+@derive(Copy, Eq)
+priv enum LxwErrorCode {
+    NoError,
+    MemoryMallocFailed,
+    CreatingXlsxFile,
+    CreatingTmpfile,
+    ReadingTmpfile,
+    ZipFileOperation,
+    ZipParameterError,
+    ZipBadZipFile,
+    ZipInternalError,
+    ZipFileAdd,
+    ZipClose,
+    FeatureNotSupported,
+    NullParameterIgnored,
+    ParameterValidation,
+    ParameterIsEmpty,
+    DatetimeValidation,
+    SheetnameLengthExceeded,
+    InvalidSheetnameCharacter,
+    SheetnameStartEndApostrophe,
+    SheetnameAlreadyUsed,
+    String32LengthExceeded,
+    String128LengthExceeded,
+    String255LengthExceeded,
+    MaxStringLengthExceeded,
+    SharedStringIndexNotFound,
+    WorksheetIndexOutOfRange,
+    WorksheetMaxUrlLengthExceeded,
+    WorksheetMaxNumberUrlsExceeded,
+    ImageDimensions,
+}
+
+/// Devuelve el código numérico entero equivalente a `enum lxw_error` en C (`common.h: lxw_error`).
+priv fn lxw_error_code_num(err: LxwErrorCode) -> u32 {
+    match err {
+        LxwErrorCode.NoError => 0,
+        LxwErrorCode.MemoryMallocFailed => 1,
+        LxwErrorCode.CreatingXlsxFile => 2,
+        LxwErrorCode.CreatingTmpfile => 3,
+        LxwErrorCode.ReadingTmpfile => 4,
+        LxwErrorCode.ZipFileOperation => 5,
+        LxwErrorCode.ZipParameterError => 6,
+        LxwErrorCode.ZipBadZipFile => 7,
+        LxwErrorCode.ZipInternalError => 8,
+        LxwErrorCode.ZipFileAdd => 9,
+        LxwErrorCode.ZipClose => 10,
+        LxwErrorCode.FeatureNotSupported => 11,
+        LxwErrorCode.NullParameterIgnored => 12,
+        LxwErrorCode.ParameterValidation => 13,
+        LxwErrorCode.ParameterIsEmpty => 14,
+        LxwErrorCode.DatetimeValidation => 15,
+        LxwErrorCode.SheetnameLengthExceeded => 16,
+        LxwErrorCode.InvalidSheetnameCharacter => 17,
+        LxwErrorCode.SheetnameStartEndApostrophe => 18,
+        LxwErrorCode.SheetnameAlreadyUsed => 19,
+        LxwErrorCode.String32LengthExceeded => 20,
+        LxwErrorCode.String128LengthExceeded => 21,
+        LxwErrorCode.String255LengthExceeded => 22,
+        LxwErrorCode.MaxStringLengthExceeded => 23,
+        LxwErrorCode.SharedStringIndexNotFound => 24,
+        LxwErrorCode.WorksheetIndexOutOfRange => 25,
+        LxwErrorCode.WorksheetMaxUrlLengthExceeded => 26,
+        LxwErrorCode.WorksheetMaxNumberUrlsExceeded => 27,
+        LxwErrorCode.ImageDimensions => 28,
+    }
+}
+
+/// Indica si el código representa ausencia de error (`LXW_NO_ERROR`).
+priv fn lxw_error_is_ok(err: LxwErrorCode) -> bool {
+    err == LxwErrorCode.NoError
+}
+
+/// Convierte un `LxwErrorCode` del núcleo en el error público `XlsxError` de la fachada.
+priv fn lxw_error_to_xlsx(err: LxwErrorCode, detail: str) -> XlsxError {
+    match err {
+        LxwErrorCode.FeatureNotSupported => XlsxError.NotImplemented { feature: detail.clone() },
+        LxwErrorCode.CreatingXlsxFile
+        | LxwErrorCode.CreatingTmpfile
+        | LxwErrorCode.ReadingTmpfile
+        | LxwErrorCode.ZipFileOperation
+        | LxwErrorCode.ZipParameterError
+        | LxwErrorCode.ZipBadZipFile
+        | LxwErrorCode.ZipInternalError
+        | LxwErrorCode.ZipFileAdd
+        | LxwErrorCode.ZipClose
+        | LxwErrorCode.ImageDimensions
+        | LxwErrorCode.MemoryMallocFailed => XlsxError.Io { detail: detail.clone() },
+        LxwErrorCode.NoError
+        | LxwErrorCode.NullParameterIgnored
+        | LxwErrorCode.ParameterValidation
+        | LxwErrorCode.ParameterIsEmpty
+        | LxwErrorCode.DatetimeValidation
+        | LxwErrorCode.SheetnameLengthExceeded
+        | LxwErrorCode.InvalidSheetnameCharacter
+        | LxwErrorCode.SheetnameStartEndApostrophe
+        | LxwErrorCode.SheetnameAlreadyUsed
+        | LxwErrorCode.String32LengthExceeded
+        | LxwErrorCode.String128LengthExceeded
+        | LxwErrorCode.String255LengthExceeded
+        | LxwErrorCode.MaxStringLengthExceeded
+        | LxwErrorCode.SharedStringIndexNotFound
+        | LxwErrorCode.WorksheetIndexOutOfRange
+        | LxwErrorCode.WorksheetMaxUrlLengthExceeded
+        | LxwErrorCode.WorksheetMaxNumberUrlsExceeded => XlsxError.InvalidArgument { detail: detail.clone() },
+    }
+}

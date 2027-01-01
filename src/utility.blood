@@ -1,0 +1,345 @@
+namespace bxlsxwriter
+
+// Utilidades base del núcleo: coordenadas A1, rangos, cadenas UTF-8 y mensajes de error.
+// Portado directo desde `upstream/libxlsxwriter/src/utility.c` (líneas 25-335 y 540-685).
+
+/// Tabla de mensajes de error equivalente a `error_strings` en `utility.c: lxw_strerror`.
+priv fn strerror(err: LxwErrorCode) -> str {
+    match err {
+        LxwErrorCode.NoError => "No error.",
+        LxwErrorCode.MemoryMallocFailed => "Memory error, failed to malloc() required memory.",
+        LxwErrorCode.CreatingXlsxFile => "Error creating output xlsx file. Usually a permissions error.",
+        LxwErrorCode.CreatingTmpfile => "Error encountered when creating a tmpfile during file assembly.",
+        LxwErrorCode.ReadingTmpfile => "Error reading a tmpfile.",
+        LxwErrorCode.ZipFileOperation => "Zip generic error ZIP_ERRNO while creating the xlsx file.",
+        LxwErrorCode.ZipParameterError => "Zip error ZIP_PARAMERROR while creating the xlsx file.",
+        LxwErrorCode.ZipBadZipFile => "Zip error ZIP_BADZIPFILE (use_zip64 option may be required).",
+        LxwErrorCode.ZipInternalError => "Zip error ZIP_INTERNALERROR while creating the xlsx file.",
+        LxwErrorCode.ZipFileAdd => "File error or unknown zip error when adding sub file to xlsx file.",
+        LxwErrorCode.ZipClose => "Unknown zip error when closing xlsx file.",
+        LxwErrorCode.FeatureNotSupported => "Feature is not currently supported in this configuration.",
+        LxwErrorCode.NullParameterIgnored => "NULL function parameter ignored.",
+        LxwErrorCode.ParameterValidation => "Function parameter validation error.",
+        LxwErrorCode.ParameterIsEmpty => "Function string parameter is empty.",
+        LxwErrorCode.DatetimeValidation => "Datetime struct parameter has an invalid field value.",
+        LxwErrorCode.SheetnameLengthExceeded => "Worksheet name exceeds Excel's limit of 31 characters.",
+        LxwErrorCode.InvalidSheetnameCharacter => "Worksheet name cannot contain invalid characters: '[ ] : * ? / \\'",
+        LxwErrorCode.SheetnameStartEndApostrophe => "Worksheet name cannot start or end with an apostrophe.",
+        LxwErrorCode.SheetnameAlreadyUsed => "Worksheet name is already in use.",
+        LxwErrorCode.String32LengthExceeded => "Parameter exceeds Excel's limit of 32 characters.",
+        LxwErrorCode.String128LengthExceeded => "Parameter exceeds Excel's limit of 128 characters.",
+        LxwErrorCode.String255LengthExceeded => "Parameter exceeds Excel's limit of 255 characters.",
+        LxwErrorCode.MaxStringLengthExceeded => "String exceeds Excel's limit of 32,767 characters.",
+        LxwErrorCode.SharedStringIndexNotFound => "Error finding internal string index.",
+        LxwErrorCode.WorksheetIndexOutOfRange => "Worksheet row or column index out of range.",
+        LxwErrorCode.WorksheetMaxUrlLengthExceeded => "Maximum hyperlink length (2079) exceeded.",
+        LxwErrorCode.WorksheetMaxNumberUrlsExceeded => "Maximum number of worksheet URLs (65530) exceeded.",
+        LxwErrorCode.ImageDimensions => "Couldn't read image dimensions or DPI.",
+    }
+}
+
+/// Escribe el nombre de columna (A..XFD) con `$` opcional directamente en `buf` (`utility.c: lxw_col_to_name`).
+priv fn push_col_name(mut buf: std.bytes.Bytes, col: Col, absolute: bool) {
+    if absolute {
+        buf.push_byte(36)
+    }
+
+    let start = buf.len()
+    let n: u32 = col.to_u32() + 1
+
+    while n > 0 {
+        let rem = n % 26
+        let ch = if rem == 0 { 26 } else { rem }
+        buf.push_byte((65 + ch - 1).to_u8())
+        n = (n - 1) / 26
+    }
+
+    // Invertir in-situ los caracteres de la columna recién escritos.
+    let end = buf.len()
+    let count = end - start
+    for i in 0..(count / 2) {
+        let lo = start + i
+        let hi = end - i - 1
+        let tmp = buf.byte(lo)
+        buf.set(lo, buf.byte(hi))
+        buf.set(hi, tmp)
+    }
+}
+
+/// Escribe una referencia de celda con marcadores `$` opcionales en `buf` (`utility.c: lxw_rowcol_to_cell_abs`).
+priv fn push_cell_abs(mut buf: std.bytes.Bytes, row: Row, col: Col, abs_row: bool, abs_col: bool) {
+    push_col_name(mut buf, col, abs_col)
+    if abs_row {
+        buf.push_byte(36)
+    }
+    buf.push_u64((row + 1).to_u64())
+}
+
+/// Escribe un rango (o celda única si inicio == fin) en `buf` (`utility.c: lxw_rowcol_to_range(_abs)`).
+priv fn push_range(
+    mut buf: std.bytes.Bytes,
+    r1: Row,
+    c1: Col,
+    r2: Row,
+    c2: Col,
+    abs: bool,
+) {
+    push_cell_abs(mut buf, r1, c1, abs, abs)
+    if r1 == r2 && c1 == c2 {
+        return
+    }
+    buf.push_byte(58)
+    push_cell_abs(mut buf, r2, c2, abs, abs)
+}
+
+/// Convierte un índice de columna base-0 a su nombre Excel `A..XFD` (`utility.c: lxw_col_to_name`).
+priv fn col_to_name(col: Col, absolute: bool) -> str {
+    let buf = std.bytes.Bytes.with_capacity(LXW_MAX_COL_NAME_LENGTH)
+    push_col_name(mut buf, col, absolute)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Convierte fila y columna base-0 en referencia `A1` (`utility.c: lxw_rowcol_to_cell`).
+priv fn rowcol_to_cell(row: Row, col: Col) -> str {
+    rowcol_to_cell_abs(row, col, false, false)
+}
+
+/// Convierte fila y columna base-0 en referencia `A1` con `$` opcionales (`utility.c: lxw_rowcol_to_cell_abs`).
+priv fn rowcol_to_cell_abs(row: Row, col: Col, abs_row: bool, abs_col: bool) -> str {
+    let buf = std.bytes.Bytes.with_capacity(LXW_MAX_CELL_NAME_LENGTH)
+    push_cell_abs(mut buf, row, col, abs_row, abs_col)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Convierte un par (fila, col) en rango `A1:C5` o celda única si coinciden (`utility.c: lxw_rowcol_to_range`).
+priv fn rowcol_to_range(r1: Row, c1: Col, r2: Row, c2: Col) -> str {
+    let buf = std.bytes.Bytes.with_capacity(LXW_MAX_CELL_RANGE_LENGTH)
+    push_range(mut buf, r1, c1, r2, c2, false)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Convierte un par (fila, col) en rango absoluto `$A$1:$C$5` o celda única (`utility.c: lxw_rowcol_to_range_abs`).
+priv fn rowcol_to_range_abs(r1: Row, c1: Col, r2: Row, c2: Col) -> str {
+    let buf = std.bytes.Bytes.with_capacity(LXW_MAX_CELL_RANGE_LENGTH)
+    push_range(mut buf, r1, c1, r2, c2, true)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Indica si un byte ASCII no requiere entrecomillado en nombre de hoja (`utility.c: lxw_quote_sheetname`).
+priv fn is_unquoted_sheet_byte(b: u8) -> bool {
+    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 46
+}
+
+/// Escribe un nombre de hoja entrecomillado si hace falta directamente en `buf` (`utility.c: lxw_quote_sheetname`).
+priv fn push_quoted_sheetname(mut buf: std.bytes.Bytes, s: str) {
+    let len = s.len()
+    if len == 0 || s.byte(0) == 39 {
+        buf.push_str(s)
+        return
+    }
+
+    let needs_quoting = false
+    for i in 0..len {
+        let b = s.byte(i)
+        if !is_unquoted_sheet_byte(b) {
+            needs_quoting = true
+        }
+        if b == 39 {
+            needs_quoting = true
+        }
+    }
+
+    if !needs_quoting {
+        buf.push_str(s)
+        return
+    }
+
+    buf.push_byte(39)
+    for i in 0..len {
+        let b = s.byte(i)
+        buf.push_byte(b)
+        if b == 39 {
+            buf.push_byte(39)
+        }
+    }
+    buf.push_byte(39)
+}
+
+/// Convierte hoja y rango en referencia de fórmula absoluta `Sheet1!$A$1:$C$5` (`utility.c: lxw_rowcol_to_formula_abs`).
+priv fn rowcol_to_formula_abs(sheetname: str, r1: Row, c1: Col, r2: Row, c2: Col) -> str {
+    let buf = std.bytes.Bytes.with_capacity(LXW_MAX_FORMULA_RANGE_LENGTH)
+    push_quoted_sheetname(mut buf, sheetname)
+    buf.push_byte(33)
+    push_range(mut buf, r1, c1, r2, c2, true)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Entrecomilla un nombre de hoja si contiene espacios, apóstrofos o símbolos (`utility.c: lxw_quote_sheetname`).
+priv fn quote_sheetname(s: str) -> str {
+    let len = s.len()
+    if len == 0 || s.byte(0) == 39 {
+        return s.clone()
+    }
+
+    let needs_quoting = false
+    let extra_quotes: u64 = 2
+    for i in 0..len {
+        let b = s.byte(i)
+        if !is_unquoted_sheet_byte(b) {
+            needs_quoting = true
+        }
+        if b == 39 {
+            needs_quoting = true
+            extra_quotes += 1
+        }
+    }
+
+    if !needs_quoting {
+        return s.clone()
+    }
+
+    let buf = std.bytes.Bytes.with_capacity(len + extra_quotes)
+    buf.push_byte(39)
+    for i in 0..len {
+        let b = s.byte(i)
+        buf.push_byte(b)
+        if b == 39 {
+            buf.push_byte(39)
+        }
+    }
+    buf.push_byte(39)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Convierte una referencia `A1` en índice de fila base-0 (`utility.c: lxw_name_to_row`).
+priv fn name_to_row(s: str) -> Row {
+    let len = s.len()
+    let i: u64 = 0
+
+    while i < len {
+        let b = s.byte(i)
+        if b >= 48 && b <= 57 {
+            break
+        }
+        i += 1
+    }
+
+    let row_num: u64 = 0
+    while i < len {
+        let b = s.byte(i)
+        if b < 48 || b > 57 {
+            break
+        }
+        if row_num <= 1048576 {
+            row_num = (row_num * 10) + (b - 48).to_u64()
+        }
+        i += 1
+    }
+
+    if row_num > 0 {
+        row_num -= 1
+    }
+
+    if row_num > 1048575 {
+        return 1048575
+    }
+    let r = row_num.to_u32()
+    if r <= 1048575 {
+        r
+    } else {
+        1048575
+    }
+}
+
+/// Convierte la segunda celda de un rango `A1:C5` en índice de fila base-0 (`utility.c: lxw_name_to_row_2`).
+priv fn name_to_row_2(s: str) -> Row {
+    let len = s.len()
+    for i in 0..len {
+        if s.byte(i) == 58 {
+            return name_to_row(s[(i + 1)..len])
+        }
+    }
+    0
+}
+
+/// Convierte una referencia `A1` en índice de columna base-0 (`utility.c: lxw_name_to_col`).
+priv fn name_to_col(s: str) -> Col {
+    let len = s.len()
+    let col_num: u32 = 0
+
+    for i in 0..len {
+        let b = s.byte(i)
+        if b == 36 {
+            continue
+        }
+        if b < 65 || b > 90 {
+            break
+        }
+        if col_num <= 16384 {
+            col_num = (col_num * 26) + (b - 65 + 1).to_u32()
+        }
+    }
+
+    if col_num > 0 {
+        col_num -= 1
+    }
+
+    if col_num > 16383 {
+        return 16383
+    }
+    let c = col_num.to_u16()
+    if c <= 16383 {
+        c
+    } else {
+        16383
+    }
+}
+
+/// Convierte la segunda celda de un rango `A1:C5` en índice de columna base-0 (`utility.c: lxw_name_to_col_2`).
+priv fn name_to_col_2(s: str) -> Col {
+    let len = s.len()
+    for i in 0..len {
+        if s.byte(i) == 58 {
+            return name_to_col(s[(i + 1)..len])
+        }
+    }
+    0
+}
+
+/// Cuenta los puntos de código UTF-8 de una cadena (`utility.c: lxw_utf8_strlen`).
+priv fn utf8_strlen(s: str) -> u64 {
+    let len = s.len()
+    let char_count: u64 = 0
+    for i in 0..len {
+        if (s.byte(i) & 0xC0) != 0x80 {
+            char_count += 1
+        }
+    }
+    char_count
+}
+
+/// Cuenta las unidades UTF-16 de una cadena UTF-8 según los límites de Excel (`utility.c: lxw_utf16_strlen`).
+priv fn utf16_strlen(s: str) -> u64 {
+    let len = s.len()
+    let unit_count: u64 = 0
+    for i in 0..len {
+        let b = s.byte(i)
+        if (b & 0xC0) != 0x80 {
+            unit_count += 1
+        }
+        if (b & 0xF8) == 0xF0 {
+            unit_count += 1
+        }
+    }
+    unit_count
+}
+
+/// Convierte los caracteres ASCII en mayúscula a minúscula (`utility.c: lxw_str_tolower`).
+priv fn str_tolower(s: str) -> str {
+    std.text.ascii_lower_str(s)
+}
+
+/// Indica si la cadena está vacía (`utility.c: lxw_str_is_empty`).
+priv fn str_is_empty(s: str) -> bool {
+    s.is_empty()
+}

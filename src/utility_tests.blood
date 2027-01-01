@@ -1,0 +1,118 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/utility.blood` (`utility.c`).
+
+test "col_to_name convierte indices y absolutos" {
+    assert col_to_name(0, false) == "A"
+    assert col_to_name(25, false) == "Z"
+    assert col_to_name(26, false) == "AA"
+    assert col_to_name(701, false) == "ZZ"
+    assert col_to_name(702, false) == "AAA"
+    assert col_to_name(16383, false) == "XFD"
+
+    assert col_to_name(0, true) == r"$A"
+    assert col_to_name(25, true) == r"$Z"
+    assert col_to_name(26, true) == r"$AA"
+    assert col_to_name(16383, true) == r"$XFD"
+}
+
+test "rowcol_to_cell y absolutos" {
+    assert rowcol_to_cell(0, 0) == "A1"
+    assert rowcol_to_cell(9, 2) == "C10"
+    assert rowcol_to_cell(1048575, 16383) == "XFD1048576"
+
+    assert rowcol_to_cell_abs(0, 0, false, false) == "A1"
+    assert rowcol_to_cell_abs(0, 0, true, false) == r"A$1"
+    assert rowcol_to_cell_abs(0, 0, false, true) == r"$A1"
+    assert rowcol_to_cell_abs(0, 0, true, true) == r"$A$1"
+    assert rowcol_to_cell_abs(1048575, 16383, true, true) == r"$XFD$1048576"
+}
+
+test "rowcol_to_range y rango de una celda" {
+    assert rowcol_to_range(0, 0, 4, 2) == "A1:C5"
+    assert rowcol_to_range(0, 0, 0, 0) == "A1"
+    assert rowcol_to_range(9, 25, 9, 25) == "Z10"
+
+    assert rowcol_to_range_abs(0, 0, 4, 2) == r"$A$1:$C$5"
+    assert rowcol_to_range_abs(0, 0, 0, 0) == r"$A$1"
+    assert rowcol_to_range_abs(9, 25, 9, 25) == r"$Z$10"
+}
+
+test "rowcol_to_formula_abs con hoja simple, espacios y apostrofo" {
+    assert rowcol_to_formula_abs("Sheet1", 0, 0, 4, 2) == r"Sheet1!$A$1:$C$5"
+    assert rowcol_to_formula_abs("Sheet1", 0, 0, 0, 0) == r"Sheet1!$A$1"
+    assert rowcol_to_formula_abs("Sheet 1", 0, 0, 4, 2) == r"'Sheet 1'!$A$1:$C$5"
+    assert rowcol_to_formula_abs("O'Brien", 0, 0, 0, 0) == r"'O''Brien'!$A$1"
+    assert rowcol_to_formula_abs("'Ya Citada'", 1, 1, 2, 2) == r"'Ya Citada'!$B$2:$C$3"
+}
+
+test "name_to_row y name_to_col ida y vuelta" {
+    assert name_to_row("A1") == 0
+    assert name_to_row(r"$A$1") == 0
+    assert name_to_row("XFD1048576") == 1048575
+    assert name_to_row("") == 0
+    assert name_to_row("ABC") == 0
+
+    assert name_to_col("A1") == 0
+    assert name_to_col(r"$A$1") == 0
+    assert name_to_col("Z1") == 25
+    assert name_to_col("AA1") == 26
+    assert name_to_col("XFD1048576") == 16383
+    assert name_to_col("") == 0
+
+    assert name_to_row_2("A1:C5") == 4
+    assert name_to_col_2("A1:C5") == 2
+    assert name_to_row_2(r"$B$2:$XFD$1048576") == 1048575
+    assert name_to_col_2(r"$B$2:$XFD$1048576") == 16383
+    assert name_to_row_2("A1") == 0
+    assert name_to_col_2("A1") == 0
+
+    let cell = rowcol_to_cell(123, 456)
+    assert name_to_row(cell) == 123
+    assert name_to_col(cell) == 456
+}
+
+test "utf8_strlen y utf16_strlen con ASCII, tildes y emoji" {
+    assert utf8_strlen("") == 0
+    assert utf16_strlen("") == 0
+
+    assert utf8_strlen("Hola") == 4
+    assert utf16_strlen("Hola") == 4
+
+    assert utf8_strlen("áéíóú") == 5
+    assert utf16_strlen("áéíóú") == 5
+
+    assert utf8_strlen("😀") == 1
+    assert utf16_strlen("😀") == 2
+
+    assert utf8_strlen("a😀b🎉c") == 5
+    assert utf16_strlen("a😀b🎉c") == 7
+}
+
+test "str_tolower y str_is_empty" {
+    assert str_tolower("") == ""
+    assert str_tolower("Sheet1_ABC") == "sheet1_abc"
+    assert str_tolower("hola") == "hola"
+
+    assert str_is_empty("")
+    assert !str_is_empty("a")
+    assert !str_is_empty(" ")
+}
+
+test "quote_sheetname casos simples, ya entrecomillado, espacios y apostrofo" {
+    assert quote_sheetname("Sheet1") == "Sheet1"
+    assert quote_sheetname("Sheet_1.data") == "Sheet_1.data"
+    assert quote_sheetname("'Sheet 1'") == "'Sheet 1'"
+    assert quote_sheetname("Sheet 1") == "'Sheet 1'"
+    assert quote_sheetname("O'Brien") == "'O''Brien'"
+    assert quote_sheetname("A'B'C") == "'A''B''C'"
+    assert quote_sheetname("") == ""
+}
+
+test "strerror devuelve mensajes exactos de utility.c" {
+    assert strerror(LxwErrorCode.NoError) == "No error."
+    assert strerror(LxwErrorCode.MemoryMallocFailed) == "Memory error, failed to malloc() required memory."
+    assert strerror(LxwErrorCode.FeatureNotSupported) == "Feature is not currently supported in this configuration."
+    assert strerror(LxwErrorCode.InvalidSheetnameCharacter) == "Worksheet name cannot contain invalid characters: '[ ] : * ? / \\'"
+    assert strerror(LxwErrorCode.ImageDimensions) == "Couldn't read image dimensions or DPI."
+}

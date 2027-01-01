@@ -5,3 +5,70 @@ namespace bxlsxwriter
 test "core upstream version is 1.2.5" {
     assert core_upstream_version() == "1.2.5"
 }
+
+test "opaque ids preserve index and equality" {
+    let s1 = sheet_id_new(0)
+    let s2 = sheet_id_new(0)
+    let s3 = sheet_id_new(2)
+    assert s1 == s2
+    assert s1 != s3
+    assert sheet_id_u64(s3) == 2
+
+    let f = format_id_new(7)
+    let c = chart_id_new(3)
+    let t = table_id_new(11)
+    assert format_id_u64(f) == 7
+    assert chart_id_u64(c) == 3
+    assert table_id_u64(t) == 11
+}
+
+test "row col and datetime types work as expected" {
+    let r: Row = LXW_ROW_MAX - 1
+    let c: Col = LXW_COL_MAX - 1
+    assert r == 1048575
+    assert c == 16383
+
+    let dt = datetime_new(2027, 1, 1, 11, 30, 0.0)
+    assert dt.year == 2027
+    assert dt.month == 1
+    assert dt.day == 1
+    assert dt.hour == 11
+    assert dt.min == 30
+}
+
+test "defined colors and format enums map cleanly" {
+    assert defined_color_to_rgb(DefinedColor.Red) == 0xFF0000
+    assert defined_color_to_rgb(DefinedColor.Blue) == 0x0000FF
+    assert defined_color_to_rgb(DefinedColor.Black) == LXW_COLOR_BLACK_FLAG
+    assert CellType.NumberCell != CellType.StringCell
+    assert FormatAlignment.Center != FormatAlignment.Left
+    assert FormatBorder.Thin != FormatBorder.None
+    assert FormatPattern.Solid != FormatPattern.None
+}
+
+test "lxw error codes match C values and map to XlsxError" {
+    assert lxw_error_is_ok(LxwErrorCode.NoError)
+    assert !lxw_error_is_ok(LxwErrorCode.ParameterValidation)
+    assert lxw_error_code_num(LxwErrorCode.NoError) == 0
+    assert lxw_error_code_num(LxwErrorCode.FeatureNotSupported) == 11
+    assert lxw_error_code_num(LxwErrorCode.ImageDimensions) == 28
+
+    let io_err = lxw_error_to_xlsx(LxwErrorCode.ZipFileAdd, "zip")
+    let not_impl = lxw_error_to_xlsx(LxwErrorCode.FeatureNotSupported, "charts")
+    let arg_err = lxw_error_to_xlsx(LxwErrorCode.SheetnameLengthExceeded, "len")
+
+    assert io_err is .Io { detail: _ }
+    assert not_impl is .NotImplemented { feature: _ }
+    assert arg_err is .InvalidArgument { detail: _ }
+}
+
+test "ooxml constants match libxlsxwriter definitions" {
+    assert LXW_ROW_MAX == 1048576
+    assert LXW_COL_MAX == 16384
+    assert LXW_SHEETNAME_MAX == 31
+    assert LXW_MAX_SHEETNAME_LENGTH == 127
+    assert LXW_MAX_CELL_RANGE_LENGTH == 28
+    assert LXW_DEFAULT_FONT_NAME == "Calibri"
+    assert LXW_SCHEMA_ROOT == "http://schemas.openxmlformats.org"
+    assert LXW_SCHEMA_CONTENT == "http://schemas.openxmlformats.org/package/2006/content-types"
+}

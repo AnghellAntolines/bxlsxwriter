@@ -1,0 +1,118 @@
+namespace bxlsxwriter
+
+// Constantes OOXML y límites de `libxlsxwriter`.
+// Portado directo desde `upstream/libxlsxwriter/include/xlsxwriter/{common.h,worksheet.h,format.h}`.
+
+/// Número máximo de filas en Excel (`worksheet.h: LXW_ROW_MAX`).
+priv const LXW_ROW_MAX: u32 = 1048576
+
+/// Número máximo de columnas en Excel (`worksheet.h: LXW_COL_MAX`).
+priv const LXW_COL_MAX: u16 = 16384
+
+/// Número máximo de metadatos de columna consecutivos (`worksheet.h: LXW_COL_META_MAX`).
+priv const LXW_COL_META_MAX: u16 = 128
+
+/// Longitud máxima de texto de encabezado o pie de página (`worksheet.h: LXW_HEADER_FOOTER_MAX`).
+priv const LXW_HEADER_FOOTER_MAX: u64 = 255
+
+/// Número máximo de hipervínculos por hoja (`worksheet.h: LXW_MAX_NUMBER_URLS`).
+priv const LXW_MAX_NUMBER_URLS: u64 = 65530
+
+/// Número máximo de saltos de página (`worksheet.h: LXW_BREAKS_MAX`).
+priv const LXW_BREAKS_MAX: u64 = 1023
+
+/// Ancho de columna por defecto en unidades de carácter (`worksheet.h: LXW_DEF_COL_WIDTH`).
+priv const LXW_DEF_COL_WIDTH: f64 = 8.43
+
+/// Alto de fila por defecto en puntos (`worksheet.h: LXW_DEF_ROW_HEIGHT`).
+priv const LXW_DEF_ROW_HEIGHT: f64 = 15.0
+
+/// Ancho de columna por defecto en píxeles (`worksheet.h: LXW_DEF_COL_WIDTH_PIXELS`).
+priv const LXW_DEF_COL_WIDTH_PIXELS: u32 = 64
+
+/// Alto de fila por defecto en píxeles (`worksheet.h: LXW_DEF_ROW_HEIGHT_PIXELS`).
+priv const LXW_DEF_ROW_HEIGHT_PIXELS: u32 = 20
+
+/// Tamaño en bytes de un digest MD5 (`common.h: LXW_MD5_SIZE`).
+priv const LXW_MD5_SIZE: u64 = 16
+
+/// Longitud máxima en caracteres del nombre de una hoja (`common.h: LXW_SHEETNAME_MAX`).
+priv const LXW_SHEETNAME_MAX: u64 = 31
+
+/// Longitud máxima en bytes UTF-8 de un nombre de hoja con comillas y terminador (`common.h: LXW_MAX_SHEETNAME_LENGTH`).
+priv const LXW_MAX_SHEETNAME_LENGTH: u64 = (LXW_SHEETNAME_MAX * 4) + 2 + 1
+
+/// Longitud máxima de cadena de columna con `$` y `\0` (`common.h: LXW_MAX_COL_NAME_LENGTH`).
+priv const LXW_MAX_COL_NAME_LENGTH: u64 = 5
+
+/// Longitud máxima de cadena de fila con `$` y `\0` (`common.h: LXW_MAX_ROW_NAME_LENGTH`).
+priv const LXW_MAX_ROW_NAME_LENGTH: u64 = 9
+
+/// Longitud máxima de referencia de celda con `$` y `\0` (`common.h: LXW_MAX_CELL_NAME_LENGTH`).
+priv const LXW_MAX_CELL_NAME_LENGTH: u64 = 14
+
+/// Longitud máxima de rango de celdas (`common.h: LXW_MAX_CELL_RANGE_LENGTH`).
+priv const LXW_MAX_CELL_RANGE_LENGTH: u64 = LXW_MAX_CELL_NAME_LENGTH * 2
+
+/// Longitud máxima de rango en fórmula con nombre de hoja (`common.h: LXW_MAX_FORMULA_RANGE_LENGTH`).
+priv const LXW_MAX_FORMULA_RANGE_LENGTH: u64 = LXW_MAX_SHEETNAME_LENGTH + LXW_MAX_CELL_RANGE_LENGTH
+
+/// Longitud de cadena ISO-8601 de fecha/hora (`common.h: LXW_DATETIME_LENGTH`).
+priv const LXW_DATETIME_LENGTH: u64 = 20
+
+/// Longitud de cadena GUID con llaves y `\0` (`common.h: LXW_GUID_LENGTH`).
+priv const LXW_GUID_LENGTH: u64 = 40
+
+/// Longitud máxima de nombre de archivo interno (`common.h: LXW_FILENAME_LENGTH`).
+priv const LXW_FILENAME_LENGTH: u64 = 128
+
+/// Orientación vertical de página (`common.h: LXW_PORTRAIT`).
+priv const LXW_PORTRAIT: u8 = 1
+
+/// Orientación horizontal de página (`common.h: LXW_LANDSCAPE`).
+priv const LXW_LANDSCAPE: u8 = 0
+
+/// Valor centinela para color no establecido (`format.h: LXW_COLOR_UNSET`).
+priv const LXW_COLOR_UNSET: u32 = 0x000000
+
+/// Máscara RGB de 24 bits (`format.h: LXW_COLOR_MASK`).
+priv const LXW_COLOR_MASK: u32 = 0xFFFFFF
+
+/// Bandera de color negro explícito (`format.h: LXW_COLOR_BLACK`).
+priv const LXW_COLOR_BLACK_FLAG: u32 = 0x1000000
+
+/// Tamaño mínimo de fuente permitido (`format.h: LXW_MIN_FONT_SIZE`).
+priv const LXW_MIN_FONT_SIZE: f64 = 1.0
+
+/// Tamaño máximo de fuente permitido (`format.h: LXW_MAX_FONT_SIZE`).
+priv const LXW_MAX_FONT_SIZE: f64 = 409.0
+
+/// Nombre de fuente por defecto (`format.h: LXW_DEFAULT_FONT_NAME`).
+priv const LXW_DEFAULT_FONT_NAME: str = "Calibri"
+
+/// Familia de fuente por defecto (`format.h: LXW_DEFAULT_FONT_FAMILY`).
+priv const LXW_DEFAULT_FONT_FAMILY: u8 = 2
+
+/// Tema de fuente por defecto (`format.h: LXW_DEFAULT_FONT_THEME`).
+priv const LXW_DEFAULT_FONT_THEME: u8 = 1
+
+/// Espacio de nombres de relaciones de Microsoft Office (`common.h: LXW_SCHEMA_MS`).
+priv const LXW_SCHEMA_MS: str = "http://schemas.microsoft.com/office/2006/relationships"
+
+/// Raíz de esquemas OpenXML (`common.h: LXW_SCHEMA_ROOT`).
+priv const LXW_SCHEMA_ROOT: str = "http://schemas.openxmlformats.org"
+
+/// Esquema DrawingML (`common.h: LXW_SCHEMA_DRAWING`).
+priv const LXW_SCHEMA_DRAWING: str = "http://schemas.openxmlformats.org/drawingml/2006"
+
+/// Esquema OfficeDocument (`common.h: LXW_SCHEMA_OFFICEDOC`).
+priv const LXW_SCHEMA_OFFICEDOC: str = "http://schemas.openxmlformats.org/officeDocument/2006"
+
+/// Esquema de relaciones de paquete (`common.h: LXW_SCHEMA_PACKAGE`).
+priv const LXW_SCHEMA_PACKAGE: str = "http://schemas.openxmlformats.org/package/2006/relationships"
+
+/// Esquema de relaciones de documento (`common.h: LXW_SCHEMA_DOCUMENT`).
+priv const LXW_SCHEMA_DOCUMENT: str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+/// Esquema de tipos de contenido (`common.h: LXW_SCHEMA_CONTENT`).
+priv const LXW_SCHEMA_CONTENT: str = "http://schemas.openxmlformats.org/package/2006/content-types"

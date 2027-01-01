@@ -1,0 +1,267 @@
+namespace bxlsxwriter
+
+// Tipos base privados del núcleo de `bxlsxwriter`.
+// Portado directo desde `upstream/libxlsxwriter/include/xlsxwriter/{common.h,worksheet.h,format.h}`.
+
+/// Índice de fila en una hoja de cálculo (`common.h: lxw_row_t`, máximo 1,048,576).
+priv type Row = u32 where self <= 1048575
+
+/// Índice de columna en una hoja de cálculo (`common.h: lxw_col_t`, máximo 16,384).
+priv type Col = u16 where self <= 16383
+
+/// Color RGB de 24 bits o bandera de color explícito (`format.h: lxw_color_t`).
+priv type ColorRgb = u32 where self <= 0xFFFFFFFF
+
+/// Identificador opaco de hoja dentro de un libro (`Vec` por índice `u64`).
+@derive(Copy, Eq)
+priv struct SheetId {
+    priv index: u64,
+}
+
+/// Crea un `SheetId` a partir de su índice interno.
+priv fn sheet_id_new(index: u64) -> SheetId {
+    SheetId { index: index }
+}
+
+/// Devuelve el índice numérico interno de `SheetId`.
+priv fn sheet_id_u64(id: SheetId) -> u64 {
+    id.index
+}
+
+/// Identificador opaco de formato de celda dentro de un libro.
+@derive(Copy, Eq)
+priv struct FormatId {
+    priv index: u64,
+}
+
+/// Crea un `FormatId` a partir de su índice interno.
+priv fn format_id_new(index: u64) -> FormatId {
+    FormatId { index: index }
+}
+
+/// Devuelve el índice numérico interno de `FormatId`.
+priv fn format_id_u64(id: FormatId) -> u64 {
+    id.index
+}
+
+/// Identificador opaco de gráfico dentro de un libro.
+@derive(Copy, Eq)
+priv struct ChartId {
+    priv index: u64,
+}
+
+/// Crea un `ChartId` a partir de su índice interno.
+priv fn chart_id_new(index: u64) -> ChartId {
+    ChartId { index: index }
+}
+
+/// Devuelve el índice numérico interno de `ChartId`.
+priv fn chart_id_u64(id: ChartId) -> u64 {
+    id.index
+}
+
+/// Identificador opaco de tabla dentro de una hoja.
+@derive(Copy, Eq)
+priv struct TableId {
+    priv index: u64,
+}
+
+/// Crea un `TableId` a partir de su índice interno.
+priv fn table_id_new(index: u64) -> TableId {
+    TableId { index: index }
+}
+
+/// Devuelve el índice numérico interno de `TableId`.
+priv fn table_id_u64(id: TableId) -> u64 {
+    id.index
+}
+
+/// Valores booleanos tri-estado usados en `libxlsxwriter` (`common.h: enum lxw_boolean`).
+@derive(Copy, Eq)
+priv enum LxwBoolean {
+    False,
+    True,
+    ExplicitFalse,
+}
+
+/// Tipos de propiedades personalizadas de documento (`common.h: enum lxw_custom_property_types`).
+@derive(Copy, Eq)
+priv enum CustomPropertyType {
+    None,
+    String,
+    Double,
+    Integer,
+    Boolean,
+    Datetime,
+}
+
+/// Fecha y hora para celdas de Excel (`common.h: struct lxw_datetime`).
+@derive(Copy)
+priv struct DateTime {
+    priv year: i32,
+    priv month: i32,
+    priv day: i32,
+    priv hour: i32,
+    priv min: i32,
+    priv sec: f64,
+}
+
+/// Construye un `DateTime` con todos sus componentes.
+priv fn datetime_new(year: i32, month: i32, day: i32, hour: i32, min: i32, sec: f64) -> DateTime {
+    DateTime {
+        year: year,
+        month: month,
+        day: day,
+        hour: hour,
+        min: min,
+        sec: sec,
+    }
+}
+
+/// Tipos de celda soportados en la hoja (`worksheet.h: enum cell_types`).
+@derive(Copy, Eq)
+priv enum CellType {
+    NumberCell,
+    StringCell,
+    InlineStringCell,
+    InlineRichStringCell,
+    FormulaCell,
+    ArrayFormulaCell,
+    DynamicArrayFormulaCell,
+    BlankCell,
+    BooleanCell,
+    ErrorCell,
+    Comment,
+    HyperlinkUrl,
+    HyperlinkInternal,
+    HyperlinkExternal,
+}
+
+/// Estilos de subrayado de fuente (`format.h: enum lxw_format_underlines`).
+@derive(Copy, Eq)
+priv enum FormatUnderline {
+    None,
+    Single,
+    Double,
+    SingleAccounting,
+    DoubleAccounting,
+}
+
+/// Posición vertical de script de fuente (`format.h: enum lxw_format_scripts`).
+@derive(Copy, Eq)
+priv enum FormatScript {
+    Superscript,
+    Subscript,
+}
+
+/// Alineación horizontal y vertical de celda (`format.h: enum lxw_format_alignments`).
+@derive(Copy, Eq)
+priv enum FormatAlignment {
+    None,
+    Left,
+    Center,
+    Right,
+    Fill,
+    Justify,
+    CenterAcross,
+    Distributed,
+    VerticalTop,
+    VerticalBottom,
+    VerticalCenter,
+    VerticalJustify,
+    VerticalDistributed,
+}
+
+/// Tipos de borde diagonal (`format.h: enum lxw_format_diagonal_types`).
+@derive(Copy, Eq)
+priv enum FormatDiagonalType {
+    Up,
+    Down,
+    UpDown,
+}
+
+/// Colores predefinidos de `libxlsxwriter` (`format.h: enum lxw_defined_colors`).
+@derive(Copy, Eq)
+priv enum DefinedColor {
+    Black,
+    Blue,
+    Brown,
+    Cyan,
+    Gray,
+    Green,
+    Lime,
+    Magenta,
+    Navy,
+    Orange,
+    Pink,
+    Purple,
+    Red,
+    Silver,
+    White,
+    Yellow,
+}
+
+/// Convierte un `DefinedColor` a su valor numérico RGB (`format.h: enum lxw_defined_colors`).
+priv fn defined_color_to_rgb(color: DefinedColor) -> ColorRgb {
+    match color {
+        DefinedColor.Black => 0x1000000,
+        DefinedColor.Blue => 0x0000FF,
+        DefinedColor.Brown => 0x800000,
+        DefinedColor.Cyan => 0x00FFFF,
+        DefinedColor.Gray => 0x808080,
+        DefinedColor.Green => 0x008000,
+        DefinedColor.Lime => 0x00FF00,
+        DefinedColor.Magenta => 0xFF00FF,
+        DefinedColor.Navy => 0x000080,
+        DefinedColor.Orange => 0xFF6600,
+        DefinedColor.Pink => 0xFF00FF,
+        DefinedColor.Purple => 0x800080,
+        DefinedColor.Red => 0xFF0000,
+        DefinedColor.Silver => 0xC0C0C0,
+        DefinedColor.White => 0xFFFFFF,
+        DefinedColor.Yellow => 0xFFFF00,
+    }
+}
+
+/// Patrones de relleno de celda (`format.h: enum lxw_format_patterns`).
+@derive(Copy, Eq)
+priv enum FormatPattern {
+    None,
+    Solid,
+    MediumGray,
+    DarkGray,
+    LightGray,
+    DarkHorizontal,
+    DarkVertical,
+    DarkDown,
+    DarkUp,
+    DarkGrid,
+    DarkTrellis,
+    LightHorizontal,
+    LightVertical,
+    LightDown,
+    LightUp,
+    LightGrid,
+    LightTrellis,
+    Gray125,
+    Gray0625,
+}
+
+/// Estilos de borde de celda (`format.h: enum lxw_format_borders`).
+@derive(Copy, Eq)
+priv enum FormatBorder {
+    None,
+    Thin,
+    Medium,
+    Dashed,
+    Dotted,
+    Thick,
+    Double,
+    Hair,
+    MediumDashed,
+    DashDot,
+    MediumDashDot,
+    DashDotDot,
+    MediumDashDotDot,
+    SlantDashDot,
+}
