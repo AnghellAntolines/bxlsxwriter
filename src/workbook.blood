@@ -49,6 +49,7 @@ priv struct WorkbookData {
     priv sst: Sst,
     priv properties: DocProperties,
     priv custom: Custom,
+    priv charts: Vec<Chart>,
 
     priv num_xf_formats: u16,
     priv num_dxf_formats: u16,
@@ -123,6 +124,7 @@ priv fn workbook_new_opt(
         sst: sst_new(),
         properties: doc_properties_new(),
         custom: custom_new(),
+        charts: Vec.new<Chart>(),
 
         num_xf_formats: 0,
         num_dxf_formats: 0,

@@ -1,0 +1,540 @@
+namespace bxlsxwriter
+
+// API de series de gráfico (`chart.c` líneas 5321-6168, lote F3-12).
+// Portado directo desde `upstream/libxlsxwriter/src/chart.c`.
+
+/// Código numérico interno de `ChartTrendlineType` según `chart.h`.
+priv fn chart_trendline_type_code(trendline_type: ChartTrendlineType) -> u8 {
+    match trendline_type {
+        ChartTrendlineType.Linear => 0,
+        ChartTrendlineType.Log => 1,
+        ChartTrendlineType.Poly => 2,
+        ChartTrendlineType.Power => 3,
+        ChartTrendlineType.Exp => 4,
+        ChartTrendlineType.Average => 5,
+    }
+}
+
+/// Asegura que la serie tenga un `ChartMarker` inicializado por defecto.
+priv fn chart_series_ensure_marker(mut series: ChartSeries) {
+    if series.marker.is_none() {
+        series.marker = .Some(ChartMarker {
+            marker_type: ChartMarkerType.Automatic,
+            size: 0,
+            line: .None,
+            fill: .None,
+            pattern: .None,
+        })
+    }
+}
+
+/// Añade una nueva serie de datos al gráfico (`chart.c: chart_add_series`).
+/// Devuelve el índice de la serie en `chart.series_list`, o `.None` si es un gráfico
+/// de dispersión (`Scatter`) con `values` pero sin `categories`.
+priv fn chart_add_series(
+    mut chart: Chart,
+    categories: Option<str>,
+    values: Option<str>,
+) -> Option<u64> {
+    let .Some(idx) = chart_add_series_init(mut chart, categories, values) else {
+        return .None
+    }
+
+    if categories is .Some(cat) {
+        let _ = chart_parse_range_formula(mut chart.series_list[idx].categories, cat)
+    }
+
+    if values is .Some(val) {
+        let _ = chart_parse_range_formula(mut chart.series_list[idx].values, val)
+    }
+
+    .Some(idx)
+}
+
+/// Establece uno de los 48 estilos integrados de Excel para el gráfico (`chart.c: chart_set_style`).
+/// Si `style_id` está fuera del rango `1..=48`, usa el estilo por defecto `2`.
+priv fn chart_set_style(mut chart: Chart, style_id: u8) {
+    let resolved = if style_id < 1 || style_id > 48 {
+        2
+    } else {
+        style_id
+    }
+    chart.style_id = resolved
+}
+
+/// Establece el nombre (o fórmula de celda `=...`) de una serie (`chart.c: chart_series_set_name`).
+priv fn chart_series_set_name(mut series: ChartSeries, name: str) {
+    if !name.is_empty() && name.byte(0) == 61 {
+        series.title.range.formula = name[1..name.len()].clone()
+        let _ = chart_parse_range_formula(mut series.title.range, name)
+    } else {
+        series.title.name = name.clone()
+    }
+}
+
+/// Establece el nombre de una serie mediante una referencia de celda (`chart.c: chart_series_set_name_range`).
+priv fn chart_series_set_name_range(
+    mut series: ChartSeries,
+    sheetname: str,
+    row: Row,
+    col: Col,
+) {
+    if sheetname.is_empty() {
+        return
+    }
+    chart_set_range(mut series.title.range, sheetname, row, col, row, col)
+}
+
+/// Establece el rango de categorías de una serie (`chart.c: chart_series_set_categories`).
+priv fn chart_series_set_categories(
+    mut series: ChartSeries,
+    sheetname: str,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+) {
+    if sheetname.is_empty() {
+        return
+    }
+    chart_set_range(mut series.categories, sheetname, first_row, first_col, last_row, last_col)
+}
+
+/// Establece el rango de valores de una serie (`chart.c: chart_series_set_values`).
+priv fn chart_series_set_values(
+    mut series: ChartSeries,
+    sheetname: str,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+) {
+    if sheetname.is_empty() {
+        return
+    }
+    chart_set_range(mut series.values, sheetname, first_row, first_col, last_row, last_col)
+}
+
+/// Configura el estilo de línea de una serie (`chart.c: chart_series_set_line`).
+priv fn chart_series_set_line(mut series: ChartSeries, line: Option<ChartLine>) {
+    if line is .Some(l) {
+        series.line = .Some(chart_convert_line_args(l))
+    }
+}
+
+/// Configura el relleno sólido de una serie (`chart.c: chart_series_set_fill`).
+priv fn chart_series_set_fill(mut series: ChartSeries, fill: Option<ChartFill>) {
+    if fill is .Some(f) {
+        series.fill = .Some(chart_convert_fill_args(f))
+    }
+}
+
+/// Invierte los colores de relleno cuando el valor es negativo (`chart.c: chart_series_set_invert_if_negative`).
+priv fn chart_series_set_invert_if_negative(mut series: ChartSeries) {
+    series.invert_if_negative = true
+}
+
+/// Configura el patrón de relleno de una serie (`chart.c: chart_series_set_pattern`).
+priv fn chart_series_set_pattern(mut series: ChartSeries, pattern: Option<ChartPattern>) {
+    if pattern is .Some(p) {
+        series.pattern = chart_convert_pattern_args(p)
+    }
+}
+
+/// Establece el tipo de marcador de una serie (`chart.c: chart_series_set_marker_type`).
+priv fn chart_series_set_marker_type(mut series: ChartSeries, marker_type: ChartMarkerType) {
+    chart_series_ensure_marker(mut series)
+    if series.marker is .Some(m) {
+        let updated = m
+        updated.marker_type = marker_type
+        series.marker = .Some(updated)
+    }
+}
+
+/// Establece el tamaño del marcador de una serie en el rango `2..=72` (`chart.c: chart_series_set_marker_size`).
+priv fn chart_series_set_marker_size(mut series: ChartSeries, size: u8) {
+    if size < 2 || size > 72 {
+        return
+    }
+    chart_series_ensure_marker(mut series)
+    if series.marker is .Some(m) {
+        let updated = m
+        updated.size = size
+        series.marker = .Some(updated)
+    }
+}
+
+/// Configura la línea del marcador de una serie (`chart.c: chart_series_set_marker_line`).
+priv fn chart_series_set_marker_line(mut series: ChartSeries, line: Option<ChartLine>) {
+    let .Some(l) = line else {
+        return
+    }
+    chart_series_ensure_marker(mut series)
+    if series.marker is .Some(m) {
+        let updated = m
+        updated.line = .Some(chart_convert_line_args(l))
+        series.marker = .Some(updated)
+    }
+}
+
+/// Configura el relleno del marcador de una serie (`chart.c: chart_series_set_marker_fill`).
+priv fn chart_series_set_marker_fill(mut series: ChartSeries, fill: Option<ChartFill>) {
+    let .Some(f) = fill else {
+        return
+    }
+    chart_series_ensure_marker(mut series)
+    if series.marker is .Some(m) {
+        let updated = m
+        updated.fill = .Some(chart_convert_fill_args(f))
+        series.marker = .Some(updated)
+    }
+}
+
+/// Configura el patrón del marcador de una serie (`chart.c: chart_series_set_marker_pattern`).
+priv fn chart_series_set_marker_pattern(mut series: ChartSeries, pattern: Option<ChartPattern>) {
+    let .Some(p) = pattern else {
+        return
+    }
+    chart_series_ensure_marker(mut series)
+    if series.marker is .Some(m) {
+        let updated = m
+        updated.pattern = chart_convert_pattern_args(p)
+        series.marker = .Some(updated)
+    }
+}
+
+/// Establece el formato individual de los puntos de la serie (`chart.c: chart_series_set_points`).
+priv fn chart_series_set_points(mut series: ChartSeries, points: [ChartPoint]) -> LxwErrorCode {
+    if points.is_empty() {
+        return LxwErrorCode.NullParameterIgnored
+    }
+
+    series.points.clear()
+    for i in 0..points.len() {
+        let src = points[i]
+        let dst_line: Option<ChartLine> = match src.line {
+            .Some(l) => .Some(chart_convert_line_args(l)),
+            .None => .None,
+        }
+        let dst_fill: Option<ChartFill> = match src.fill {
+            .Some(f) => .Some(chart_convert_fill_args(f)),
+            .None => .None,
+        }
+        let dst_pattern: Option<ChartPattern> = match src.pattern {
+            .Some(p) => chart_convert_pattern_args(p),
+            .None => .None,
+        }
+        series.points.push(ChartPoint {
+            line: dst_line,
+            fill: dst_fill,
+            pattern: dst_pattern,
+        })
+    }
+
+    LxwErrorCode.NoError
+}
+
+/// Activa o desactiva el suavizado de línea de la serie (`chart.c: chart_series_set_smooth`).
+priv fn chart_series_set_smooth(mut series: ChartSeries, smooth: bool) {
+    series.smooth = smooth
+}
+
+/// Activa las etiquetas de datos por defecto (mostrando el valor) (`chart.c: chart_series_set_labels`).
+priv fn chart_series_set_labels(mut series: ChartSeries) {
+    series.has_labels = true
+    series.show_labels_value = true
+}
+
+/// Configura qué campos muestran las etiquetas de datos (`chart.c: chart_series_set_labels_options`).
+priv fn chart_series_set_labels_options(
+    mut series: ChartSeries,
+    show_name: bool,
+    show_category: bool,
+    show_value: bool,
+) {
+    series.has_labels = true
+    series.show_labels_name = show_name
+    series.show_labels_category = show_category
+    series.show_labels_value = show_value
+}
+
+/// Establece etiquetas de datos personalizadas para los puntos de la serie (`chart.c: chart_series_set_labels_custom`).
+priv fn chart_series_set_labels_custom(
+    mut series: ChartSeries,
+    data_labels: [ChartDataLabel],
+) -> LxwErrorCode {
+    if data_labels.is_empty() {
+        return LxwErrorCode.NullParameterIgnored
+    }
+
+    series.has_labels = true
+    if !series.show_labels_name && !series.show_labels_category && !series.show_labels_value {
+        series.show_labels_value = true
+    }
+
+    series.data_labels.clear()
+    for i in 0..data_labels.len() {
+        let user_label = data_labels[i]
+        let font: Option<ChartFont> = match user_label.font {
+            .Some(f) => .Some(chart_convert_font_args(f)),
+            .None => .None,
+        }
+        let line: Option<ChartLine> = match user_label.line {
+            .Some(l) => .Some(chart_convert_line_args(l)),
+            .None => .None,
+        }
+        let fill: Option<ChartFill> = match user_label.fill {
+            .Some(f) => .Some(chart_convert_fill_args(f)),
+            .None => .None,
+        }
+        let pattern: Option<ChartPattern> = match user_label.pattern {
+            .Some(p) => chart_convert_pattern_args(p),
+            .None => .None,
+        }
+
+        let value_str = ""
+        let range_opt: Option<SeriesRange> = .None
+        if !user_label.value.is_empty() {
+            if user_label.value.byte(0) == 61 {
+                let r = series_range_new()
+                r.formula = user_label.value[1..user_label.value.len()].clone()
+                let _ = chart_parse_range_formula(mut r, user_label.value)
+                range_opt = .Some(move r)
+            } else {
+                value_str = user_label.value.clone()
+            }
+        }
+
+        series.data_labels.push(ChartCustomLabel {
+            value: value_str,
+            hide: user_label.hide,
+            font: move font,
+            line: line,
+            fill: fill,
+            pattern: pattern,
+            range: move range_opt,
+            data_point: series_data_point_default(),
+        })
+    }
+
+    LxwErrorCode.NoError
+}
+
+/// Establece el separador entre elementos de las etiquetas de datos (`chart.c: chart_series_set_labels_separator`).
+priv fn chart_series_set_labels_separator(
+    mut series: ChartSeries,
+    separator: ChartLabelSeparator,
+) {
+    series.has_labels = true
+    series.label_separator = separator
+}
+
+/// Establece la posición de las etiquetas de datos (`chart.c: chart_series_set_labels_position`).
+priv fn chart_series_set_labels_position(
+    mut series: ChartSeries,
+    position: ChartLabelPosition,
+) {
+    series.has_labels = true
+    series.show_labels_value = true
+    if position != series.default_label_position {
+        series.label_position = position
+    }
+}
+
+/// Activa las líneas guía en las etiquetas de datos (`chart.c: chart_series_set_labels_leader_line`).
+priv fn chart_series_set_labels_leader_line(mut series: ChartSeries) {
+    series.has_labels = true
+    series.show_labels_leader = true
+}
+
+/// Muestra la clave de leyenda junto a las etiquetas de datos (`chart.c: chart_series_set_labels_legend`).
+priv fn chart_series_set_labels_legend(mut series: ChartSeries) {
+    series.has_labels = true
+    series.show_labels_legend = true
+}
+
+/// Muestra el porcentaje en las etiquetas de datos (`chart.c: chart_series_set_labels_percentage`).
+priv fn chart_series_set_labels_percentage(mut series: ChartSeries) {
+    series.has_labels = true
+    series.show_labels_percent = true
+}
+
+/// Establece el formato numérico de las etiquetas de datos (`chart.c: chart_series_set_labels_num_format`).
+priv fn chart_series_set_labels_num_format(mut series: ChartSeries, num_format: str) {
+    series.label_num_format = num_format.clone()
+}
+
+/// Configura la fuente de las etiquetas de datos (`chart.c: chart_series_set_labels_font`).
+priv fn chart_series_set_labels_font(mut series: ChartSeries, font: Option<ChartFont>) {
+    if font is .Some(f) {
+        series.label_font = .Some(chart_convert_font_args(f))
+    }
+}
+
+/// Configura la línea de borde de las etiquetas de datos (`chart.c: chart_series_set_labels_line`).
+priv fn chart_series_set_labels_line(mut series: ChartSeries, line: Option<ChartLine>) {
+    if line is .Some(l) {
+        series.label_line = .Some(chart_convert_line_args(l))
+    }
+}
+
+/// Configura el relleno de las etiquetas de datos (`chart.c: chart_series_set_labels_fill`).
+priv fn chart_series_set_labels_fill(mut series: ChartSeries, fill: Option<ChartFill>) {
+    if fill is .Some(f) {
+        series.label_fill = .Some(chart_convert_fill_args(f))
+    }
+}
+
+/// Configura el patrón de relleno de las etiquetas de datos (`chart.c: chart_series_set_labels_pattern`).
+priv fn chart_series_set_labels_pattern(mut series: ChartSeries, pattern: Option<ChartPattern>) {
+    if pattern is .Some(p) {
+        series.label_pattern = chart_convert_pattern_args(p)
+    }
+}
+
+/// Activa y configura la línea de tendencia de la serie (`chart.c: chart_series_set_trendline`).
+/// Para tipos `Poly` y `Average`, `value` (orden/período) debe ser `>= 2`.
+priv fn chart_series_set_trendline(
+    mut series: ChartSeries,
+    trendline_type: ChartTrendlineType,
+    value: u8,
+) {
+    if trendline_type == ChartTrendlineType.Poly || trendline_type == ChartTrendlineType.Average {
+        if value < 2 {
+            return
+        }
+        series.trendline_value_type = chart_trendline_type_code(trendline_type)
+    }
+
+    series.has_trendline = true
+    series.trendline_type = trendline_type
+    series.trendline_value = value
+}
+
+/// Configura la extrapolación hacia adelante y hacia atrás de la línea de tendencia (`chart.c: chart_series_set_trendline_forecast`).
+priv fn chart_series_set_trendline_forecast(
+    mut series: ChartSeries,
+    forward: f64,
+    backward: f64,
+) {
+    if !series.has_trendline {
+        return
+    }
+    if series.trendline_type == ChartTrendlineType.Average {
+        return
+    }
+    series.has_trendline_forecast = true
+    series.trendline_forward = forward
+    series.trendline_backward = backward
+}
+
+/// Muestra la ecuación de la línea de tendencia en el gráfico (`chart.c: chart_series_set_trendline_equation`).
+priv fn chart_series_set_trendline_equation(mut series: ChartSeries) {
+    if !series.has_trendline {
+        return
+    }
+    if series.trendline_type == ChartTrendlineType.Average {
+        return
+    }
+    series.has_trendline_equation = true
+}
+
+/// Muestra el coeficiente R cuadrado de la línea de tendencia (`chart.c: chart_series_set_trendline_r_squared`).
+priv fn chart_series_set_trendline_r_squared(mut series: ChartSeries) {
+    if !series.has_trendline {
+        return
+    }
+    if series.trendline_type == ChartTrendlineType.Average {
+        return
+    }
+    series.has_trendline_r_squared = true
+}
+
+/// Fija la intersección en el eje Y de la línea de tendencia (`chart.c: chart_series_set_trendline_intercept`).
+priv fn chart_series_set_trendline_intercept(mut series: ChartSeries, intercept: f64) {
+    if !series.has_trendline {
+        return
+    }
+    if series.trendline_type != ChartTrendlineType.Exp
+        && series.trendline_type != ChartTrendlineType.Linear
+        && series.trendline_type != ChartTrendlineType.Poly
+    {
+        return
+    }
+    series.has_trendline_intercept = true
+    series.trendline_intercept = intercept
+}
+
+/// Establece un nombre personalizado para la línea de tendencia (`chart.c: chart_series_set_trendline_name`).
+priv fn chart_series_set_trendline_name(mut series: ChartSeries, name: str) {
+    series.trendline_name = name.clone()
+}
+
+/// Configura el estilo de línea de la línea de tendencia (`chart.c: chart_series_set_trendline_line`).
+priv fn chart_series_set_trendline_line(mut series: ChartSeries, line: Option<ChartLine>) {
+    if line is .Some(l) {
+        series.trendline_line = .Some(chart_convert_line_args(l))
+    }
+}
+
+/// Obtiene una copia de las barras de error X o Y de la serie (`chart.c: chart_series_get_error_bars`).
+priv fn chart_series_get_error_bars(
+    series: ChartSeries,
+    axis_type: ChartErrorBarAxis,
+) -> SeriesErrorBars {
+    match axis_type {
+        ChartErrorBarAxis.X => series.x_error_bars,
+        ChartErrorBarAxis.Y => series.y_error_bars,
+    }
+}
+
+/// Configura el tipo y valor de las barras de error (`chart.c: chart_series_set_error_bars`).
+priv fn chart_series_set_error_bars(
+    mut error_bars: SeriesErrorBars,
+    error_type: ChartErrorBarType,
+    value: f64,
+) {
+    if chart_check_error_bars(error_bars, "") != LxwErrorCode.NoError {
+        return
+    }
+
+    error_bars.error_type = error_type
+    error_bars.value = value
+    error_bars.has_value = error_type != ChartErrorBarType.StdError
+    error_bars.is_set = true
+}
+
+/// Configura la dirección de las barras de error (`chart.c: chart_series_set_error_bars_direction`).
+priv fn chart_series_set_error_bars_direction(
+    mut error_bars: SeriesErrorBars,
+    direction: ChartErrorBarDirection,
+) {
+    if chart_check_error_bars(error_bars, "_direction") != LxwErrorCode.NoError {
+        return
+    }
+    error_bars.direction = direction
+}
+
+/// Configura el remate final de las barras de error (`chart.c: chart_series_set_error_bars_endcap`).
+priv fn chart_series_set_error_bars_endcap(
+    mut error_bars: SeriesErrorBars,
+    endcap: ChartErrorBarCap,
+) {
+    if chart_check_error_bars(error_bars, "_endcap") != LxwErrorCode.NoError {
+        return
+    }
+    error_bars.endcap = endcap
+}
+
+/// Configura el estilo de línea de las barras de error (`chart.c: chart_series_set_error_bars_line`).
+priv fn chart_series_set_error_bars_line(
+    mut error_bars: SeriesErrorBars,
+    line: Option<ChartLine>,
+) {
+    if chart_check_error_bars(error_bars, "_line") != LxwErrorCode.NoError {
+        return
+    }
+    if line is .Some(l) {
+        error_bars.line = .Some(chart_convert_line_args(l))
+    }
+}

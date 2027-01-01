@@ -1,0 +1,1348 @@
+namespace bxlsxwriter
+
+// Modelo, enumeraciones, estructuras y creación de gráficos (`chart.h` y `chart.c`, lote F3-11a).
+// Portado directo desde `upstream/libxlsxwriter/include/xlsxwriter/chart.h`
+// y `upstream/libxlsxwriter/src/chart.c` (líneas 1-620, 4980-5250, 5297-5395).
+
+/// Longitud máxima de cadena de formato numérico en gráficos (`chart.h: LXW_CHART_NUM_FORMAT_LEN`).
+priv const LXW_CHART_NUM_FORMAT_LEN: u64 = 128
+
+/// Valor centinela para separación de barras/columnas por defecto (`chart.h: LXW_CHART_DEFAULT_GAP`).
+priv const LXW_CHART_DEFAULT_GAP: u16 = 501
+
+/// Tipos de gráfico disponibles (`chart.h: enum lxw_chart_type`).
+@derive(Copy, Eq)
+priv enum ChartType {
+    None,
+    Area,
+    AreaStacked,
+    AreaStackedPercent,
+    Bar,
+    BarStacked,
+    BarStackedPercent,
+    Column,
+    ColumnStacked,
+    ColumnStackedPercent,
+    Doughnut,
+    Line,
+    LineStacked,
+    LineStackedPercent,
+    Pie,
+    Scatter,
+    ScatterStraight,
+    ScatterStraightWithMarkers,
+    ScatterSmooth,
+    ScatterSmoothWithMarkers,
+    Radar,
+    RadarWithMarkers,
+    RadarFilled,
+}
+
+/// Posiciones de la leyenda del gráfico (`chart.h: enum lxw_chart_legend_position`).
+@derive(Copy, Eq)
+priv enum ChartLegendPosition {
+    None,
+    Right,
+    Left,
+    Top,
+    Bottom,
+    TopRight,
+    OverlayRight,
+    OverlayLeft,
+    OverlayTopRight,
+}
+
+/// Estilos de guion para líneas de gráfico (`chart.h: enum lxw_chart_line_dash_type`).
+@derive(Copy, Eq)
+priv enum ChartLineDashType {
+    Solid,
+    RoundDot,
+    SquareDot,
+    Dash,
+    DashDot,
+    LongDash,
+    LongDashDot,
+    LongDashDotDot,
+    Dot,
+    SystemDashDot,
+    SystemDashDotDot,
+}
+
+/// Tipos de marcador para series de gráfico (`chart.h: enum lxw_chart_marker_type`).
+@derive(Copy, Eq)
+priv enum ChartMarkerType {
+    Automatic,
+    None,
+    Square,
+    Diamond,
+    Triangle,
+    X,
+    Star,
+    ShortDash,
+    LongDash,
+    Circle,
+    Plus,
+}
+
+/// Patrones de relleno para elementos de gráfico (`chart.h: enum lxw_chart_pattern_type`).
+@derive(Copy, Eq)
+priv enum ChartPatternType {
+    None,
+    Percent5,
+    Percent10,
+    Percent20,
+    Percent25,
+    Percent30,
+    Percent40,
+    Percent50,
+    Percent60,
+    Percent70,
+    Percent75,
+    Percent80,
+    Percent90,
+    LightDownwardDiagonal,
+    LightUpwardDiagonal,
+    DarkDownwardDiagonal,
+    DarkUpwardDiagonal,
+    WideDownwardDiagonal,
+    WideUpwardDiagonal,
+    LightVertical,
+    LightHorizontal,
+    NarrowVertical,
+    NarrowHorizontal,
+    DarkVertical,
+    DarkHorizontal,
+    DashedDownwardDiagonal,
+    DashedUpwardDiagonal,
+    DashedHorizontal,
+    DashedVertical,
+    SmallConfetti,
+    LargeConfetti,
+    Zigzag,
+    Wave,
+    DiagonalBrick,
+    HorizontalBrick,
+    Weave,
+    Plaid,
+    Divot,
+    DottedGrid,
+    DottedDiamond,
+    Shingle,
+    Trellis,
+    Sphere,
+    SmallGrid,
+    LargeGrid,
+    SmallCheck,
+    LargeCheck,
+    OutlinedDiamond,
+    SolidDiamond,
+}
+
+/// Posiciones de etiquetas de datos (`chart.h: enum lxw_chart_label_position`).
+@derive(Copy, Eq)
+priv enum ChartLabelPosition {
+    Default,
+    Center,
+    Right,
+    Left,
+    Above,
+    Below,
+    InsideBase,
+    InsideEnd,
+    OutsideEnd,
+    BestFit,
+}
+
+/// Separadores de etiquetas de datos (`chart.h: enum lxw_chart_label_separator`).
+@derive(Copy, Eq)
+priv enum ChartLabelSeparator {
+    Comma,
+    Semicolon,
+    Period,
+    Newline,
+    Space,
+}
+
+/// Tipo de eje en el gráfico (`chart.h: enum lxw_chart_axis_type`).
+@derive(Copy, Eq)
+priv enum ChartAxisType {
+    X,
+    Y,
+}
+
+/// Subtipo de gráfico (`chart.h: enum lxw_chart_subtype`).
+@derive(Copy, Eq)
+priv enum ChartSubtype {
+    None,
+    Stacked,
+    StackedPercent,
+}
+
+/// Agrupación de series en gráficos (`chart.h: enum lxw_chart_grouping`).
+@derive(Copy, Eq)
+priv enum ChartGrouping {
+    Clustered,
+    Standard,
+    PercentStacked,
+    Stacked,
+}
+
+/// Posición de cruce de marcas de graduación en eje (`chart.h: enum lxw_chart_axis_tick_position`).
+@derive(Copy, Eq)
+priv enum ChartAxisTickPosition {
+    Default,
+    OnTick,
+    Between,
+}
+
+/// Posición de etiquetas respecto al eje (`chart.h: enum lxw_chart_axis_label_position`).
+@derive(Copy, Eq)
+priv enum ChartAxisLabelPosition {
+    NextTo,
+    High,
+    Low,
+    None,
+}
+
+/// Alineación de etiquetas del eje (`chart.h: enum lxw_chart_axis_label_alignment`).
+@derive(Copy, Eq)
+priv enum ChartAxisLabelAlignment {
+    Center,
+    Left,
+    Right,
+}
+
+/// Unidades de visualización de un eje numérico (`chart.h: enum lxw_chart_axis_display_unit`).
+@derive(Copy, Eq)
+priv enum ChartAxisDisplayUnit {
+    None,
+    Hundreds,
+    Thousands,
+    TenThousands,
+    HundredThousands,
+    Millions,
+    TenMillions,
+    HundredMillions,
+    Billions,
+    Trillions,
+}
+
+/// Tipo de marca de graduación en eje (`chart.h: enum lxw_chart_axis_tick_mark`).
+@derive(Copy, Eq)
+priv enum ChartTickMark {
+    Default,
+    None,
+    Inside,
+    Outside,
+    Crossing,
+}
+
+/// Tratamiento de celdas vacías en el gráfico (`chart.h: enum lxw_chart_blank`).
+@derive(Copy, Eq)
+priv enum ChartBlank {
+    AsGap,
+    AsZero,
+    AsConnected,
+}
+
+/// Posición cardinal de un eje en el área de trazado (`chart.h: enum lxw_chart_position`).
+@derive(Copy, Eq)
+priv enum ChartPosition {
+    Right,
+    Left,
+    Top,
+    Bottom,
+}
+
+/// Tipo de elemento al que aplica un diseño manual (`chart.h: enum lxw_chart_layout_type`).
+@derive(Copy, Eq)
+priv enum ChartLayoutType {
+    Title,
+    Legend,
+    Plotarea,
+    AxisName,
+}
+
+/// Tipo de cálculo de barras de error (`chart.h: enum lxw_chart_error_bar_type`).
+@derive(Copy, Eq)
+priv enum ChartErrorBarType {
+    StdError,
+    Fixed,
+    Percentage,
+    StdDev,
+}
+
+/// Dirección de las barras de error (`chart.h: enum lxw_chart_error_bar_direction`).
+@derive(Copy, Eq)
+priv enum ChartErrorBarDirection {
+    Both,
+    Plus,
+    Minus,
+}
+
+/// Eje asociado a las barras de error (`chart.h: enum lxw_chart_error_bar_axis`).
+@derive(Copy, Eq)
+priv enum ChartErrorBarAxis {
+    X,
+    Y,
+}
+
+/// Estilo de remate en barras de error (`chart.h: enum lxw_chart_error_bar_cap`).
+@derive(Copy, Eq)
+priv enum ChartErrorBarCap {
+    EndCap,
+    NoCap,
+}
+
+/// Tipo de línea de tendencia (`chart.h: enum lxw_chart_trendline_type`).
+@derive(Copy, Eq)
+priv enum ChartTrendlineType {
+    Linear,
+    Log,
+    Poly,
+    Power,
+    Exp,
+    Average,
+}
+
+/// Punto individual en caché de una serie (`chart.h: struct lxw_series_data_point`).
+priv struct SeriesDataPoint {
+    priv is_string: bool,
+    priv number: f64,
+    priv string: str,
+    priv no_data: bool,
+}
+
+/// Rango de celdas y caché de datos de una serie o título (`chart.h: struct lxw_series_range`).
+priv struct SeriesRange {
+    priv formula: str,
+    priv sheetname: str,
+    priv first_row: Row,
+    priv last_row: Row,
+    priv first_col: Col,
+    priv last_col: Col,
+    priv ignore_cache: bool,
+    priv has_string_cache: bool,
+    priv num_data_points: u16,
+    priv data_cache: Vec<SeriesDataPoint>,
+}
+
+/// Propiedades de línea para elementos del gráfico (`chart.h: struct lxw_chart_line`).
+@derive(Copy)
+priv struct ChartLine {
+    priv color: ColorRgb,
+    priv none: bool,
+    priv width: f64,
+    priv dash_type: ChartLineDashType,
+    priv transparency: u8,
+}
+
+/// Propiedades de relleno sólido para elementos del gráfico (`chart.h: struct lxw_chart_fill`).
+@derive(Copy)
+priv struct ChartFill {
+    priv color: ColorRgb,
+    priv none: bool,
+    priv transparency: u8,
+}
+
+/// Propiedades de patrón de relleno (`chart.h: struct lxw_chart_pattern`).
+@derive(Copy)
+priv struct ChartPattern {
+    priv fg_color: ColorRgb,
+    priv bg_color: ColorRgb,
+    priv pattern_type: ChartPatternType,
+}
+
+/// Propiedades de fuente en elementos del gráfico (`chart.h: struct lxw_chart_font`).
+priv struct ChartFont {
+    priv name: str,
+    priv size: f64,
+    priv bold: bool,
+    priv italic: bool,
+    priv underline: bool,
+    priv rotation: i32,
+    priv color: ColorRgb,
+    priv pitch_family: u8,
+    priv charset: u8,
+    priv baseline: i8,
+}
+
+/// Posición y dimensiones manuales de un elemento (`chart.h: struct lxw_chart_layout`).
+@derive(Copy)
+priv struct ChartLayout {
+    priv x: f64,
+    priv y: f64,
+    priv width: f64,
+    priv height: f64,
+    priv has_inner: bool,
+}
+
+/// Propiedades de marcador de serie (`chart.h: struct lxw_chart_marker`).
+@derive(Copy)
+priv struct ChartMarker {
+    priv marker_type: ChartMarkerType,
+    priv size: u8,
+    priv line: Option<ChartLine>,
+    priv fill: Option<ChartFill>,
+    priv pattern: Option<ChartPattern>,
+}
+
+/// Propiedades de leyenda del gráfico (`chart.h: struct lxw_chart_legend`).
+priv struct ChartLegend {
+    priv font: Option<ChartFont>,
+    priv position: ChartLegendPosition,
+    priv layout: Option<ChartLayout>,
+}
+
+/// Propiedades de título de gráfico, serie o eje (`chart.h: struct lxw_chart_title`).
+priv struct ChartTitle {
+    priv name: str,
+    priv row: Row,
+    priv col: Col,
+    priv font: Option<ChartFont>,
+    priv off: bool,
+    priv is_horizontal: bool,
+    priv ignore_cache: bool,
+    priv has_overlay: bool,
+    priv range: SeriesRange,
+    priv data_point: SeriesDataPoint,
+    priv layout: Option<ChartLayout>,
+}
+
+/// Propiedades visuales de un punto individual de serie (`chart.h: struct lxw_chart_point`).
+@derive(Copy)
+priv struct ChartPoint {
+    priv line: Option<ChartLine>,
+    priv fill: Option<ChartFill>,
+    priv pattern: Option<ChartPattern>,
+}
+
+/// Etiqueta de datos básica (`chart.h: struct lxw_chart_data_label`).
+priv struct ChartDataLabel {
+    priv value: str,
+    priv hide: bool,
+    priv font: Option<ChartFont>,
+    priv line: Option<ChartLine>,
+    priv fill: Option<ChartFill>,
+    priv pattern: Option<ChartPattern>,
+}
+
+/// Etiqueta de datos personalizada con rango opcional (`chart.h: struct lxw_chart_custom_label`).
+priv struct ChartCustomLabel {
+    priv value: str,
+    priv hide: bool,
+    priv font: Option<ChartFont>,
+    priv line: Option<ChartLine>,
+    priv fill: Option<ChartFill>,
+    priv pattern: Option<ChartPattern>,
+    priv range: Option<SeriesRange>,
+    priv data_point: SeriesDataPoint,
+}
+
+/// Barras de error X o Y de una serie (`chart.h: struct lxw_series_error_bars`).
+@derive(Copy)
+priv struct SeriesErrorBars {
+    priv error_type: ChartErrorBarType,
+    priv direction: ChartErrorBarDirection,
+    priv endcap: ChartErrorBarCap,
+    priv has_value: bool,
+    priv is_set: bool,
+    priv is_x: bool,
+    priv chart_group: ChartType,
+    priv value: f64,
+    priv line: Option<ChartLine>,
+}
+
+/// Serie de datos perteneciente a un gráfico (`chart.h: struct lxw_chart_series`).
+priv struct ChartSeries {
+    priv categories: SeriesRange,
+    priv values: SeriesRange,
+    priv title: ChartTitle,
+    priv line: Option<ChartLine>,
+    priv fill: Option<ChartFill>,
+    priv pattern: Option<ChartPattern>,
+    priv marker: Option<ChartMarker>,
+    priv points: Vec<ChartPoint>,
+    priv data_labels: Vec<ChartCustomLabel>,
+    priv smooth: bool,
+    priv invert_if_negative: bool,
+    priv has_labels: bool,
+    priv show_labels_value: bool,
+    priv show_labels_category: bool,
+    priv show_labels_name: bool,
+    priv show_labels_leader: bool,
+    priv show_labels_legend: bool,
+    priv show_labels_percent: bool,
+    priv label_position: ChartLabelPosition,
+    priv label_separator: ChartLabelSeparator,
+    priv default_label_position: ChartLabelPosition,
+    priv label_num_format: str,
+    priv label_font: Option<ChartFont>,
+    priv label_line: Option<ChartLine>,
+    priv label_fill: Option<ChartFill>,
+    priv label_pattern: Option<ChartPattern>,
+    priv x_error_bars: SeriesErrorBars,
+    priv y_error_bars: SeriesErrorBars,
+    priv has_trendline: bool,
+    priv has_trendline_forecast: bool,
+    priv has_trendline_equation: bool,
+    priv has_trendline_r_squared: bool,
+    priv has_trendline_intercept: bool,
+    priv trendline_type: ChartTrendlineType,
+    priv trendline_value: u8,
+    priv trendline_forward: f64,
+    priv trendline_backward: f64,
+    priv trendline_value_type: u8,
+    priv trendline_name: str,
+    priv trendline_line: Option<ChartLine>,
+    priv trendline_intercept: f64,
+}
+
+/// Líneas de cuadrícula mayores o menores de un eje (`chart.h: struct lxw_chart_gridline`).
+@derive(Copy)
+priv struct ChartGridline {
+    priv visible: bool,
+    priv line: Option<ChartLine>,
+}
+
+/// Eje X o Y de un gráfico (`chart.h: struct lxw_chart_axis`).
+priv struct ChartAxis {
+    priv title: ChartTitle,
+    priv num_format: str,
+    priv default_num_format: str,
+    priv source_linked: bool,
+    priv major_tick_mark: ChartTickMark,
+    priv minor_tick_mark: ChartTickMark,
+    priv is_horizontal: bool,
+    priv major_gridlines: ChartGridline,
+    priv minor_gridlines: ChartGridline,
+    priv num_font: Option<ChartFont>,
+    priv line: Option<ChartLine>,
+    priv fill: Option<ChartFill>,
+    priv pattern: Option<ChartPattern>,
+    priv is_category: bool,
+    priv is_date: bool,
+    priv is_value: bool,
+    priv axis_position: ChartPosition,
+    priv position_axis: ChartAxisTickPosition,
+    priv label_position: ChartAxisLabelPosition,
+    priv label_align: ChartAxisLabelAlignment,
+    priv hidden: bool,
+    priv reverse: bool,
+    priv has_min: bool,
+    priv min: f64,
+    priv has_max: bool,
+    priv max: f64,
+    priv has_major_unit: bool,
+    priv major_unit: f64,
+    priv has_minor_unit: bool,
+    priv minor_unit: f64,
+    priv interval_unit: u16,
+    priv interval_tick: u16,
+    priv log_base: u16,
+    priv display_units: ChartAxisDisplayUnit,
+    priv display_units_visible: bool,
+    priv has_crossing: bool,
+    priv crossing_min: bool,
+    priv crossing_max: bool,
+    priv crossing: f64,
+}
+
+/// Modelo completo de un gráfico de Excel (`chart.h: struct lxw_chart`).
+priv struct Chart {
+    priv chart_type: ChartType,
+    priv subtype: ChartSubtype,
+    priv series_index: u16,
+    priv x_axis: ChartAxis,
+    priv y_axis: ChartAxis,
+    priv title: ChartTitle,
+    priv id: u32,
+    priv axis_id_1: u32,
+    priv axis_id_2: u32,
+    priv axis_id_3: u32,
+    priv axis_id_4: u32,
+    priv in_use: bool,
+    priv chart_group: ChartType,
+    priv cat_has_num_fmt: bool,
+    priv is_chartsheet: bool,
+    priv has_horiz_cat_axis: bool,
+    priv has_horiz_val_axis: bool,
+    priv style_id: u8,
+    priv rotation: u16,
+    priv hole_size: u16,
+    priv no_title: bool,
+    priv has_overlap: bool,
+    priv overlap_y1: i8,
+    priv overlap_y2: i8,
+    priv gap_y1: u16,
+    priv gap_y2: u16,
+    priv grouping: ChartGrouping,
+    priv default_cross_between: ChartAxisTickPosition,
+    priv legend: ChartLegend,
+    priv delete_series: Vec<i16>,
+    priv default_marker: Option<ChartMarker>,
+    priv chartarea_line: Option<ChartLine>,
+    priv chartarea_fill: Option<ChartFill>,
+    priv chartarea_pattern: Option<ChartPattern>,
+    priv plotarea_line: Option<ChartLine>,
+    priv plotarea_fill: Option<ChartFill>,
+    priv plotarea_layout: Option<ChartLayout>,
+    priv plotarea_pattern: Option<ChartPattern>,
+    priv has_drop_lines: bool,
+    priv drop_lines_line: Option<ChartLine>,
+    priv has_high_low_lines: bool,
+    priv high_low_lines_line: Option<ChartLine>,
+    priv series_list: Vec<ChartSeries>,
+    priv has_table: bool,
+    priv has_table_vertical: bool,
+    priv has_table_horizontal: bool,
+    priv has_table_outline: bool,
+    priv has_table_legend_keys: bool,
+    priv table_font: Option<ChartFont>,
+    priv show_blanks_as: ChartBlank,
+    priv show_hidden_data: bool,
+    priv has_up_down_bars: bool,
+    priv up_bar_line: Option<ChartLine>,
+    priv down_bar_line: Option<ChartLine>,
+    priv up_bar_fill: Option<ChartFill>,
+    priv down_bar_fill: Option<ChartFill>,
+    priv default_label_position: ChartLabelPosition,
+    priv is_protected: bool,
+}
+
+/// Crea un `SeriesDataPoint` vacío por defecto.
+priv fn series_data_point_default() -> SeriesDataPoint {
+    SeriesDataPoint {
+        is_string: false,
+        number: 0.0,
+        string: "",
+        no_data: false,
+    }
+}
+
+/// Crea un `SeriesRange` vacío con caché inicializado.
+priv fn series_range_new() -> SeriesRange {
+    SeriesRange {
+        formula: "",
+        sheetname: "",
+        first_row: 0,
+        last_row: 0,
+        first_col: 0,
+        last_col: 0,
+        ignore_cache: false,
+        has_string_cache: false,
+        num_data_points: 0,
+        data_cache: Vec.new(),
+    }
+}
+
+/// Crea un `ChartTitle` vacío con rango y punto de datos inicializados.
+priv fn chart_title_new() -> ChartTitle {
+    ChartTitle {
+        name: "",
+        row: 0,
+        col: 0,
+        font: .None,
+        off: false,
+        is_horizontal: false,
+        ignore_cache: false,
+        has_overlay: false,
+        range: series_range_new(),
+        data_point: series_data_point_default(),
+        layout: .None,
+    }
+}
+
+/// Crea una estructura `SeriesErrorBars` inicializada por defecto.
+priv fn series_error_bars_new() -> SeriesErrorBars {
+    SeriesErrorBars {
+        error_type: ChartErrorBarType.StdError,
+        direction: ChartErrorBarDirection.Both,
+        endcap: ChartErrorBarCap.EndCap,
+        has_value: false,
+        is_set: false,
+        is_x: false,
+        chart_group: ChartType.None,
+        value: 0.0,
+        line: .None,
+    }
+}
+
+/// Crea un `ChartAxis` inicializado por defecto.
+priv fn chart_axis_new(axis_position: ChartPosition, major_grid_visible: bool) -> ChartAxis {
+    ChartAxis {
+        title: chart_title_new(),
+        num_format: "",
+        default_num_format: "General",
+        source_linked: false,
+        major_tick_mark: ChartTickMark.Default,
+        minor_tick_mark: ChartTickMark.Default,
+        is_horizontal: false,
+        major_gridlines: ChartGridline { visible: major_grid_visible, line: .None },
+        minor_gridlines: ChartGridline { visible: false, line: .None },
+        num_font: .None,
+        line: .None,
+        fill: .None,
+        pattern: .None,
+        is_category: false,
+        is_date: false,
+        is_value: false,
+        axis_position: axis_position,
+        position_axis: ChartAxisTickPosition.Default,
+        label_position: ChartAxisLabelPosition.NextTo,
+        label_align: ChartAxisLabelAlignment.Center,
+        hidden: false,
+        reverse: false,
+        has_min: false,
+        min: 0.0,
+        has_max: false,
+        max: 0.0,
+        has_major_unit: false,
+        major_unit: 0.0,
+        has_minor_unit: false,
+        minor_unit: 0.0,
+        interval_unit: 0,
+        interval_tick: 0,
+        log_base: 0,
+        display_units: ChartAxisDisplayUnit.None,
+        display_units_visible: false,
+        has_crossing: false,
+        crossing_min: false,
+        crossing_max: false,
+        crossing: 0.0,
+    }
+}
+
+/// Inicializa o reinicia el caché de datos de un rango (`chart.c: _chart_init_data_cache`).
+priv fn chart_init_data_cache(mut range: SeriesRange) {
+    range.data_cache.clear()
+}
+
+/// Agrega datos numéricos de prueba al caché de un rango (`chart.c: lxw_chart_add_data_cache`).
+priv fn chart_add_data_cache(
+    mut range: SeriesRange,
+    data: [u8],
+    rows: u16,
+    cols: u8,
+    col: u8,
+) -> LxwErrorCode {
+    let r_count = rows.to_u64()
+    let c_count = cols.to_u64()
+    let c_idx = col.to_u64()
+
+    range.ignore_cache = true
+    range.num_data_points = rows
+
+    for i in 0..r_count {
+        let idx = i * c_count + c_idx
+        if idx >= data.len() {
+            return LxwErrorCode.ParameterValidation
+        }
+        range.data_cache.push(SeriesDataPoint {
+            is_string: false,
+            number: data[idx].to_f64(),
+            string: "",
+            no_data: false,
+        })
+    }
+
+    LxwErrorCode.NoError
+}
+
+/// Crea una copia normalizada de una fuente de gráfico (`chart.c: _chart_convert_font_args`).
+priv fn chart_convert_font_args(user_font: ChartFont) -> ChartFont {
+    let size = if user_font.size > 0.0 {
+        user_font.size * 100.0
+    } else {
+        user_font.size
+    }
+    let rotation = if user_font.rotation != 0 {
+        user_font.rotation * 60000
+    } else {
+        0
+    }
+    ChartFont {
+        name: user_font.name.clone(),
+        size: size,
+        bold: user_font.bold,
+        italic: user_font.italic,
+        underline: user_font.underline,
+        rotation: rotation,
+        color: user_font.color,
+        pitch_family: user_font.pitch_family,
+        charset: user_font.charset,
+        baseline: user_font.baseline,
+    }
+}
+
+/// Crea una copia normalizada de una línea de gráfico (`chart.c: _chart_convert_line_args`).
+priv fn chart_convert_line_args(user_line: ChartLine) -> ChartLine {
+    let transparency = if user_line.transparency > 100 {
+        0
+    } else {
+        user_line.transparency
+    }
+    ChartLine {
+        color: user_line.color,
+        none: user_line.none,
+        width: user_line.width,
+        dash_type: user_line.dash_type,
+        transparency: transparency,
+    }
+}
+
+/// Crea una copia normalizada de un relleno de gráfico (`chart.c: _chart_convert_fill_args`).
+priv fn chart_convert_fill_args(user_fill: ChartFill) -> ChartFill {
+    let transparency = if user_fill.transparency > 100 {
+        0
+    } else {
+        user_fill.transparency
+    }
+    ChartFill {
+        color: user_fill.color,
+        none: user_fill.none,
+        transparency: transparency,
+    }
+}
+
+/// Crea una copia normalizada de un patrón de gráfico (`chart.c: _chart_convert_pattern_args`).
+priv fn chart_convert_pattern_args(user_pattern: ChartPattern) -> Option<ChartPattern> {
+    if user_pattern.pattern_type == ChartPatternType.None || user_pattern.fg_color == 0 {
+        return .None
+    }
+    let bg_color: ColorRgb = if user_pattern.bg_color == 0 {
+        0xFFFFFF
+    } else {
+        user_pattern.bg_color
+    }
+    .Some(ChartPattern {
+        fg_color: user_pattern.fg_color,
+        bg_color: bg_color,
+        pattern_type: user_pattern.pattern_type,
+    })
+}
+
+/// Crea una copia normalizada de un diseño manual (`chart.c: _chart_convert_layout_args`).
+priv fn chart_convert_layout_args(
+    user_layout: ChartLayout,
+    layout_type: ChartLayoutType,
+) -> ChartLayout {
+    match layout_type {
+        ChartLayoutType.Legend => ChartLayout {
+            x: user_layout.x,
+            y: user_layout.y,
+            width: user_layout.width,
+            height: user_layout.height,
+            has_inner: false,
+        },
+        ChartLayoutType.Plotarea => ChartLayout {
+            x: user_layout.x,
+            y: user_layout.y,
+            width: user_layout.width,
+            height: user_layout.height,
+            has_inner: true,
+        },
+        ChartLayoutType.Title | ChartLayoutType.AxisName => ChartLayout {
+            x: user_layout.x,
+            y: user_layout.y,
+            width: 0.0,
+            height: 0.0,
+            has_inner: false,
+        },
+    }
+}
+
+/// Establece el marcador por defecto del gráfico (`chart.c: _chart_set_default_marker_type`).
+priv fn chart_set_default_marker_type(mut chart: Chart, marker_type: ChartMarkerType) {
+    match chart.default_marker {
+        .Some(marker) => {
+            let updated = marker
+            updated.marker_type = marker_type
+            chart.default_marker = .Some(updated)
+        },
+        .None => {
+            chart.default_marker = .Some(ChartMarker {
+                marker_type: marker_type,
+                size: 0,
+                line: .None,
+                fill: .None,
+                pattern: .None,
+            })
+        },
+    }
+}
+
+/// Establece el formato numérico por defecto de un eje (`chart.c: _chart_axis_set_default_num_format`).
+priv fn chart_axis_set_default_num_format(mut axis: ChartAxis, num_format: str) {
+    if num_format.is_empty() {
+        return
+    }
+    axis.default_num_format = num_format.clone()
+}
+
+/// Valida que las barras de error X/Y sean compatibles con el tipo de gráfico (`chart.c: _chart_check_error_bars`).
+priv fn chart_check_error_bars(error_bars: SeriesErrorBars, property: str) -> LxwErrorCode {
+    if !property.is_empty() && !error_bars.is_set {
+        return LxwErrorCode.ParameterValidation
+    }
+
+    if error_bars.is_x {
+        if error_bars.chart_group != ChartType.Scatter && error_bars.chart_group != ChartType.Bar {
+            return LxwErrorCode.ParameterValidation
+        }
+    } else {
+        if error_bars.chart_group == ChartType.Bar {
+            return LxwErrorCode.ParameterValidation
+        }
+    }
+
+    LxwErrorCode.NoError
+}
+
+/// Asigna identificadores únicos para los ejes primarios (`chart.c: _chart_add_axis_ids`).
+priv fn chart_add_axis_ids(mut chart: Chart) {
+    let chart_id = 50010000 + chart.id
+    let axis_count: u32 = 1
+    chart.axis_id_1 = chart_id + axis_count
+    chart.axis_id_2 = chart.axis_id_1 + 1
+}
+
+/// Establece los límites y fórmula absoluta de un `SeriesRange` (`chart.c: _chart_set_range`).
+priv fn chart_set_range(
+    mut range: SeriesRange,
+    sheetname: str,
+    first_row: Row,
+    first_col: Col,
+    last_row: Row,
+    last_col: Col,
+) {
+    range.sheetname = sheetname.clone()
+    range.first_row = first_row
+    range.first_col = first_col
+    range.last_row = last_row
+    range.last_col = last_col
+    range.formula = rowcol_to_formula_abs(sheetname, first_row, first_col, last_row, last_col)
+}
+
+/// Desentrecomilla un nombre de hoja Excel (`'Sheet 1'` -> `Sheet 1`, `''` -> `'`).
+priv fn chart_unquote_sheetname(raw: str) -> str {
+    let len = raw.len()
+    if len < 2 || raw.byte(0) != 39 || raw.byte(len - 1) != 39 {
+        return raw.clone()
+    }
+
+    let inner = raw[1..(len - 1)]
+    let buf = std.bytes.Bytes.with_capacity(inner.len())
+    let i: u64 = 0
+    while i < inner.len() {
+        let b = inner.byte(i)
+        buf.push_byte(b)
+        if b == 39 && (i + 1) < inner.len() && inner.byte(i + 1) == 39 {
+            i += 2
+        } else {
+            i += 1
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Analiza una fórmula de rango tipo `=Sheet1!$A$1:$A$5` o `'Hoja 1'!$B$2` y rellena `SeriesRange`.
+priv fn chart_parse_range_formula(mut range: SeriesRange, formula_input: str) -> bool {
+    if formula_input.is_empty() {
+        return false
+    }
+
+    let formula = if formula_input.byte(0) == 61 {
+        formula_input[1..formula_input.len()]
+    } else {
+        formula_input
+    }
+
+    if formula.is_empty() {
+        return false
+    }
+
+    // Buscar el separador `!` respetando comillas simples en el nombre de hoja.
+    let bang_pos: Option<u64> = .None
+    let in_quotes = false
+    let i: u64 = 0
+    while i < formula.len() {
+        let b = formula.byte(i)
+        if b == 39 {
+            if in_quotes && (i + 1) < formula.len() && formula.byte(i + 1) == 39 {
+                i += 2
+                continue
+            }
+            in_quotes = !in_quotes
+        } else if b == 33 && !in_quotes {
+            bang_pos = .Some(i)
+            break
+        }
+        i += 1
+    }
+
+    let .Some(sep) = bang_pos else {
+        return false
+    }
+
+    if sep == 0 || (sep + 1) >= formula.len() {
+        return false
+    }
+
+    let raw_sheet = formula[0..sep].clone()
+    let cell_part = formula[(sep + 1)..formula.len()]
+
+    let has_colon = for j in 0..cell_part.len() {
+        if cell_part.byte(j) == 58 {
+            break true
+        }
+    } else {
+        false
+    }
+
+    let first_row = name_to_row(cell_part)
+    let first_col = name_to_col(cell_part)
+    let last_row = if has_colon { name_to_row_2(cell_part) } else { first_row }
+    let last_col = if has_colon { name_to_col_2(cell_part) } else { first_col }
+
+    range.formula = formula.clone()
+    range.sheetname = chart_unquote_sheetname(raw_sheet)
+    range.first_row = first_row
+    range.first_col = first_col
+    range.last_row = last_row
+    range.last_col = last_col
+
+    true
+}
+
+/// Escribe la declaración XML estándar del archivo de gráfico (`chart.c: _chart_xml_declaration`).
+priv fn chart_xml_declaration(mut w: XmlWriter) {
+    xml_declaration(mut w)
+}
+
+/// Intercambia los ejes X e Y en gráficos de barras horizontales (`chart.c: _chart_swap_bar_axes`).
+priv fn chart_swap_bar_axes(mut chart: Chart) {
+    std.mem.swap(mut chart.x_axis, mut chart.y_axis)
+}
+
+/// Inicializa un gráfico de área (`chart.c: _chart_initialize_area_chart`).
+priv fn chart_initialize_area(mut chart: Chart, chart_type: ChartType) {
+    chart.chart_group = ChartType.Area
+    chart.grouping = ChartGrouping.Standard
+    chart.default_cross_between = ChartAxisTickPosition.OnTick
+    chart.x_axis.is_category = true
+    chart.default_label_position = ChartLabelPosition.Center
+
+    if chart_type == ChartType.AreaStacked {
+        chart.grouping = ChartGrouping.Stacked
+        chart.subtype = ChartSubtype.Stacked
+    }
+
+    if chart_type == ChartType.AreaStackedPercent {
+        chart.grouping = ChartGrouping.PercentStacked
+        chart_axis_set_default_num_format(mut chart.y_axis, "0%")
+        chart.subtype = ChartSubtype.Stacked
+    }
+}
+
+/// Inicializa un gráfico de barras (`chart.c: _chart_initialize_bar_chart`).
+priv fn chart_initialize_bar(mut chart: Chart, chart_type: ChartType) {
+    chart.chart_group = ChartType.Bar
+    chart.x_axis.major_gridlines.visible = true
+    chart.y_axis.major_gridlines.visible = false
+    chart.y_axis.is_category = true
+    chart.x_axis.is_value = true
+    chart.has_horiz_cat_axis = true
+    chart.has_horiz_val_axis = false
+    chart.default_label_position = ChartLabelPosition.OutsideEnd
+
+    if chart_type == ChartType.BarStacked {
+        chart.grouping = ChartGrouping.Stacked
+        chart.has_overlap = true
+        chart.subtype = ChartSubtype.Stacked
+        chart.overlap_y1 = 100
+    }
+
+    if chart_type == ChartType.BarStackedPercent {
+        chart.grouping = ChartGrouping.PercentStacked
+        chart_axis_set_default_num_format(mut chart.x_axis, "0%")
+        chart.has_overlap = true
+        chart.subtype = ChartSubtype.Stacked
+        chart.overlap_y1 = 100
+    }
+}
+
+/// Inicializa un gráfico de columnas (`chart.c: _chart_initialize_column_chart`).
+priv fn chart_initialize_column(mut chart: Chart, chart_type: ChartType) {
+    chart.chart_group = ChartType.Column
+    chart.has_horiz_val_axis = false
+    chart.x_axis.is_category = true
+    chart.y_axis.is_value = true
+    chart.default_label_position = ChartLabelPosition.OutsideEnd
+
+    if chart_type == ChartType.ColumnStacked {
+        chart.grouping = ChartGrouping.Stacked
+        chart.has_overlap = true
+        chart.subtype = ChartSubtype.Stacked
+        chart.overlap_y1 = 100
+    }
+
+    if chart_type == ChartType.ColumnStackedPercent {
+        chart.grouping = ChartGrouping.PercentStacked
+        chart_axis_set_default_num_format(mut chart.y_axis, "0%")
+        chart.has_overlap = true
+        chart.subtype = ChartSubtype.Stacked
+        chart.overlap_y1 = 100
+    }
+}
+
+/// Inicializa un gráfico de anillo (`chart.c: _chart_initialize_doughnut_chart`).
+priv fn chart_initialize_doughnut(mut chart: Chart) {
+    chart.chart_group = ChartType.Doughnut
+    chart.default_label_position = ChartLabelPosition.BestFit
+}
+
+/// Inicializa un gráfico de líneas (`chart.c: _chart_initialize_line_chart`).
+priv fn chart_initialize_line(mut chart: Chart, chart_type: ChartType) {
+    chart.chart_group = ChartType.Line
+    chart_set_default_marker_type(mut chart, ChartMarkerType.None)
+    chart.grouping = ChartGrouping.Standard
+    chart.x_axis.is_category = true
+    chart.y_axis.is_value = true
+    chart.default_label_position = ChartLabelPosition.Right
+
+    if chart_type == ChartType.LineStacked {
+        chart.grouping = ChartGrouping.Stacked
+        chart.subtype = ChartSubtype.Stacked
+    }
+
+    if chart_type == ChartType.LineStackedPercent {
+        chart.grouping = ChartGrouping.PercentStacked
+        chart_axis_set_default_num_format(mut chart.y_axis, "0%")
+        chart.subtype = ChartSubtype.Stacked
+    }
+}
+
+/// Inicializa un gráfico circular (`chart.c: _chart_initialize_pie_chart`).
+priv fn chart_initialize_pie(mut chart: Chart) {
+    chart.chart_group = ChartType.Pie
+    chart.default_label_position = ChartLabelPosition.BestFit
+}
+
+/// Inicializa un gráfico de dispersión (`chart.c: _chart_initialize_scatter_chart`).
+priv fn chart_initialize_scatter(mut chart: Chart) {
+    chart.chart_group = ChartType.Scatter
+    chart.has_horiz_val_axis = false
+    chart.default_cross_between = ChartAxisTickPosition.OnTick
+    chart.x_axis.is_value = true
+    chart.y_axis.is_value = true
+    chart.default_label_position = ChartLabelPosition.Right
+
+    if chart.chart_type == ChartType.ScatterStraight || chart.chart_type == ChartType.ScatterSmooth {
+        chart_set_default_marker_type(mut chart, ChartMarkerType.None)
+    }
+}
+
+/// Inicializa un gráfico radial (`chart.c: _chart_initialize_radar_chart`).
+priv fn chart_initialize_radar(mut chart: Chart, chart_type: ChartType) {
+    if chart_type == ChartType.Radar {
+        chart_set_default_marker_type(mut chart, ChartMarkerType.None)
+    }
+
+    chart.chart_group = ChartType.Radar
+    chart.x_axis.major_gridlines.visible = true
+    chart.x_axis.is_category = true
+    chart.y_axis.is_value = true
+    chart.y_axis.major_tick_mark = ChartTickMark.Crossing
+    chart.default_label_position = ChartLabelPosition.Center
+}
+
+/// Inicializa las propiedades específicas según el tipo de gráfico (`chart.c: _chart_initialize`).
+priv fn chart_initialize(mut chart: Chart, chart_type: ChartType) {
+    match chart_type {
+        ChartType.Area | ChartType.AreaStacked | ChartType.AreaStackedPercent => {
+            chart_initialize_area(mut chart, chart_type)
+        },
+        ChartType.Bar | ChartType.BarStacked | ChartType.BarStackedPercent => {
+            chart_initialize_bar(mut chart, chart_type)
+        },
+        ChartType.Column | ChartType.ColumnStacked | ChartType.ColumnStackedPercent => {
+            chart_initialize_column(mut chart, chart_type)
+        },
+        ChartType.Doughnut => {
+            chart_initialize_doughnut(mut chart)
+        },
+        ChartType.Line | ChartType.LineStacked | ChartType.LineStackedPercent => {
+            chart_initialize_line(mut chart, chart_type)
+        },
+        ChartType.Pie => {
+            chart_initialize_pie(mut chart)
+        },
+        ChartType.Scatter | ChartType.ScatterStraight | ChartType.ScatterStraightWithMarkers | ChartType.ScatterSmooth | ChartType.ScatterSmoothWithMarkers => {
+            chart_initialize_scatter(mut chart)
+        },
+        ChartType.Radar | ChartType.RadarWithMarkers | ChartType.RadarFilled => {
+            chart_initialize_radar(mut chart, chart_type)
+        },
+        ChartType.None => {},
+    }
+}
+
+/// Crea un nuevo `Chart` inicializado con todos sus valores por defecto (`chart.c: lxw_chart_new`).
+priv fn chart_new(chart_type: ChartType) -> Chart {
+    let chart = Chart {
+        chart_type: chart_type,
+        subtype: ChartSubtype.None,
+        series_index: 0,
+        x_axis: chart_axis_new(ChartPosition.Bottom, false),
+        y_axis: chart_axis_new(ChartPosition.Left, true),
+        title: chart_title_new(),
+        id: 0,
+        axis_id_1: 0,
+        axis_id_2: 0,
+        axis_id_3: 0,
+        axis_id_4: 0,
+        in_use: false,
+        chart_group: ChartType.None,
+        cat_has_num_fmt: false,
+        is_chartsheet: false,
+        has_horiz_cat_axis: false,
+        has_horiz_val_axis: true,
+        style_id: 2,
+        rotation: 0,
+        hole_size: 50,
+        no_title: false,
+        has_overlap: false,
+        overlap_y1: 0,
+        overlap_y2: 0,
+        gap_y1: LXW_CHART_DEFAULT_GAP,
+        gap_y2: LXW_CHART_DEFAULT_GAP,
+        grouping: ChartGrouping.Clustered,
+        default_cross_between: ChartAxisTickPosition.Default,
+        legend: ChartLegend {
+            font: .None,
+            position: ChartLegendPosition.Right,
+            layout: .None,
+        },
+        delete_series: Vec.new(),
+        default_marker: .None,
+        chartarea_line: .None,
+        chartarea_fill: .None,
+        chartarea_pattern: .None,
+        plotarea_line: .None,
+        plotarea_fill: .None,
+        plotarea_layout: .None,
+        plotarea_pattern: .None,
+        has_drop_lines: false,
+        drop_lines_line: .None,
+        has_high_low_lines: false,
+        high_low_lines_line: .None,
+        series_list: Vec.new(),
+        has_table: false,
+        has_table_vertical: false,
+        has_table_horizontal: false,
+        has_table_outline: false,
+        has_table_legend_keys: false,
+        table_font: .None,
+        show_blanks_as: ChartBlank.AsGap,
+        show_hidden_data: false,
+        has_up_down_bars: false,
+        up_bar_line: .None,
+        down_bar_line: .None,
+        up_bar_fill: .None,
+        down_bar_fill: .None,
+        default_label_position: ChartLabelPosition.Default,
+        is_protected: false,
+    }
+
+    chart_initialize(mut chart, chart_type)
+    chart
+}
+
+/// Normaliza una fórmula de rango de serie quitando el `=` inicial si existe.
+priv fn chart_strip_leading_eq(s: str) -> str {
+    if !s.is_empty() && s.byte(0) == 61 {
+        return s[1..s.len()].clone()
+    }
+    s.clone()
+}
+
+/// Crea y añade una serie inicializada al gráfico (`chart.c: chart_add_series` inicialización).
+/// Devuelve el índice de la serie en `chart.series_list`, o `.None` si falta `categories` en Scatter.
+priv fn chart_add_series_init(
+    mut chart: Chart,
+    categories: Option<str>,
+    values: Option<str>,
+) -> Option<u64> {
+    if chart.chart_group == ChartType.Scatter && values.is_some() && categories.is_none() {
+        return .None
+    }
+
+    let cat_range = series_range_new()
+    if categories is .Some(cat) {
+        cat_range.formula = chart_strip_leading_eq(cat)
+    }
+
+    let val_range = series_range_new()
+    if values is .Some(val) {
+        val_range.formula = chart_strip_leading_eq(val)
+    }
+
+    let smooth = chart.chart_type == ChartType.ScatterSmooth
+        || chart.chart_type == ChartType.ScatterSmoothWithMarkers
+
+    let x_err = series_error_bars_new()
+    x_err.chart_group = chart.chart_group
+    x_err.is_x = true
+
+    let y_err = series_error_bars_new()
+    y_err.chart_group = chart.chart_group
+
+    let series = ChartSeries {
+        categories: cat_range,
+        values: val_range,
+        title: chart_title_new(),
+        line: .None,
+        fill: .None,
+        pattern: .None,
+        marker: .None,
+        points: Vec.new(),
+        data_labels: Vec.new(),
+        smooth: smooth,
+        invert_if_negative: false,
+        has_labels: false,
+        show_labels_value: false,
+        show_labels_category: false,
+        show_labels_name: false,
+        show_labels_leader: false,
+        show_labels_legend: false,
+        show_labels_percent: false,
+        label_position: ChartLabelPosition.Default,
+        label_separator: ChartLabelSeparator.Comma,
+        default_label_position: chart.default_label_position,
+        label_num_format: "",
+        label_font: .None,
+        label_line: .None,
+        label_fill: .None,
+        label_pattern: .None,
+        x_error_bars: x_err,
+        y_error_bars: y_err,
+        has_trendline: false,
+        has_trendline_forecast: false,
+        has_trendline_equation: false,
+        has_trendline_r_squared: false,
+        has_trendline_intercept: false,
+        trendline_type: ChartTrendlineType.Linear,
+        trendline_value: 0,
+        trendline_forward: 0.0,
+        trendline_backward: 0.0,
+        trendline_value_type: 0,
+        trendline_name: "",
+        trendline_line: .None,
+        trendline_intercept: 0.0,
+    }
+
+    let idx = chart.series_list.len()
+    chart.series_list.push(move series)
+    .Some(idx)
+}

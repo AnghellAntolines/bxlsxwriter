@@ -1,0 +1,370 @@
+namespace bxlsxwriter
+
+// Inserción de gráficos en hojas, preparación de cachés y dibujos de gráficos.
+// Portado de `worksheet.c` (11112-11212, 3662-3760), `workbook.c` (839-1059, 1081-1309)
+// y `chart.c` (5321-5395).
+
+/// Opciones de usuario para insertar un gráfico en una hoja (`worksheet.h: struct lxw_chart_options`).
+priv struct ChartOptions {
+    priv x_offset: i32,
+    priv y_offset: i32,
+    priv x_scale: f64,
+    priv y_scale: f64,
+    priv object_position: ObjectPosition,
+    priv description: str,
+    priv decorative: bool,
+}
+
+/// Crea opciones de gráfico por defecto (`480x288`, escala 1).
+priv fn chart_options_default() -> ChartOptions {
+    ChartOptions {
+        x_offset: 0,
+        y_offset: 0,
+        x_scale: 1.0,
+        y_scale: 1.0,
+        object_position: ObjectPosition.Default,
+        description: "",
+        decorative: false,
+    }
+}
+
+/// Referencia a un gráfico insertado en una hoja (`worksheet.h: struct lxw_object_properties` para gráficos).
+priv struct ChartPlacement {
+    priv chart_id: ChartId,
+    priv row: Row,
+    priv col: Col,
+    priv x_offset: i32,
+    priv y_offset: i32,
+    priv x_scale: f64,
+    priv y_scale: f64,
+    priv object_position: ObjectPosition,
+    priv description: str,
+    priv decorative: bool,
+    priv chart_ref_id: u32,
+}
+
+/// Añade un gráfico nuevo al libro (`workbook.c: workbook_add_chart`).
+priv fn workbook_add_chart(mut wb: WorkbookData, chart_type: ChartType) -> ChartId {
+    let idx = wb.charts.len()
+    wb.charts.push(chart_new(chart_type))
+    chart_id_new(idx)
+}
+
+/// Inserta un gráfico en una hoja sin validar el objeto Chart del libro (`worksheet.c: worksheet_insert_chart_opt`).
+priv fn worksheet_insert_chart_opt(
+    mut ws: WorksheetData,
+    chart_id: ChartId,
+    row: Row,
+    col: Col,
+    options: Option<ChartOptions>,
+) -> LxwErrorCode {
+    let opts = match options {
+        .Some(o) => o,
+        .None => chart_options_default(),
+    }
+
+    let x_scale = if opts.x_scale == 0.0 { 1.0 } else { opts.x_scale }
+    let y_scale = if opts.y_scale == 0.0 { 1.0 } else { opts.y_scale }
+
+    ws.chart_data.push(ChartPlacement {
+        chart_id: chart_id,
+        row: row,
+        col: col,
+        x_offset: opts.x_offset,
+        y_offset: opts.y_offset,
+        x_scale: x_scale,
+        y_scale: y_scale,
+        object_position: opts.object_position,
+        description: opts.description.clone(),
+        decorative: opts.decorative,
+        chart_ref_id: 0,
+    })
+    LxwErrorCode.NoError
+}
+
+/// Valida e inserta un gráfico del libro en una hoja (`worksheet.c: worksheet_insert_chart_opt`).
+priv fn workbook_insert_chart_opt(
+    mut wb: WorkbookData,
+    sheet: SheetId,
+    chart_id: ChartId,
+    row: Row,
+    col: Col,
+    options: Option<ChartOptions>,
+) -> LxwErrorCode {
+    let cidx = chart_id_u64(chart_id)
+    if cidx >= wb.charts.len() {
+        return LxwErrorCode.ParameterValidation
+    }
+    if wb.charts[cidx].in_use {
+        return LxwErrorCode.ParameterValidation
+    }
+    if wb.charts[cidx].series_list.is_empty() {
+        return LxwErrorCode.ParameterValidation
+    }
+    for i in 0..wb.charts[cidx].series_list.len() {
+        let series = wb.charts[cidx].series_list[i]
+        if series.values.formula.is_empty() && series.values.sheetname.is_empty() {
+            return LxwErrorCode.ParameterValidation
+        }
+        if wb.charts[cidx].chart_group == ChartType.Scatter
+            && series.categories.formula.is_empty() && series.categories.sheetname.is_empty() {
+            return LxwErrorCode.ParameterValidation
+        }
+    }
+
+    let sidx = sheet_id_u64(sheet)
+    if sidx >= wb.sheets.len() {
+        return LxwErrorCode.WorksheetIndexOutOfRange
+    }
+    let placeholder = SheetRef.Chartsheet(ChartsheetData {
+        name: "",
+        quoted_name: "",
+        index: 0,
+        hidden: false,
+    })
+    let old = wb.sheets.replace(sidx, move placeholder) catch {
+        NotFound {} => return LxwErrorCode.WorksheetIndexOutOfRange,
+    }
+    let err = match move old {
+        SheetRef.Worksheet(ws) => {
+            let err = worksheet_insert_chart_opt(mut ws, chart_id, row, col, options)
+            let _ = wb.sheets.replace(sidx, SheetRef.Worksheet(move ws)) catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            err
+        },
+        SheetRef.Chartsheet(cs) => {
+            let _ = wb.sheets.replace(sidx, SheetRef.Chartsheet(move cs)) catch {
+                NotFound {} => return LxwErrorCode.MemoryMallocFailed,
+            }
+            LxwErrorCode.ParameterValidation
+        },
+    }
+    if err == LxwErrorCode.NoError {
+        wb.charts[cidx].in_use = true
+    }
+    err
+}
+
+/// Busca el texto de una cadena compartida por su índice.
+priv fn sst_text_by_index(wb: WorkbookData, index: u32) -> str {
+    for i in 0..wb.sst.elements.len() {
+        if wb.sst.elements[i].index == index.to_u64() {
+            return wb.sst.elements[i].text.clone()
+        }
+    }
+    ""
+}
+
+/// Rellena la caché de datos de un rango leyendo las celdas de la hoja referenciada
+/// (`workbook.c: _populate_range_data_cache` y `_populate_range_dimensions`).
+priv fn populate_range_cache(mut range: SeriesRange, wb: WorkbookData) {
+    if range.ignore_cache {
+        return
+    }
+    if range.formula.is_empty() && range.sheetname.is_empty() {
+        range.ignore_cache = true
+        return
+    }
+    if range.sheetname.is_empty() {
+        if !chart_parse_range_formula(mut range, range.formula.clone()) {
+            range.ignore_cache = true
+            return
+        }
+    }
+    if range.first_row != range.last_row && range.first_col != range.last_col {
+        range.ignore_cache = true
+        return
+    }
+    let .Some(sid) = workbook_get_worksheet_by_name(wb, range.sheetname) else {
+        range.ignore_cache = true
+        return
+    }
+    let .Some(ws) = workbook_worksheet(wb, sid) else {
+        range.ignore_cache = true
+        return
+    }
+    if ws.optimize {
+        range.ignore_cache = true
+        return
+    }
+
+    range.data_cache.clear()
+    let count: u16 = 0
+    let has_string = false
+    let r: u32 = range.first_row
+    while r <= range.last_row {
+        let c: u16 = range.first_col
+        while c <= range.last_col {
+            if worksheet_find_cell(ws, Row(r), Col(c)) is .Some(cell) {
+                match cell.value {
+                    CellValue.Number(v) => {
+                        range.data_cache.push(SeriesDataPoint {
+                            is_string: false,
+                            number: v,
+                            string: "",
+                            no_data: false,
+                        })
+                    },
+                    CellValue.StringIndex(idx) => {
+                        has_string = true
+                        range.data_cache.push(SeriesDataPoint {
+                            is_string: true,
+                            number: 0.0,
+                            string: sst_text_by_index(wb, idx),
+                            no_data: false,
+                        })
+                    },
+                    CellValue.InlineString(text) => {
+                        has_string = true
+                        range.data_cache.push(SeriesDataPoint {
+                            is_string: true,
+                            number: 0.0,
+                            string: text.clone(),
+                            no_data: false,
+                        })
+                    },
+                    CellValue.Boolean(b) => {
+                        range.data_cache.push(SeriesDataPoint {
+                            is_string: false,
+                            number: if b { 1.0 } else { 0.0 },
+                            string: "",
+                            no_data: false,
+                        })
+                    },
+                    CellValue.Formula { result, .. } => {
+                        range.data_cache.push(SeriesDataPoint {
+                            is_string: false,
+                            number: result,
+                            string: "",
+                            no_data: false,
+                        })
+                    },
+                    _ => {
+                        range.data_cache.push(SeriesDataPoint {
+                            is_string: false,
+                            number: 0.0,
+                            string: "",
+                            no_data: false,
+                        })
+                    },
+                }
+            } else {
+                range.data_cache.push(SeriesDataPoint {
+                    is_string: false,
+                    number: 0.0,
+                    string: "",
+                    no_data: true,
+                })
+            }
+            count += 1
+            if c == range.last_col { break }
+            c += 1
+        }
+        if r == range.last_row { break }
+        r += 1
+    }
+    range.num_data_points = count
+    range.has_string_cache = has_string
+}
+
+/// Rellena las cachés de todos los rangos de un gráfico (`workbook.c: _add_chart_cache_data`).
+priv fn populate_chart_cache(mut chart: Chart, wb: WorkbookData) {
+    populate_range_cache(mut chart.title.range, wb)
+    populate_range_cache(mut chart.x_axis.title.range, wb)
+    populate_range_cache(mut chart.y_axis.title.range, wb)
+    for i in 0..chart.series_list.len() {
+        populate_range_cache(mut chart.series_list[i].categories, wb)
+        populate_range_cache(mut chart.series_list[i].values, wb)
+        populate_range_cache(mut chart.series_list[i].title.range, wb)
+    }
+}
+
+/// Prepara los gráficos del libro: asigna `id` y rellena cachés de datos (`workbook.c: workbook_close`).
+priv fn workbook_prepare_charts(mut wb: WorkbookData) {
+    for j in 0..wb.charts.len() {
+        let placeholder = chart_new(ChartType.None)
+        let old = wb.charts.replace(j, move placeholder) catch {
+            NotFound {} => chart_new(ChartType.None),
+        }
+        let chart = old
+        chart.id = (j + 1).to_u32()
+        populate_chart_cache(mut chart, wb)
+        let _ = wb.charts.replace(j, move chart) catch {
+            NotFound {} => chart_new(ChartType.None),
+        }
+    }
+}
+
+/// Convierte `ObjectPosition` a `DrawingAnchor` para gráficos.
+priv fn chart_object_position_to_anchor(pos: ObjectPosition) -> DrawingAnchor {
+    match pos {
+        ObjectPosition.Default => DrawingAnchor.MoveAndSize,
+        ObjectPosition.MoveAndSize => DrawingAnchor.MoveAndSize,
+        ObjectPosition.MoveDontSize => DrawingAnchor.MoveDontSize,
+        ObjectPosition.DontMoveDontSize => DrawingAnchor.DontMoveDontSize,
+        ObjectPosition.MoveAndSizeAfter => DrawingAnchor.MoveAndSizeAfter,
+    }
+}
+
+/// Prepara el objeto de dibujo de un gráfico y sus relaciones en la hoja
+/// (`worksheet.c: lxw_worksheet_prepare_chart`).
+priv fn worksheet_prepare_chart(
+    mut ws: WorksheetData,
+    chart_ref_id: u32,
+    drawing_id: u32,
+    placement_idx: u64,
+) {
+    if ws.drawing.is_none() {
+        let d = drawing_new()
+        d.embedded = true
+        ws.drawing = .Some(move d)
+        ws.external_drawing_links.push(RelTuple {
+            rel_type: "/drawing",
+            target: "../drawings/drawing${drawing_id}.xml",
+            target_mode: "",
+        })
+    }
+
+    let p = ws.chart_data[placement_idx]
+    let drawing_object = drawing_object_new()
+    drawing_object.anchor = chart_object_position_to_anchor(p.object_position)
+    drawing_object.kind = DrawingType.Chart
+    drawing_object.description = p.description.clone()
+    drawing_object.tip = .None
+    drawing_object.decorative = p.decorative
+
+    let width = 480.0 * p.x_scale
+    let height = 288.0 * p.y_scale
+
+    let temp = image_props_default(p.row, p.col, std.bytes.Bytes.new())
+    temp.width = width
+    temp.height = height
+    temp.x_offset = p.x_offset
+    temp.y_offset = p.y_offset
+    temp.x_scale = 1.0
+    temp.y_scale = 1.0
+    temp.object_position = p.object_position
+
+    worksheet_position_object_emus(ws, temp, mut drawing_object)
+    drawing_object.width = (0.5 + width * 9525.0).to_u32()
+    drawing_object.height = (0.5 + height * 9525.0).to_u32()
+
+    ws.drawing_links.push(RelTuple {
+        rel_type: "/chart",
+        target: "../charts/chart${chart_ref_id}.xml",
+        target_mode: "",
+    })
+    drawing_object.rel_index = ws.drawing_links.len().to_u32()
+    drawing_object.url_rel_index = 0
+    ws.drawing_rel_id = ws.drawing_links.len().to_u32()
+
+    let old_drawing = std.mem.replace(mut ws.drawing, .None)
+    match move old_drawing {
+        .Some(d) => {
+            drawing_add_object(mut d, move drawing_object)
+            ws.drawing = .Some(move d)
+        },
+        .None => {},
+    }
+}

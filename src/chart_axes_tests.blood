@@ -1,0 +1,375 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/chart_axes.blood` (lote F3-13).
+
+fn sample_chart_font(name: str, size: f64, rotation: i32) -> ChartFont {
+    ChartFont {
+        name: name.clone(),
+        size: size,
+        bold: true,
+        italic: false,
+        underline: false,
+        rotation: rotation,
+        color: 0x112233,
+        pitch_family: 0,
+        charset: 0,
+        baseline: 0,
+    }
+}
+
+fn sample_chart_line(color: ColorRgb, width: f64, transparency: u8) -> ChartLine {
+    ChartLine {
+        color: color,
+        none: false,
+        width: width,
+        dash_type: ChartLineDashType.Dash,
+        transparency: transparency,
+    }
+}
+
+fn sample_chart_fill(color: ColorRgb, transparency: u8) -> ChartFill {
+    ChartFill {
+        color: color,
+        none: false,
+        transparency: transparency,
+    }
+}
+
+test "chart_axis_get devuelve ejes X e Y con sus valores por defecto" {
+    let c = chart_new(ChartType.Column)
+    let x = chart_axis_get(c, ChartAxisType.X)
+    let y = chart_axis_get(c, ChartAxisType.Y)
+
+    assert x.axis_position == ChartPosition.Bottom
+    assert !x.major_gridlines.visible
+    assert x.default_num_format == "General"
+    assert x.is_category
+    assert !x.reverse
+
+    assert y.axis_position == ChartPosition.Left
+    assert y.major_gridlines.visible
+    assert y.default_num_format == "General"
+    assert y.is_value
+    assert y.label_position == ChartAxisLabelPosition.NextTo
+}
+
+test "chart_axis_set_name, range, layout, font y num_format" {
+    let c = chart_new(ChartType.Line)
+
+    chart_axis_set_name(mut c.x_axis, "Trimestres")
+    assert c.x_axis.title.name == "Trimestres"
+    assert c.x_axis.title.range.formula == ""
+
+    chart_axis_set_name(mut c.x_axis, r"=Hoja1!$A$1")
+    assert c.x_axis.title.range.formula == r"Hoja1!$A$1"
+
+    chart_axis_set_name_range(mut c.y_axis, "Datos 1", 2, 1)
+    assert c.y_axis.title.range.sheetname == "Datos 1"
+    assert c.y_axis.title.range.first_row == 2
+    assert c.y_axis.title.range.first_col == 1
+    assert c.y_axis.title.range.formula == r"'Datos 1'!$B$3"
+
+    let layout = ChartLayout { x: 0.2, y: 0.8, width: 0.5, height: 0.1, has_inner: true }
+    chart_axis_set_name_layout(mut c.x_axis, layout)
+    if c.x_axis.title.layout is .Some(l) {
+        assert l.x == 0.2
+        assert l.y == 0.8
+        assert l.width == 0.0
+        assert l.height == 0.0
+        assert !l.has_inner
+    } else {
+        assert false
+    }
+
+    chart_axis_set_name_font(mut c.x_axis, sample_chart_font("Calibri", 12.0, -45))
+    if c.x_axis.title.font is .Some(f) {
+        assert f.name == "Calibri"
+        assert f.size == 1200.0
+        assert f.rotation == -2700000
+        assert f.bold
+    } else {
+        assert false
+    }
+
+    chart_axis_set_num_font(mut c.y_axis, sample_chart_font("Arial", 9.0, 0))
+    if c.y_axis.num_font is .Some(nf) {
+        assert nf.name == "Arial"
+        assert nf.size == 900.0
+    } else {
+        assert false
+    }
+
+    chart_axis_set_num_format(mut c.y_axis, "$#,##0.00")
+    assert c.y_axis.num_format == "$#,##0.00"
+}
+
+test "chart_axis line, fill, pattern y gridlines" {
+    let c = chart_new(ChartType.Column)
+
+    chart_axis_set_line(mut c.x_axis, sample_chart_line(0xFF0000, 1.5, 20))
+    if c.x_axis.line is .Some(l) {
+        assert l.color == 0xFF0000
+        assert l.width == 1.5
+        assert l.transparency == 20
+    } else {
+        assert false
+    }
+
+    chart_axis_set_fill(mut c.x_axis, sample_chart_fill(0x00FF00, 150))
+    if c.x_axis.fill is .Some(f) {
+        assert f.color == 0x00FF00
+        assert f.transparency == 0
+    } else {
+        assert false
+    }
+
+    let pat = ChartPattern {
+        fg_color: 0x123456,
+        bg_color: 0,
+        pattern_type: ChartPatternType.Percent20,
+    }
+    chart_axis_set_pattern(mut c.x_axis, pat)
+    if c.x_axis.pattern is .Some(p) {
+        assert p.fg_color == 0x123456
+        assert p.bg_color == 0xFFFFFF
+        assert p.pattern_type == ChartPatternType.Percent20
+    } else {
+        assert false
+    }
+
+    chart_axis_major_gridlines_set_visible(mut c.y_axis, false)
+    assert !c.y_axis.major_gridlines.visible
+    chart_axis_major_gridlines_set_line(mut c.x_axis, sample_chart_line(0xCCCCCC, 0.75, 0))
+    assert c.x_axis.major_gridlines.visible
+    assert c.x_axis.major_gridlines.line.is_some()
+
+    chart_axis_minor_gridlines_set_visible(mut c.y_axis, true)
+    assert c.y_axis.minor_gridlines.visible
+    chart_axis_minor_gridlines_set_line(mut c.x_axis, sample_chart_line(0xEEEEEE, 0.5, 10))
+    assert c.x_axis.minor_gridlines.visible
+    assert c.x_axis.minor_gridlines.line.is_some()
+}
+
+test "chart_axis escalas, log_base, crossing, ticks y display_units" {
+    let c = chart_new(ChartType.Scatter)
+
+    chart_axis_set_reverse(mut c.x_axis)
+    assert c.x_axis.reverse
+
+    chart_axis_set_crossing(mut c.x_axis, 5.5)
+    assert c.x_axis.has_crossing
+    assert c.x_axis.crossing == 5.5
+
+    chart_axis_set_crossing_min(mut c.y_axis)
+    assert c.y_axis.has_crossing
+    assert c.y_axis.crossing_min
+
+    chart_axis_set_crossing_max(mut c.y_axis)
+    assert c.y_axis.crossing_max
+
+    chart_axis_off(mut c.x_axis)
+    assert c.x_axis.hidden
+
+    chart_axis_set_position(mut c.x_axis, ChartAxisTickPosition.OnTick)
+    assert c.x_axis.position_axis == ChartAxisTickPosition.OnTick
+
+    chart_axis_set_label_position(mut c.x_axis, ChartAxisLabelPosition.Low)
+    assert c.x_axis.label_position == ChartAxisLabelPosition.Low
+
+    chart_axis_set_label_align(mut c.x_axis, ChartAxisLabelAlignment.Right)
+    assert c.x_axis.label_align == ChartAxisLabelAlignment.Right
+
+    chart_axis_set_min(mut c.y_axis, 10.0)
+    chart_axis_set_max(mut c.y_axis, 1000.0)
+    assert c.y_axis.has_min
+    assert c.y_axis.min == 10.0
+    assert c.y_axis.has_max
+    assert c.y_axis.max == 1000.0
+
+    chart_axis_set_log_base(mut c.y_axis, 1)
+    assert c.y_axis.log_base == 0
+    chart_axis_set_log_base(mut c.y_axis, 1001)
+    assert c.y_axis.log_base == 0
+    chart_axis_set_log_base(mut c.y_axis, 10)
+    assert c.y_axis.log_base == 10
+
+    chart_axis_set_major_tick_mark(mut c.x_axis, ChartTickMark.Inside)
+    chart_axis_set_minor_tick_mark(mut c.x_axis, ChartTickMark.Outside)
+    assert c.x_axis.major_tick_mark == ChartTickMark.Inside
+    assert c.x_axis.minor_tick_mark == ChartTickMark.Outside
+
+    chart_axis_set_interval_unit(mut c.x_axis, 3)
+    chart_axis_set_interval_tick(mut c.x_axis, 2)
+    assert c.x_axis.interval_unit == 3
+    assert c.x_axis.interval_tick == 2
+
+    chart_axis_set_major_unit(mut c.y_axis, 20.0)
+    chart_axis_set_minor_unit(mut c.y_axis, 5.0)
+    assert c.y_axis.has_major_unit
+    assert c.y_axis.major_unit == 20.0
+    assert c.y_axis.has_minor_unit
+    assert c.y_axis.minor_unit == 5.0
+
+    chart_axis_set_display_units(mut c.y_axis, ChartAxisDisplayUnit.Thousands)
+    assert c.y_axis.display_units == ChartAxisDisplayUnit.Thousands
+    assert c.y_axis.display_units_visible
+    chart_axis_set_display_units_visible(mut c.y_axis, false)
+    assert !c.y_axis.display_units_visible
+}
+
+test "chart_title y chart_legend configuran propiedades y series ocultas" {
+    let c = chart_new(ChartType.Column)
+
+    chart_title_set_name(mut c, "Ventas Anuales")
+    assert c.title.name == "Ventas Anuales"
+
+    chart_title_set_name(mut c, r"=Resumen!$C$2")
+    assert c.title.range.formula == r"Resumen!$C$2"
+
+    chart_title_set_name_range(mut c, "Resumen", 4, 2)
+    assert c.title.range.sheetname == "Resumen"
+    assert c.title.range.formula == r"Resumen!$C$5"
+
+    chart_title_set_name_font(mut c, sample_chart_font("Verdana", 14.0, 0))
+    if c.title.font is .Some(tf) {
+        assert tf.name == "Verdana"
+        assert tf.size == 1400.0
+    } else {
+        assert false
+    }
+
+    chart_title_set_layout(mut c, ChartLayout { x: 0.1, y: 0.05, width: 0.5, height: 0.2, has_inner: false })
+    if c.title.layout is .Some(tl) {
+        assert tl.x == 0.1
+        assert tl.y == 0.05
+        assert tl.width == 0.0
+        assert tl.height == 0.0
+    } else {
+        assert false
+    }
+
+    chart_title_set_overlay(mut c, true)
+    assert c.title.has_overlay
+
+    chart_title_off(mut c)
+    assert c.title.off
+
+    chart_legend_set_position(mut c, ChartLegendPosition.Bottom)
+    assert c.legend.position == ChartLegendPosition.Bottom
+
+    chart_legend_set_layout(mut c, ChartLayout { x: 0.3, y: 0.4, width: 0.2, height: 0.1, has_inner: true })
+    if c.legend.layout is .Some(ll) {
+        assert ll.x == 0.3
+        assert ll.width == 0.2
+        assert !ll.has_inner
+    } else {
+        assert false
+    }
+
+    chart_legend_set_font(mut c, sample_chart_font("Tahoma", 10.0, 0))
+    assert c.legend.font.is_some()
+
+    let empty_del: Vec<i16> = []
+    assert chart_legend_delete_series(mut c, empty_del.view_of()) == LxwErrorCode.NullParameterIgnored
+
+    let neg_first: Vec<i16> = [-1]
+    assert chart_legend_delete_series(mut c, neg_first.view_of()) == LxwErrorCode.NullParameterIgnored
+
+    let del_list: Vec<i16> = [0, 2, -1, 4]
+    assert chart_legend_delete_series(mut c, del_list.view_of()) == LxwErrorCode.NoError
+    assert c.delete_series.len() == 2
+    assert c.delete_series[0] == 0
+    assert c.delete_series[1] == 2
+}
+
+test "chartarea, plotarea y opciones generales del gráfico" {
+    let c = chart_new(ChartType.Line)
+
+    chart_chartarea_set_line(mut c, sample_chart_line(0x010203, 2.0, 5))
+    chart_chartarea_set_fill(mut c, sample_chart_fill(0xFAFAFA, 10))
+    chart_chartarea_set_pattern(mut c, ChartPattern { fg_color: 0x333333, bg_color: 0xFFFFFF, pattern_type: ChartPatternType.SmallGrid })
+    assert c.chartarea_line.is_some()
+    assert c.chartarea_fill.is_some()
+    assert c.chartarea_pattern.is_some()
+
+    chart_plotarea_set_line(mut c, sample_chart_line(0x111111, 1.0, 0))
+    chart_plotarea_set_fill(mut c, sample_chart_fill(0xEFEFEF, 0))
+    chart_plotarea_set_pattern(mut c, ChartPattern { fg_color: 0x444444, bg_color: 0xDDDDDD, pattern_type: ChartPatternType.Weave })
+    chart_plotarea_set_layout(mut c, ChartLayout { x: 0.15, y: 0.15, width: 0.7, height: 0.7, has_inner: false })
+    assert c.plotarea_line.is_some()
+    assert c.plotarea_fill.is_some()
+    assert c.plotarea_pattern.is_some()
+    if c.plotarea_layout is .Some(pl) {
+        assert pl.width == 0.7
+        assert pl.has_inner
+    } else {
+        assert false
+    }
+
+    chart_set_table(mut c)
+    assert c.has_table
+    assert c.has_table_horizontal
+    assert c.has_table_vertical
+    assert c.has_table_outline
+    assert !c.has_table_legend_keys
+
+    chart_set_table_grid(mut c, false, true, false, true)
+    assert !c.has_table_horizontal
+    assert c.has_table_vertical
+    assert !c.has_table_outline
+    assert c.has_table_legend_keys
+
+    chart_set_table_font(mut c, sample_chart_font("Calibri", 8.0, 0))
+    assert c.table_font.is_some()
+
+    chart_set_up_down_bars(mut c)
+    assert c.has_up_down_bars
+
+    chart_set_up_down_bars_format(
+        mut c,
+        .Some(sample_chart_line(0x008000, 1.0, 0)),
+        .Some(sample_chart_fill(0x00FF00, 0)),
+        .None,
+        .Some(sample_chart_fill(0xFF0000, 0)),
+    )
+    assert c.up_bar_line.is_some()
+    assert c.up_bar_fill.is_some()
+    assert c.down_bar_line.is_none()
+    assert c.down_bar_fill.is_some()
+
+    chart_set_drop_lines(mut c, .None)
+    assert c.has_drop_lines
+    assert c.drop_lines_line.is_none()
+
+    chart_set_high_low_lines(mut c, .Some(sample_chart_line(0x222222, 1.25, 0)))
+    assert c.has_high_low_lines
+    assert c.high_low_lines_line.is_some()
+
+    chart_set_series_overlap(mut c, -50)
+    assert c.overlap_y1 == -50
+    chart_set_series_overlap(mut c, 101)
+    assert c.overlap_y1 == -50
+
+    chart_set_series_gap(mut c, 250)
+    assert c.gap_y1 == 250
+    chart_set_series_gap(mut c, 501)
+    assert c.gap_y1 == 250
+
+    chart_show_blanks_as(mut c, ChartBlank.AsConnected)
+    assert c.show_blanks_as == ChartBlank.AsConnected
+
+    chart_show_hidden_data(mut c)
+    assert c.show_hidden_data
+
+    chart_set_rotation(mut c, 90)
+    assert c.rotation == 90
+    chart_set_rotation(mut c, 361)
+    assert c.rotation == 90
+
+    chart_set_hole_size(mut c, 35)
+    assert c.hole_size == 35
+    chart_set_hole_size(mut c, 9)
+    assert c.hole_size == 35
+    chart_set_hole_size(mut c, 91)
+    assert c.hole_size == 35
+}

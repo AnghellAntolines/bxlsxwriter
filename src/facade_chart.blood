@@ -1,0 +1,198 @@
+namespace bxlsxwriter
+
+// Fachada pública de gráficos: especificaciones fluidas y métodos de libro.
+
+/// Tipo de gráfico de la fachada pública.
+@derive(Copy, Eq)
+pub enum ChartKind {
+    Area,
+    AreaStacked,
+    AreaStackedPercent,
+    Bar,
+    BarStacked,
+    BarStackedPercent,
+    Column,
+    ColumnStacked,
+    ColumnStackedPercent,
+    Doughnut,
+    Line,
+    LineStacked,
+    LineStackedPercent,
+    Pie,
+    Scatter,
+    ScatterStraight,
+    ScatterStraightWithMarkers,
+    ScatterSmooth,
+    ScatterSmoothWithMarkers,
+    Radar,
+    RadarWithMarkers,
+    RadarFilled,
+}
+
+/// Especificación fluida de una serie de gráfico.
+pub struct ChartSeriesSpec {
+    priv categories: Option<str>,
+    priv values: Option<str>,
+    priv name: Option<str>,
+}
+
+/// Crea una serie vacía de gráfico.
+pub fn ChartSeriesSpec.new() -> ChartSeriesSpec {
+    ChartSeriesSpec {
+        categories: .None,
+        values: .None,
+        name: .None,
+    }
+}
+
+/// Define el rango de categorías de la serie.
+pub fn ChartSeriesSpec.categories(move spec: ChartSeriesSpec, categories: str) -> ChartSeriesSpec {
+    spec.categories = .Some(categories.clone())
+    spec
+}
+
+/// Define el rango de valores de la serie.
+pub fn ChartSeriesSpec.values(move spec: ChartSeriesSpec, values: str) -> ChartSeriesSpec {
+    spec.values = .Some(values.clone())
+    spec
+}
+
+/// Define el nombre visible de la serie.
+pub fn ChartSeriesSpec.name(move spec: ChartSeriesSpec, name: str) -> ChartSeriesSpec {
+    spec.name = .Some(name.clone())
+    spec
+}
+
+/// Especificación fluida de un gráfico.
+pub struct ChartSpec {
+    priv kind: ChartKind,
+    priv title: Option<str>,
+    priv style_id: Option<u8>,
+    priv series: Vec<ChartSeriesSpec>,
+}
+
+/// Crea la especificación de un gráfico del tipo indicado.
+pub fn ChartSpec.new(kind: ChartKind) -> ChartSpec {
+    ChartSpec {
+        kind: kind,
+        title: .None,
+        style_id: .None,
+        series: Vec.new<ChartSeriesSpec>(),
+    }
+}
+
+/// Define el título del gráfico.
+pub fn ChartSpec.title(move spec: ChartSpec, title: str) -> ChartSpec {
+    spec.title = .Some(title.clone())
+    spec
+}
+
+/// Define el estilo integrado de Excel (`1..=48`).
+pub fn ChartSpec.style(move spec: ChartSpec, style_id: u8) -> ChartSpec {
+    spec.style_id = .Some(style_id)
+    spec
+}
+
+/// Añade una serie al gráfico.
+pub fn ChartSpec.series(move spec: ChartSpec, move serie: ChartSeriesSpec) -> ChartSpec {
+    spec.series.push(move serie)
+    spec
+}
+
+/// Convierte el tipo público en el tipo interno.
+priv fn chart_kind_to_core(kind: ChartKind) -> ChartType {
+    match kind {
+        ChartKind.Area => ChartType.Area,
+        ChartKind.AreaStacked => ChartType.AreaStacked,
+        ChartKind.AreaStackedPercent => ChartType.AreaStackedPercent,
+        ChartKind.Bar => ChartType.Bar,
+        ChartKind.BarStacked => ChartType.BarStacked,
+        ChartKind.BarStackedPercent => ChartType.BarStackedPercent,
+        ChartKind.Column => ChartType.Column,
+        ChartKind.ColumnStacked => ChartType.ColumnStacked,
+        ChartKind.ColumnStackedPercent => ChartType.ColumnStackedPercent,
+        ChartKind.Doughnut => ChartType.Doughnut,
+        ChartKind.Line => ChartType.Line,
+        ChartKind.LineStacked => ChartType.LineStacked,
+        ChartKind.LineStackedPercent => ChartType.LineStackedPercent,
+        ChartKind.Pie => ChartType.Pie,
+        ChartKind.Scatter => ChartType.Scatter,
+        ChartKind.ScatterStraight => ChartType.ScatterStraight,
+        ChartKind.ScatterStraightWithMarkers => ChartType.ScatterStraightWithMarkers,
+        ChartKind.ScatterSmooth => ChartType.ScatterSmooth,
+        ChartKind.ScatterSmoothWithMarkers => ChartType.ScatterSmoothWithMarkers,
+        ChartKind.Radar => ChartType.Radar,
+        ChartKind.RadarWithMarkers => ChartType.RadarWithMarkers,
+        ChartKind.RadarFilled => ChartType.RadarFilled,
+    }
+}
+
+/// Configura un gráfico interno a partir de su `ChartSpec`.
+priv fn configure_chart_from_spec(mut chart: Chart, spec: view ChartSpec) {
+    if spec.title is .Some(t) {
+        chart.title.name = t.clone()
+    }
+    if spec.style_id is .Some(s) {
+        chart_set_style(mut chart, s)
+    }
+    for i in 0..spec.series.len() {
+        if spec.series.get_view(i) is .Some(s) {
+            let cats: Option<str> = match s.categories {
+                .Some(c) => .Some(c.clone()),
+                .None => .None,
+            }
+            let vals: Option<str> = match s.values {
+                .Some(v) => .Some(v.clone()),
+                .None => .None,
+            }
+            if chart_add_series(mut chart, cats, vals) is .Some(idx) {
+                if s.name is .Some(n) {
+                    let name_owned = n.clone()
+                    chart_series_set_name(mut chart.series_list[idx], name_owned)
+                }
+            }
+        }
+    }
+}
+
+/// Añade un gráfico al libro a partir de una `ChartSpec`.
+pub fn Workbook.add_chart(mut wb: Workbook, spec: ChartSpec) -> ChartId {
+    let id = workbook_add_chart(mut wb.inner, chart_kind_to_core(spec.kind))
+    let idx = chart_id_u64(id)
+    let placeholder = chart_new(ChartType.None)
+    let old = wb.inner.charts.replace(idx, move placeholder) catch {
+        NotFound {} => return id,
+    }
+    let chart = old
+    configure_chart_from_spec(mut chart, spec)
+    let _ = wb.inner.charts.replace(idx, move chart) catch {
+        NotFound {} => return id,
+    }
+    id
+}
+
+/// Inserta un gráfico en una hoja en la celda `(row, col)`.
+pub fn Workbook.insert_chart(
+    mut wb: Workbook,
+    sheet: SheetId,
+    chart: ChartId,
+    row: u64,
+    col: u64,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let err = workbook_insert_chart_opt(mut wb.inner, sheet, chart, r, c, .None)
+    check_lxw_error(err, "Error al insertar gráfico en (${row}, ${col})")?
+}
+
+/// Inserta un gráfico en una hoja en la celda indicada en notación `A1`.
+pub fn Workbook.insert_chart_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    chart: ChartId,
+    a1: str,
+) fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    let err = workbook_insert_chart_opt(mut wb.inner, sheet, chart, r, c, .None)
+    check_lxw_error(err, "Error al insertar gráfico en '${a1}'")?
+}

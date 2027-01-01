@@ -1,0 +1,24 @@
+namespace bxlsxwriter
+
+test "facade chart column basico" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    wb.write_number_a1(ws, "A1", 1.0, .None)?
+    wb.write_number_a1(ws, "A2", 2.0, .None)?
+    wb.write_number_a1(ws, "B1", 3.0, .None)?
+    wb.write_number_a1(ws, "B2", 4.0, .None)?
+
+    let chart = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Ventas")
+            .series(
+                ChartSeriesSpec.new()
+                    .categories("=Datos!$$A$$1:$$A$$2")
+                    .values("=Datos!$$B$$1:$$B$$2")
+                    .name("Serie1"),
+            ),
+    )
+    wb.insert_chart_a1(ws, chart, "D2")?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 2000
+}

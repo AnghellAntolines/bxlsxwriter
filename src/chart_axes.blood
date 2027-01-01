@@ -1,0 +1,414 @@
+namespace bxlsxwriter
+
+// API interna de ejes y propiedades de gráfico (`chart.c`, líneas 6169-7051, lote F3-13).
+// Portado directo desde `upstream/libxlsxwriter/src/chart.c`.
+
+/// Aplica un nombre literal o fórmula (`=...`) sobre un `ChartTitle`.
+priv fn chart_title_apply_name(mut title: ChartTitle, name: str) {
+    if !name.is_empty() && name.byte(0) == 61 {
+        title.range.formula = name[1..name.len()].clone()
+    } else {
+        title.name = name.clone()
+    }
+}
+
+/// Normaliza una línea opcional para propiedades de barras/líneas auxiliares.
+priv fn chart_convert_opt_line(line: Option<ChartLine>) -> Option<ChartLine> {
+    match line {
+        .Some(l) => .Some(chart_convert_line_args(l)),
+        .None => .None,
+    }
+}
+
+/// Normaliza un relleno opcional para barras arriba/abajo.
+priv fn chart_convert_opt_fill(fill: Option<ChartFill>) -> Option<ChartFill> {
+    match fill {
+        .Some(f) => .Some(chart_convert_fill_args(f)),
+        .None => .None,
+    }
+}
+
+/// Obtiene una vista de solo lectura del eje X o Y del gráfico (`chart.c: chart_axis_get`).
+priv fn chart_axis_get(chart: Chart, axis_type: ChartAxisType) -> view ChartAxis {
+    match axis_type {
+        ChartAxisType.X => chart.x_axis,
+        ChartAxisType.Y => chart.y_axis,
+    }
+}
+
+/// Establece el título o fórmula del eje (`chart.c: chart_axis_set_name`).
+priv fn chart_axis_set_name(mut axis: ChartAxis, name: str) {
+    chart_title_apply_name(mut axis.title, name)
+}
+
+/// Establece el título del eje mediante una referencia de celda (`chart.c: chart_axis_set_name_range`).
+priv fn chart_axis_set_name_range(mut axis: ChartAxis, sheetname: str, row: Row, col: Col) {
+    if sheetname.is_empty() {
+        return
+    }
+    chart_set_range(mut axis.title.range, sheetname, row, col, row, col)
+}
+
+/// Establece el diseño manual del título del eje (`chart.c: chart_axis_set_name_layout`).
+priv fn chart_axis_set_name_layout(mut axis: ChartAxis, layout: ChartLayout) {
+    axis.title.layout = .Some(chart_convert_layout_args(layout, ChartLayoutType.AxisName))
+}
+
+/// Establece la fuente del título del eje (`chart.c: chart_axis_set_name_font`).
+priv fn chart_axis_set_name_font(mut axis: ChartAxis, font: ChartFont) {
+    axis.title.font = .Some(chart_convert_font_args(font))
+}
+
+/// Establece la fuente de las etiquetas numéricas del eje (`chart.c: chart_axis_set_num_font`).
+priv fn chart_axis_set_num_font(mut axis: ChartAxis, font: ChartFont) {
+    axis.num_font = .Some(chart_convert_font_args(font))
+}
+
+/// Establece el formato numérico del eje (`chart.c: chart_axis_set_num_format`).
+priv fn chart_axis_set_num_format(mut axis: ChartAxis, num_format: str) {
+    axis.num_format = num_format.clone()
+}
+
+/// Establece el estilo de línea del eje (`chart.c: chart_axis_set_line`).
+priv fn chart_axis_set_line(mut axis: ChartAxis, line: ChartLine) {
+    axis.line = .Some(chart_convert_line_args(line))
+}
+
+/// Establece el relleno sólido del eje (`chart.c: chart_axis_set_fill`).
+priv fn chart_axis_set_fill(mut axis: ChartAxis, fill: ChartFill) {
+    axis.fill = .Some(chart_convert_fill_args(fill))
+}
+
+/// Establece el patrón de relleno del eje (`chart.c: chart_axis_set_pattern`).
+priv fn chart_axis_set_pattern(mut axis: ChartAxis, pattern: ChartPattern) {
+    axis.pattern = chart_convert_pattern_args(pattern)
+}
+
+/// Invierte el orden de los valores o categorías del eje (`chart.c: chart_axis_set_reverse`).
+priv fn chart_axis_set_reverse(mut axis: ChartAxis) {
+    axis.reverse = true
+}
+
+/// Establece el punto de cruce del eje perpendicular (`chart.c: chart_axis_set_crossing`).
+priv fn chart_axis_set_crossing(mut axis: ChartAxis, value: f64) {
+    axis.has_crossing = true
+    axis.crossing = value
+}
+
+/// Fija el cruce del eje en su valor mínimo posible (`chart.c: chart_axis_set_crossing_min`).
+priv fn chart_axis_set_crossing_min(mut axis: ChartAxis) {
+    axis.has_crossing = true
+    axis.crossing_min = true
+}
+
+/// Fija el cruce del eje en su valor máximo posible (`chart.c: chart_axis_set_crossing_max`).
+priv fn chart_axis_set_crossing_max(mut axis: ChartAxis) {
+    axis.has_crossing = true
+    axis.crossing_max = true
+}
+
+/// Oculta el eje (`chart.c: chart_axis_off`).
+priv fn chart_axis_off(mut axis: ChartAxis) {
+    axis.hidden = true
+}
+
+/// Establece la posición del eje de categorías respecto a las marcas (`chart.c: chart_axis_set_position`).
+priv fn chart_axis_set_position(mut axis: ChartAxis, position: ChartAxisTickPosition) {
+    axis.position_axis = position
+}
+
+/// Establece la posición de las etiquetas del eje (`chart.c: chart_axis_set_label_position`).
+priv fn chart_axis_set_label_position(mut axis: ChartAxis, position: ChartAxisLabelPosition) {
+    axis.label_position = position
+}
+
+/// Establece el valor mínimo de escala del eje (`chart.c: chart_axis_set_min`).
+priv fn chart_axis_set_min(mut axis: ChartAxis, min: f64) {
+    axis.min = min
+    axis.has_min = true
+}
+
+/// Establece el valor máximo de escala del eje (`chart.c: chart_axis_set_max`).
+priv fn chart_axis_set_max(mut axis: ChartAxis, max: f64) {
+    axis.max = max
+    axis.has_max = true
+}
+
+/// Establece la base logarítmica del eje en el rango válido 2..=1000 (`chart.c: chart_axis_set_log_base`).
+priv fn chart_axis_set_log_base(mut axis: ChartAxis, log_base: u16) {
+    if log_base >= 2 && log_base <= 1000 {
+        axis.log_base = log_base
+    }
+}
+
+/// Establece el tipo de marca de graduación mayor (`chart.c: chart_axis_set_major_tick_mark`).
+priv fn chart_axis_set_major_tick_mark(mut axis: ChartAxis, tick_type: ChartTickMark) {
+    axis.major_tick_mark = tick_type
+}
+
+/// Establece el tipo de marca de graduación menor (`chart.c: chart_axis_set_minor_tick_mark`).
+priv fn chart_axis_set_minor_tick_mark(mut axis: ChartAxis, tick_type: ChartTickMark) {
+    axis.minor_tick_mark = tick_type
+}
+
+/// Establece el intervalo entre etiquetas en un eje de categorías (`chart.c: chart_axis_set_interval_unit`).
+priv fn chart_axis_set_interval_unit(mut axis: ChartAxis, unit: u16) {
+    axis.interval_unit = unit
+}
+
+/// Establece el intervalo entre marcas en un eje de categorías (`chart.c: chart_axis_set_interval_tick`).
+priv fn chart_axis_set_interval_tick(mut axis: ChartAxis, unit: u16) {
+    axis.interval_tick = unit
+}
+
+/// Establece la unidad mayor en un eje de valores (`chart.c: chart_axis_set_major_unit`).
+priv fn chart_axis_set_major_unit(mut axis: ChartAxis, unit: f64) {
+    axis.has_major_unit = true
+    axis.major_unit = unit
+}
+
+/// Establece la unidad menor en un eje de valores (`chart.c: chart_axis_set_minor_unit`).
+priv fn chart_axis_set_minor_unit(mut axis: ChartAxis, unit: f64) {
+    axis.has_minor_unit = true
+    axis.minor_unit = unit
+}
+
+/// Establece las unidades de visualización de un eje de valores (`chart.c: chart_axis_set_display_units`).
+priv fn chart_axis_set_display_units(mut axis: ChartAxis, units: ChartAxisDisplayUnit) {
+    axis.display_units = units
+    axis.display_units_visible = true
+}
+
+/// Muestra u oculta la etiqueta de unidades de visualización (`chart.c: chart_axis_set_display_units_visible`).
+priv fn chart_axis_set_display_units_visible(mut axis: ChartAxis, visible: bool) {
+    axis.display_units_visible = visible
+}
+
+/// Activa o desactiva las líneas de cuadrícula mayores (`chart.c: chart_axis_major_gridlines_set_visible`).
+priv fn chart_axis_major_gridlines_set_visible(mut axis: ChartAxis, visible: bool) {
+    axis.major_gridlines.visible = visible
+}
+
+/// Establece el estilo de línea de las cuadrículas mayores y las hace visibles (`chart.c: chart_axis_major_gridlines_set_line`).
+priv fn chart_axis_major_gridlines_set_line(mut axis: ChartAxis, line: ChartLine) {
+    axis.major_gridlines.line = .Some(chart_convert_line_args(line))
+    axis.major_gridlines.visible = true
+}
+
+/// Activa o desactiva las líneas de cuadrícula menores (`chart.c: chart_axis_minor_gridlines_set_visible`).
+priv fn chart_axis_minor_gridlines_set_visible(mut axis: ChartAxis, visible: bool) {
+    axis.minor_gridlines.visible = visible
+}
+
+/// Establece el estilo de línea de las cuadrículas menores y las hace visibles (`chart.c: chart_axis_minor_gridlines_set_line`).
+priv fn chart_axis_minor_gridlines_set_line(mut axis: ChartAxis, line: ChartLine) {
+    axis.minor_gridlines.line = .Some(chart_convert_line_args(line))
+    axis.minor_gridlines.visible = true
+}
+
+/// Establece la alineación de las etiquetas del eje (`chart.c: chart_axis_set_label_align`).
+priv fn chart_axis_set_label_align(mut axis: ChartAxis, align: ChartAxisLabelAlignment) {
+    axis.label_align = align
+}
+
+/// Establece el título principal o fórmula (`=...`) del gráfico (`chart.c: chart_title_set_name`).
+priv fn chart_title_set_name(mut chart: Chart, name: str) {
+    chart_title_apply_name(mut chart.title, name)
+}
+
+/// Establece el título del gráfico mediante una referencia de celda (`chart.c: chart_title_set_name_range`).
+priv fn chart_title_set_name_range(mut chart: Chart, sheetname: str, row: Row, col: Col) {
+    if sheetname.is_empty() {
+        return
+    }
+    chart_set_range(mut chart.title.range, sheetname, row, col, row, col)
+}
+
+/// Establece la fuente del título del gráfico (`chart.c: chart_title_set_name_font`).
+priv fn chart_title_set_name_font(mut chart: Chart, font: ChartFont) {
+    chart.title.font = .Some(chart_convert_font_args(font))
+}
+
+/// Desactiva el título del gráfico (`chart.c: chart_title_off`).
+priv fn chart_title_off(mut chart: Chart) {
+    chart.title.off = true
+}
+
+/// Establece el diseño manual del título del gráfico (`chart.c: chart_title_set_layout`).
+priv fn chart_title_set_layout(mut chart: Chart, layout: ChartLayout) {
+    chart.title.layout = .Some(chart_convert_layout_args(layout, ChartLayoutType.Title))
+}
+
+/// Superpone o no el título sobre el área del gráfico (`chart.c: chart_title_set_overlay`).
+priv fn chart_title_set_overlay(mut chart: Chart, overlay: bool) {
+    chart.title.has_overlay = overlay
+}
+
+/// Establece la posición de la leyenda (`chart.c: chart_legend_set_position`).
+priv fn chart_legend_set_position(mut chart: Chart, position: ChartLegendPosition) {
+    chart.legend.position = position
+}
+
+/// Establece el diseño manual de la leyenda (`chart.c: chart_legend_set_layout`).
+priv fn chart_legend_set_layout(mut chart: Chart, layout: ChartLayout) {
+    chart.legend.layout = .Some(chart_convert_layout_args(layout, ChartLayoutType.Legend))
+}
+
+/// Establece la fuente de la leyenda (`chart.c: chart_legend_set_font`).
+priv fn chart_legend_set_font(mut chart: Chart, font: ChartFont) {
+    chart.legend.font = .Some(chart_convert_font_args(font))
+}
+
+/// Oculta una o más series de la leyenda aceptando centinela negativo o longitud acotada (`chart.c: chart_legend_delete_series`).
+priv fn chart_legend_delete_series(mut chart: Chart, delete_series: [i16]) -> LxwErrorCode {
+    let count: u64 = 0
+    while count < delete_series.len() && delete_series[count] >= 0 && count < 255 {
+        count += 1
+    }
+
+    if count == 0 {
+        return LxwErrorCode.NullParameterIgnored
+    }
+
+    chart.delete_series.clear()
+    for i in 0..count {
+        chart.delete_series.push(delete_series[i])
+    }
+
+    LxwErrorCode.NoError
+}
+
+/// Establece la línea del área exterior del gráfico (`chart.c: chart_chartarea_set_line`).
+priv fn chart_chartarea_set_line(mut chart: Chart, line: ChartLine) {
+    chart.chartarea_line = .Some(chart_convert_line_args(line))
+}
+
+/// Establece el relleno sólido del área exterior del gráfico (`chart.c: chart_chartarea_set_fill`).
+priv fn chart_chartarea_set_fill(mut chart: Chart, fill: ChartFill) {
+    chart.chartarea_fill = .Some(chart_convert_fill_args(fill))
+}
+
+/// Establece el patrón de relleno del área exterior del gráfico (`chart.c: chart_chartarea_set_pattern`).
+priv fn chart_chartarea_set_pattern(mut chart: Chart, pattern: ChartPattern) {
+    chart.chartarea_pattern = chart_convert_pattern_args(pattern)
+}
+
+/// Establece la línea del área de trazado (`chart.c: chart_plotarea_set_line`).
+priv fn chart_plotarea_set_line(mut chart: Chart, line: ChartLine) {
+    chart.plotarea_line = .Some(chart_convert_line_args(line))
+}
+
+/// Establece el relleno sólido del área de trazado (`chart.c: chart_plotarea_set_fill`).
+priv fn chart_plotarea_set_fill(mut chart: Chart, fill: ChartFill) {
+    chart.plotarea_fill = .Some(chart_convert_fill_args(fill))
+}
+
+/// Establece el patrón de relleno del área de trazado (`chart.c: chart_plotarea_set_pattern`).
+priv fn chart_plotarea_set_pattern(mut chart: Chart, pattern: ChartPattern) {
+    chart.plotarea_pattern = chart_convert_pattern_args(pattern)
+}
+
+/// Establece el diseño manual del área de trazado (`chart.c: chart_plotarea_set_layout`).
+priv fn chart_plotarea_set_layout(mut chart: Chart, layout: ChartLayout) {
+    chart.plotarea_layout = .Some(chart_convert_layout_args(layout, ChartLayoutType.Plotarea))
+}
+
+/// Activa la tabla de datos con cuadrícula por defecto (`chart.c: chart_set_table`).
+priv fn chart_set_table(mut chart: Chart) {
+    chart.has_table = true
+    chart.has_table_horizontal = true
+    chart.has_table_vertical = true
+    chart.has_table_outline = true
+    chart.has_table_legend_keys = false
+}
+
+/// Activa y configura las líneas de la tabla de datos (`chart.c: chart_set_table_grid`).
+priv fn chart_set_table_grid(
+    mut chart: Chart,
+    horizontal: bool,
+    vertical: bool,
+    outline: bool,
+    legend_keys: bool,
+) {
+    chart.has_table = true
+    chart.has_table_horizontal = horizontal
+    chart.has_table_vertical = vertical
+    chart.has_table_outline = outline
+    chart.has_table_legend_keys = legend_keys
+}
+
+/// Activa la tabla de datos y establece su fuente (`chart.c: chart_set_table_font`).
+priv fn chart_set_table_font(mut chart: Chart, font: ChartFont) {
+    chart.has_table = true
+    chart.table_font = .Some(chart_convert_font_args(font))
+}
+
+/// Activa las barras de subida/bajada (`chart.c: chart_set_up_down_bars`).
+priv fn chart_set_up_down_bars(mut chart: Chart) {
+    chart.has_up_down_bars = true
+}
+
+/// Activa las barras de subida/bajada con formato personalizado (`chart.c: chart_set_up_down_bars_format`).
+priv fn chart_set_up_down_bars_format(
+    mut chart: Chart,
+    up_bar_line: Option<ChartLine>,
+    up_bar_fill: Option<ChartFill>,
+    down_bar_line: Option<ChartLine>,
+    down_bar_fill: Option<ChartFill>,
+) {
+    chart.has_up_down_bars = true
+    chart.up_bar_line = chart_convert_opt_line(up_bar_line)
+    chart.up_bar_fill = chart_convert_opt_fill(up_bar_fill)
+    chart.down_bar_line = chart_convert_opt_line(down_bar_line)
+    chart.down_bar_fill = chart_convert_opt_fill(down_bar_fill)
+}
+
+/// Activa las líneas de caída con estilo opcional (`chart.c: chart_set_drop_lines`).
+priv fn chart_set_drop_lines(mut chart: Chart, line: Option<ChartLine>) {
+    chart.has_drop_lines = true
+    chart.drop_lines_line = chart_convert_opt_line(line)
+}
+
+/// Activa las líneas de máximo-mínimo con estilo opcional (`chart.c: chart_set_high_low_lines`).
+priv fn chart_set_high_low_lines(mut chart: Chart, line: Option<ChartLine>) {
+    chart.has_high_low_lines = true
+    chart.high_low_lines_line = chart_convert_opt_line(line)
+}
+
+/// Establece el solapamiento entre series en gráficos de barras/columnas (-100..=100) (`chart.c: chart_set_series_overlap`).
+priv fn chart_set_series_overlap(mut chart: Chart, overlap: i8) {
+    if overlap >= -100 && overlap <= 100 {
+        chart.overlap_y1 = overlap
+    }
+}
+
+/// Configura cómo se muestran las celdas vacías (`chart.c: chart_show_blanks_as`).
+priv fn chart_show_blanks_as(mut chart: Chart, option: ChartBlank) {
+    chart.show_blanks_as = option
+}
+
+/// Muestra datos de filas o columnas ocultas en el gráfico (`chart.c: chart_show_hidden_data`).
+priv fn chart_show_hidden_data(mut chart: Chart) {
+    chart.show_hidden_data = true
+}
+
+/// Establece la separación entre series en gráficos de barras/columnas (0..=500) (`chart.c: chart_set_series_gap`).
+priv fn chart_set_series_gap(mut chart: Chart, gap: u16) {
+    if gap <= 500 {
+        chart.gap_y1 = gap
+    }
+}
+
+/// Establece el ángulo de rotación del primer sector en gráficos circulares/anillo (0..=360) (`chart.c: chart_set_rotation`).
+priv fn chart_set_rotation(mut chart: Chart, rotation: u16) {
+    if rotation <= 360 {
+        chart.rotation = rotation
+    }
+}
+
+/// Establece el tamaño del agujero central en gráficos de anillo (10..=90) (`chart.c: chart_set_hole_size`).
+priv fn chart_set_hole_size(mut chart: Chart, size: u8) {
+    if size >= 10 && size <= 90 {
+        chart.hole_size = size.to_u16()
+    }
+}

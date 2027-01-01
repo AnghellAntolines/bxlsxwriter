@@ -138,6 +138,7 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
     workbook_prepare_format_properties(mut wb)
     workbook_prepare_defined_names(mut wb)
     workbook_prepare_tables(mut wb)
+    workbook_prepare_charts(mut wb)
     workbook_prepare_drawings(mut wb)
     workbook_prepare_vml(mut wb)
 
@@ -214,6 +215,21 @@ priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
         content_types_add_drawing_name(
             mut ct,
             "/xl/drawings/drawing${drawing_idx}.xml",
+        )
+    }
+
+    let chart_count: u32 = 0
+    for i in 0..wb.sheets.len() {
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                chart_count += ws.chart_data.len().to_u32()
+            }
+        }
+    }
+    for chart_idx in 1..=chart_count {
+        content_types_add_chart_name(
+            mut ct,
+            "/xl/charts/chart${chart_idx}.xml",
         )
     }
 
@@ -704,6 +720,48 @@ priv fn write_app_file(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode 
     zip_add_or_fail(mut z, "docProps/app.xml", bytes.view_of())?
 }
 
+/// Genera y agrega los archivos `xl/charts/chartN.xml` al paquete ZIP (`packager.c: _write_chart_files`).
+priv fn write_chart_files(mut z: ZipWriter, mut wb: WorkbookData) fails { LxwErrorCode } {
+    let chart_index: u32 = 1
+
+    for i in 0..wb.sheets.len() {
+        let .Some(sr) = wb.sheets.get_view(i) else { continue }
+        if sr is SheetRef.Chartsheet(_) {
+            continue
+        }
+        // Recolectar ChartId en orden de inserción
+        let chart_ids = Vec.new<ChartId>()
+        if wb.sheets.get_view(i) is .Some(sheet_ref) {
+            if sheet_ref is SheetRef.Worksheet(ws) {
+                for j in 0..ws.chart_data.len() {
+                    chart_ids.push(ws.chart_data[j].chart_id)
+                }
+            }
+        }
+        for j in 0..chart_ids.len() {
+            let cidx = chart_id_u64(chart_ids[j])
+            if cidx >= wb.charts.len() {
+                continue
+            }
+            let placeholder = chart_new(ChartType.None)
+            let old = wb.charts.replace(cidx, move placeholder) catch {
+                NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
+            }
+            let chart = old
+            let bytes = chart_assemble_xml_file(mut chart)
+            let _ = wb.charts.replace(cidx, move chart) catch {
+                NotFound {} => fail LxwErrorCode.MemoryMallocFailed,
+            }
+            zip_add_or_fail(
+                mut z,
+                "xl/charts/chart${chart_index}.xml",
+                bytes.view_of(),
+            )?
+            chart_index += 1
+        }
+    }
+}
+
 /// Genera y agrega los archivos `xl/drawings/drawingN.xml` al paquete ZIP (`packager.c: _write_drawing_files`).
 priv fn write_drawing_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
     let drawing_index: u32 = 1
@@ -798,6 +856,7 @@ priv fn workbook_package(mut wb: WorkbookData) -> std.bytes.Bytes fails { LxwErr
     write_workbook_rels_file(mut z, wb)?
     write_worksheet_files(mut z, mut wb)?
     write_workbook_file(mut z, mut wb)?
+    write_chart_files(mut z, mut wb)?
     write_drawing_files(mut z, wb)?
     write_shared_strings_file(mut z, wb)?
     write_custom_file(mut z, wb)?

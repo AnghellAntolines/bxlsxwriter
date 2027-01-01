@@ -1,0 +1,363 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias internas para `src/chart_series.blood` (lote F3-12).
+
+test "chart_add_series y chart_set_style configuran series y estilo" {
+    let chart = chart_new(ChartType.Column)
+    chart_set_style(mut chart, 37)
+    assert chart.style_id == 37
+
+    chart_set_style(mut chart, 0)
+    assert chart.style_id == 2
+    chart_set_style(mut chart, 49)
+    assert chart.style_id == 2
+
+    let idx = chart_add_series(
+        mut chart,
+        .Some(r"=Sheet1!$A$2:$A$7"),
+        .Some(r"=Sheet1!$B$2:$B$7"),
+    )
+    assert idx == .Some(0)
+    assert chart.series_list.len() == 1
+    assert chart.series_list[0].categories.formula == r"Sheet1!$A$2:$A$7"
+    assert chart.series_list[0].categories.sheetname == "Sheet1"
+    assert chart.series_list[0].categories.first_row == 1
+    assert chart.series_list[0].categories.last_row == 6
+    assert chart.series_list[0].values.formula == r"Sheet1!$B$2:$B$7"
+    assert chart.series_list[0].values.first_col == 1
+
+    let scatter = chart_new(ChartType.Scatter)
+    assert chart_add_series(mut scatter, .None, .Some(r"=Sheet1!$B$2:$B$7")).is_none()
+}
+
+test "chart_series_set_name, name_range, categories y values" {
+    let chart = chart_new(ChartType.Line)
+    let _ = chart_add_series(mut chart, .None, .None)
+
+    chart_series_set_name(mut chart.series_list[0], "Ventas 2026")
+    assert chart.series_list[0].title.name == "Ventas 2026"
+
+    chart_series_set_name(mut chart.series_list[0], r"=Hoja1!$C$1")
+    assert chart.series_list[0].title.range.formula == r"Hoja1!$C$1"
+    assert chart.series_list[0].title.range.sheetname == "Hoja1"
+    assert chart.series_list[0].title.range.first_row == 0
+    assert chart.series_list[0].title.range.first_col == 2
+
+    chart_series_set_name_range(mut chart.series_list[0], "Resumen", 3, 4)
+    assert chart.series_list[0].title.range.sheetname == "Resumen"
+    assert chart.series_list[0].title.range.formula == r"Resumen!$E$4"
+
+    chart_series_set_categories(mut chart.series_list[0], "Datos", 1, 0, 5, 0)
+    assert chart.series_list[0].categories.formula == r"Datos!$A$2:$A$6"
+
+    chart_series_set_values(mut chart.series_list[0], "Datos", 1, 1, 5, 1)
+    assert chart.series_list[0].values.formula == r"Datos!$B$2:$B$6"
+}
+
+test "chart_series estilos de linea, relleno, patron, invert_if_negative y smooth" {
+    let chart = chart_new(ChartType.Column)
+    let _ = chart_add_series(mut chart, .None, .Some(r"=Sheet1!$A$1:$A$5"))
+
+    let line = ChartLine {
+        color: 0xFF0000,
+        none: false,
+        width: 2.25,
+        dash_type: ChartLineDashType.Dash,
+        transparency: 25,
+    }
+    chart_series_set_line(mut chart.series_list[0], .Some(line))
+    assert chart.series_list[0].line is .Some(l) && l.color == 0xFF0000 && l.width == 2.25
+
+    let fill = ChartFill {
+        color: 0x00FF00,
+        none: false,
+        transparency: 150,
+    }
+    chart_series_set_fill(mut chart.series_list[0], .Some(fill))
+    assert chart.series_list[0].fill is .Some(f) && f.color == 0x00FF00 && f.transparency == 0
+
+    let pattern = ChartPattern {
+        fg_color: 0x112233,
+        bg_color: 0,
+        pattern_type: ChartPatternType.Percent25,
+    }
+    chart_series_set_pattern(mut chart.series_list[0], .Some(pattern))
+    assert chart.series_list[0].pattern is .Some(p) && p.bg_color == 0xFFFFFF
+
+    chart_series_set_invert_if_negative(mut chart.series_list[0])
+    assert chart.series_list[0].invert_if_negative
+
+    chart_series_set_smooth(mut chart.series_list[0], true)
+    assert chart.series_list[0].smooth
+}
+
+test "chart_series marcadores y puntos individuales" {
+    let chart = chart_new(ChartType.Line)
+    let _ = chart_add_series(mut chart, .None, .Some(r"=Sheet1!$A$1:$A$5"))
+
+    chart_series_set_marker_type(mut chart.series_list[0], ChartMarkerType.Diamond)
+    chart_series_set_marker_size(mut chart.series_list[0], 10)
+    chart_series_set_marker_size(mut chart.series_list[0], 1)
+    chart_series_set_marker_size(mut chart.series_list[0], 80)
+
+    let m_line = ChartLine {
+        color: 0x0000FF,
+        none: false,
+        width: 1.5,
+        dash_type: ChartLineDashType.Solid,
+        transparency: 10,
+    }
+    let m_fill = ChartFill {
+        color: 0xFFFF00,
+        none: false,
+        transparency: 20,
+    }
+    let m_pat = ChartPattern {
+        fg_color: 0x123456,
+        bg_color: 0xABCDEF,
+        pattern_type: ChartPatternType.Wave,
+    }
+    chart_series_set_marker_line(mut chart.series_list[0], .Some(m_line))
+    chart_series_set_marker_fill(mut chart.series_list[0], .Some(m_fill))
+    chart_series_set_marker_pattern(mut chart.series_list[0], .Some(m_pat))
+
+    if chart.series_list[0].marker is .Some(m) {
+        assert m.marker_type == ChartMarkerType.Diamond
+        assert m.size == 10
+        assert m.line is .Some(ml) && ml.color == 0x0000FF
+        assert m.fill is .Some(mf) && mf.color == 0xFFFF00
+        assert m.pattern is .Some(mp) && mp.pattern_type == ChartPatternType.Wave
+    } else {
+        assert false
+    }
+
+    let empty_pts: [ChartPoint] = []
+    assert chart_series_set_points(mut chart.series_list[0], empty_pts) == LxwErrorCode.NullParameterIgnored
+
+    let pts: [ChartPoint] = [
+        ChartPoint {
+            line: .Some(m_line),
+            fill: .Some(m_fill),
+            pattern: .None,
+        },
+        ChartPoint {
+            line: .None,
+            fill: .None,
+            pattern: .Some(m_pat),
+        },
+    ]
+    assert chart_series_set_points(mut chart.series_list[0], pts) == LxwErrorCode.NoError
+    assert chart.series_list[0].points.len() == 2
+    assert chart.series_list[0].points[0].fill is .Some(pf) && pf.color == 0xFFFF00
+    assert chart.series_list[0].points[1].pattern is .Some(pp) && pp.fg_color == 0x123456
+}
+
+test "chart_series etiquetas de datos estandar y personalizadas" {
+    let chart = chart_new(ChartType.Pie)
+    let _ = chart_add_series(mut chart, .None, .Some(r"=Sheet1!$A$1:$A$4"))
+
+    chart_series_set_labels(mut chart.series_list[0])
+    assert chart.series_list[0].has_labels
+    assert chart.series_list[0].show_labels_value
+
+    chart_series_set_labels_options(mut chart.series_list[0], true, true, false)
+    assert chart.series_list[0].show_labels_name
+    assert chart.series_list[0].show_labels_category
+    assert !chart.series_list[0].show_labels_value
+
+    chart_series_set_labels_separator(mut chart.series_list[0], ChartLabelSeparator.Newline)
+    assert chart.series_list[0].label_separator == ChartLabelSeparator.Newline
+
+    // Pie tiene default_label_position = BestFit; al pasar BestFit no sobrescribe label_position.
+    chart_series_set_labels_position(mut chart.series_list[0], ChartLabelPosition.BestFit)
+    assert chart.series_list[0].label_position == ChartLabelPosition.Default
+
+    chart_series_set_labels_position(mut chart.series_list[0], ChartLabelPosition.OutsideEnd)
+    assert chart.series_list[0].label_position == ChartLabelPosition.OutsideEnd
+
+    chart_series_set_labels_leader_line(mut chart.series_list[0])
+    chart_series_set_labels_legend(mut chart.series_list[0])
+    chart_series_set_labels_percentage(mut chart.series_list[0])
+    chart_series_set_labels_num_format(mut chart.series_list[0], "0.0%")
+    assert chart.series_list[0].show_labels_leader
+    assert chart.series_list[0].show_labels_legend
+    assert chart.series_list[0].show_labels_percent
+    assert chart.series_list[0].label_num_format == "0.0%"
+
+    let font = ChartFont {
+        name: "Calibri",
+        size: 11.0,
+        bold: true,
+        italic: false,
+        underline: false,
+        rotation: 45,
+        color: 0x333333,
+        pitch_family: 0,
+        charset: 0,
+        baseline: 0,
+    }
+    let line = ChartLine {
+        color: 0x222222,
+        none: false,
+        width: 1.0,
+        dash_type: ChartLineDashType.Solid,
+        transparency: 0,
+    }
+    let fill = ChartFill {
+        color: 0xEEEEEE,
+        none: false,
+        transparency: 0,
+    }
+    let pat = ChartPattern {
+        fg_color: 0x445566,
+        bg_color: 0xFFFFFF,
+        pattern_type: ChartPatternType.SolidDiamond,
+    }
+
+    chart_series_set_labels_font(mut chart.series_list[0], .Some(font.clone()))
+    chart_series_set_labels_line(mut chart.series_list[0], .Some(line))
+    chart_series_set_labels_fill(mut chart.series_list[0], .Some(fill))
+    chart_series_set_labels_pattern(mut chart.series_list[0], .Some(pat))
+
+    assert chart.series_list[0].label_font is .Some(lf) && lf.size == 1100.0 && lf.rotation == 2700000
+    assert chart.series_list[0].label_line is .Some(ll) && ll.color == 0x222222
+    assert chart.series_list[0].label_fill is .Some(lfi) && lfi.color == 0xEEEEEE
+    assert chart.series_list[0].label_pattern is .Some(lp) && lp.pattern_type == ChartPatternType.SolidDiamond
+
+    let empty_labels: [ChartDataLabel] = []
+    assert chart_series_set_labels_custom(mut chart.series_list[0], empty_labels) == LxwErrorCode.NullParameterIgnored
+
+    let custom: [ChartDataLabel] = [
+        ChartDataLabel {
+            value: "Etiqueta 1",
+            hide: false,
+            font: .Some(font),
+            line: .None,
+            fill: .None,
+            pattern: .None,
+        },
+        ChartDataLabel {
+            value: r"=Sheet1!$D$2",
+            hide: true,
+            font: .None,
+            line: .Some(line),
+            fill: .Some(fill),
+            pattern: .None,
+        },
+    ]
+    assert chart_series_set_labels_custom(mut chart.series_list[0], custom) == LxwErrorCode.NoError
+    assert chart.series_list[0].data_labels.len() == 2
+    assert chart.series_list[0].data_labels[0].value == "Etiqueta 1"
+    assert !chart.series_list[0].data_labels[0].hide
+    assert chart.series_list[0].data_labels[1].hide
+    assert chart.series_list[0].data_labels[1].range is .Some(dr) && dr.formula == r"Sheet1!$D$2"
+}
+
+test "chart_series lineas de tendencia y validaciones" {
+    let chart = chart_new(ChartType.Line)
+    let _ = chart_add_series(mut chart, .None, .Some(r"=Sheet1!$A$1:$A$5"))
+
+    // Sin trendline previa, forecast/equation/r_squared/intercept se ignoran.
+    chart_series_set_trendline_forecast(mut chart.series_list[0], 1.0, 0.5)
+    chart_series_set_trendline_equation(mut chart.series_list[0])
+    chart_series_set_trendline_r_squared(mut chart.series_list[0])
+    chart_series_set_trendline_intercept(mut chart.series_list[0], 2.5)
+    assert !chart.series_list[0].has_trendline_forecast
+    assert !chart.series_list[0].has_trendline_equation
+    assert !chart.series_list[0].has_trendline_r_squared
+    assert !chart.series_list[0].has_trendline_intercept
+
+    // Poly con order < 2 es inválido.
+    chart_series_set_trendline(mut chart.series_list[0], ChartTrendlineType.Poly, 1)
+    assert !chart.series_list[0].has_trendline
+
+    chart_series_set_trendline(mut chart.series_list[0], ChartTrendlineType.Poly, 3)
+    assert chart.series_list[0].has_trendline
+    assert chart.series_list[0].trendline_value == 3
+    assert chart.series_list[0].trendline_value_type == 2
+
+    chart_series_set_trendline_forecast(mut chart.series_list[0], 2.0, 1.0)
+    chart_series_set_trendline_equation(mut chart.series_list[0])
+    chart_series_set_trendline_r_squared(mut chart.series_list[0])
+    chart_series_set_trendline_intercept(mut chart.series_list[0], 0.8)
+    chart_series_set_trendline_name(mut chart.series_list[0], "Tendencia cúbica")
+
+    let t_line = ChartLine {
+        color: 0xAA0000,
+        none: false,
+        width: 1.75,
+        dash_type: ChartLineDashType.LongDash,
+        transparency: 0,
+    }
+    chart_series_set_trendline_line(mut chart.series_list[0], .Some(t_line))
+
+    assert chart.series_list[0].has_trendline_forecast
+    assert chart.series_list[0].trendline_forward == 2.0
+    assert chart.series_list[0].trendline_backward == 1.0
+    assert chart.series_list[0].has_trendline_equation
+    assert chart.series_list[0].has_trendline_r_squared
+    assert chart.series_list[0].has_trendline_intercept
+    assert chart.series_list[0].trendline_intercept == 0.8
+    assert chart.series_list[0].trendline_name == "Tendencia cúbica"
+    assert chart.series_list[0].trendline_line is .Some(tl) && tl.color == 0xAA0000
+}
+
+test "chart_series barras de error X e Y" {
+    let scatter = chart_new(ChartType.Scatter)
+    let _ = chart_add_series(
+        mut scatter,
+        .Some(r"=Sheet1!$A$1:$A$5"),
+        .Some(r"=Sheet1!$B$1:$B$5"),
+    )
+
+    let x_copy = chart_series_get_error_bars(scatter.series_list[0], ChartErrorBarAxis.X)
+    assert x_copy.is_x
+    assert !x_copy.is_set
+
+    // Direction antes de set_error_bars se ignora.
+    chart_series_set_error_bars_direction(
+        mut scatter.series_list[0].x_error_bars,
+        ChartErrorBarDirection.Plus,
+    )
+    assert scatter.series_list[0].x_error_bars.direction == ChartErrorBarDirection.Both
+
+    chart_series_set_error_bars(
+        mut scatter.series_list[0].x_error_bars,
+        ChartErrorBarType.Fixed,
+        5.0,
+    )
+    chart_series_set_error_bars_direction(
+        mut scatter.series_list[0].x_error_bars,
+        ChartErrorBarDirection.Plus,
+    )
+    chart_series_set_error_bars_endcap(
+        mut scatter.series_list[0].x_error_bars,
+        ChartErrorBarCap.NoCap,
+    )
+    let err_line = ChartLine {
+        color: 0x008800,
+        none: false,
+        width: 1.0,
+        dash_type: ChartLineDashType.Solid,
+        transparency: 0,
+    }
+    chart_series_set_error_bars_line(
+        mut scatter.series_list[0].x_error_bars,
+        .Some(err_line),
+    )
+
+    assert scatter.series_list[0].x_error_bars.is_set
+    assert scatter.series_list[0].x_error_bars.has_value
+    assert scatter.series_list[0].x_error_bars.value == 5.0
+    assert scatter.series_list[0].x_error_bars.direction == ChartErrorBarDirection.Plus
+    assert scatter.series_list[0].x_error_bars.endcap == ChartErrorBarCap.NoCap
+    assert scatter.series_list[0].x_error_bars.line is .Some(el) && el.color == 0x008800
+
+    chart_series_set_error_bars(
+        mut scatter.series_list[0].y_error_bars,
+        ChartErrorBarType.StdError,
+        0.0,
+    )
+    assert scatter.series_list[0].y_error_bars.is_set
+    assert !scatter.series_list[0].y_error_bars.has_value
+}

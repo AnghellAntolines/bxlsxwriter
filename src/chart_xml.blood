@@ -1,0 +1,1339 @@
+namespace bxlsxwriter
+
+// Generación de XML de gráficos (`xl/charts/chartN.xml`), portada de
+// `upstream/libxlsxwriter/src/chart.c` (writers 620-5296).
+
+/// Convierte un color RGB a hexadecimal `RRGGBB` mayúscula.
+priv fn chart_hex_color(color: ColorRgb) -> str {
+    let buf = std.bytes.Bytes.with_capacity(6)
+    buf.push_hex((color & LXW_COLOR_MASK).to_u64(), 6, std.enc.Case.Upper)
+    std.bytes.Bytes.into_str_lossy(move buf)
+}
+
+/// Convierte `u32` a cadena decimal.
+priv fn chart_u32_str(value: u32) -> str {
+    let s = ""
+    std.text.push_u64(mut s, value.to_u64())
+    s
+}
+
+/// Crea atributo entero sin signo.
+priv fn chart_attr_u32(key: str, value: u32) -> XmlAttr {
+    xml_attr_str(key, chart_u32_str(value))
+}
+
+/// Escribe `<c:v>` numérico (`chart.c: _chart_write_v_num`).
+priv fn chart_write_v_num(mut w: XmlWriter, number: f64) {
+    xml_data_element(mut w, "c:v", format_dbl(number), [])
+}
+
+/// Escribe `<c:v>` de texto (`chart.c: _chart_write_v_str`).
+priv fn chart_write_v_str(mut w: XmlWriter, text: str) {
+    xml_data_element(mut w, "c:v", text, [])
+}
+
+/// Escribe `<c:f>` (`chart.c: _chart_write_f`).
+priv fn chart_write_f(mut w: XmlWriter, formula: str) {
+    xml_data_element(mut w, "c:f", formula, [])
+}
+
+/// Escribe `<c:idx>` (`chart.c: _chart_write_idx`).
+priv fn chart_write_idx(mut w: XmlWriter, index: u16) {
+    xml_empty_tag(mut w, "c:idx", [xml_attr_int("val", index.to_i32())])
+}
+
+/// Escribe `<c:order>` (`chart.c: _chart_write_order`).
+priv fn chart_write_order(mut w: XmlWriter, index: u16) {
+    xml_empty_tag(mut w, "c:order", [xml_attr_int("val", index.to_i32())])
+}
+
+/// Escribe `<c:axId>` (`chart.c: _chart_write_axis_id`).
+priv fn chart_write_axis_id(mut w: XmlWriter, axis_id: u32) {
+    xml_empty_tag(mut w, "c:axId", [chart_attr_u32("val", axis_id)])
+}
+
+/// Escribe los dos `<c:axId>` del gráfico (`chart.c: _chart_write_axis_ids`).
+priv fn chart_write_axis_ids(mut w: XmlWriter, mut chart: Chart) {
+    if chart.axis_id_1 == 0 {
+        chart_add_axis_ids(mut chart)
+    }
+    chart_write_axis_id(mut w, chart.axis_id_1)
+    chart_write_axis_id(mut w, chart.axis_id_2)
+}
+
+/// Escribe `<c:ptCount>` (`chart.c: _chart_write_pt_count`).
+priv fn chart_write_pt_count(mut w: XmlWriter, count: u16) {
+    xml_empty_tag(mut w, "c:ptCount", [xml_attr_int("val", count.to_i32())])
+}
+
+/// Escribe `<c:pt>` numérico (`chart.c: _chart_write_num_pt`).
+priv fn chart_write_num_pt(mut w: XmlWriter, index: u16, point: view SeriesDataPoint) {
+    if point.no_data {
+        return
+    }
+    xml_start_tag(mut w, "c:pt", [xml_attr_int("idx", index.to_i32())])
+    chart_write_v_num(mut w, point.number)
+    xml_end_tag(mut w, "c:pt")
+}
+
+/// Escribe `<c:pt>` de cadena (`chart.c: _chart_write_pt`).
+priv fn chart_write_pt_str(mut w: XmlWriter, index: u16, point: view SeriesDataPoint) {
+    if point.no_data {
+        return
+    }
+    xml_start_tag(mut w, "c:pt", [xml_attr_int("idx", index.to_i32())])
+    if point.is_string {
+        chart_write_v_str(mut w, point.string)
+    } else {
+        chart_write_v_num(mut w, point.number)
+    }
+    xml_end_tag(mut w, "c:pt")
+}
+
+/// Escribe `<c:numCache>` (`chart.c: _chart_write_num_cache`).
+priv fn chart_write_num_cache(mut w: XmlWriter, range: SeriesRange) {
+    xml_start_tag(mut w, "c:numCache", [])
+    xml_data_element(mut w, "c:formatCode", "General", [])
+    chart_write_pt_count(mut w, range.num_data_points)
+    for i in 0..range.data_cache.len() {
+        if range.data_cache.get_view(i) is .Some(p) {
+            chart_write_num_pt(mut w, i.to_u16(), p)
+        }
+    }
+    xml_end_tag(mut w, "c:numCache")
+}
+
+/// Escribe `<c:strCache>` (`chart.c: _chart_write_str_cache`).
+priv fn chart_write_str_cache(mut w: XmlWriter, range: SeriesRange) {
+    xml_start_tag(mut w, "c:strCache", [])
+    chart_write_pt_count(mut w, range.num_data_points)
+    for i in 0..range.data_cache.len() {
+        if range.data_cache.get_view(i) is .Some(p) {
+            chart_write_pt_str(mut w, i.to_u16(), p)
+        }
+    }
+    xml_end_tag(mut w, "c:strCache")
+}
+
+/// Escribe `<c:numRef>` (`chart.c: _chart_write_num_ref`).
+priv fn chart_write_num_ref(mut w: XmlWriter, range: SeriesRange) {
+    xml_start_tag(mut w, "c:numRef", [])
+    chart_write_f(mut w, range.formula)
+    if range.data_cache.len() > 0 {
+        chart_write_num_cache(mut w, range)
+    }
+    xml_end_tag(mut w, "c:numRef")
+}
+
+/// Escribe `<c:strRef>` (`chart.c: _chart_write_str_ref`).
+priv fn chart_write_str_ref(mut w: XmlWriter, range: SeriesRange) {
+    xml_start_tag(mut w, "c:strRef", [])
+    chart_write_f(mut w, range.formula)
+    if range.data_cache.len() > 0 {
+        chart_write_str_cache(mut w, range)
+    }
+    xml_end_tag(mut w, "c:strRef")
+}
+
+/// Escribe cache numérico o de cadena (`chart.c: _chart_write_data_cache`).
+priv fn chart_write_data_cache(mut w: XmlWriter, range: SeriesRange, has_string_cache: bool) {
+    if has_string_cache {
+        chart_write_str_ref(mut w, range)
+    } else {
+        chart_write_num_ref(mut w, range)
+    }
+}
+
+/// Escribe `<c:tx>` con valor simple (`chart.c: _chart_write_tx_value`).
+priv fn chart_write_tx_value(mut w: XmlWriter, name: str) {
+    xml_start_tag(mut w, "c:tx", [])
+    chart_write_v_str(mut w, name)
+    xml_end_tag(mut w, "c:tx")
+}
+
+/// Escribe `<c:tx>` con fórmula (`chart.c: _chart_write_tx_formula`).
+priv fn chart_write_tx_formula(mut w: XmlWriter, range: SeriesRange) {
+    xml_start_tag(mut w, "c:tx", [])
+    chart_write_str_ref(mut w, range)
+    xml_end_tag(mut w, "c:tx")
+}
+
+/// Escribe `<a:solidFill>` con color y transparencia (`chart.c: _chart_write_a_solid_fill`).
+priv fn chart_write_a_solid_fill(mut w: XmlWriter, color: ColorRgb, transparency: u8) {
+    xml_start_tag(mut w, "a:solidFill", [])
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    attrs.push(xml_attr_str("val", chart_hex_color(color)))
+    if transparency > 0 {
+        xml_start_tag(mut w, "a:srgbClr", attrs)
+        let alpha: u32 = (100 - transparency).to_u32() * 1000
+        xml_empty_tag(mut w, "a:alpha", [chart_attr_u32("val", alpha)])
+        xml_end_tag(mut w, "a:srgbClr")
+    } else {
+        xml_empty_tag(mut w, "a:srgbClr", attrs)
+    }
+    xml_end_tag(mut w, "a:solidFill")
+}
+
+/// Escribe `<a:prstDash>` (`chart.c: _chart_write_a_prst_dash`).
+priv fn chart_write_a_prst_dash(mut w: XmlWriter, dash_type: ChartLineDashType) {
+    let val = match dash_type {
+        ChartLineDashType.RoundDot => "sysDot",
+        ChartLineDashType.SquareDot => "sysDash",
+        ChartLineDashType.DashDot => "dashDot",
+        ChartLineDashType.LongDash => "lgDash",
+        ChartLineDashType.LongDashDot => "lgDashDot",
+        ChartLineDashType.LongDashDotDot => "lgDashDotDot",
+        ChartLineDashType.Dot => "dot",
+        ChartLineDashType.SystemDashDot => "sysDashDot",
+        ChartLineDashType.SystemDashDotDot => "sysDashDotDot",
+        ChartLineDashType.Solid => "solid",
+        _ => "dash",
+    }
+    xml_empty_tag(mut w, "a:prstDash", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<a:ln>` (`chart.c: _chart_write_a_ln`).
+priv fn chart_write_a_ln(mut w: XmlWriter, line: ChartLine) {
+    let width_flt: f64 = (((line.width + 0.125) * 4.0).to_u32().to_f64()) / 4.0
+    let width_int: u32 = (0.5 + 12700.0 * width_flt).to_u32()
+    let attrs = Vec.with_capacity<XmlAttr>(1)
+    if line.width > 0.0 {
+        attrs.push(chart_attr_u32("w", width_int))
+    }
+    if line.none || line.color != 0 || line.dash_type != ChartLineDashType.Solid {
+        xml_start_tag(mut w, "a:ln", attrs)
+        if line.none {
+            xml_empty_tag(mut w, "a:noFill", [])
+        } else if line.color != 0 {
+            chart_write_a_solid_fill(mut w, line.color, line.transparency)
+        }
+        if line.dash_type != ChartLineDashType.Solid {
+            chart_write_a_prst_dash(mut w, line.dash_type)
+        }
+        xml_end_tag(mut w, "a:ln")
+    } else {
+        xml_empty_tag(mut w, "a:ln", attrs)
+    }
+}
+
+/// Devuelve el nombre OOXML de un patrón de relleno (`chart.c: _chart_write_a_patt_fill`).
+priv fn chart_pattern_name(t: ChartPatternType) -> str {
+    match t {
+        ChartPatternType.None => "none",
+        ChartPatternType.Percent5 => "pct5",
+        ChartPatternType.Percent10 => "pct10",
+        ChartPatternType.Percent20 => "pct20",
+        ChartPatternType.Percent25 => "pct25",
+        ChartPatternType.Percent30 => "pct30",
+        ChartPatternType.Percent40 => "pct40",
+        ChartPatternType.Percent50 => "pct50",
+        ChartPatternType.Percent60 => "pct60",
+        ChartPatternType.Percent70 => "pct70",
+        ChartPatternType.Percent75 => "pct75",
+        ChartPatternType.Percent80 => "pct80",
+        ChartPatternType.Percent90 => "pct90",
+        ChartPatternType.LightDownwardDiagonal => "ltDnDiag",
+        ChartPatternType.LightUpwardDiagonal => "ltUpDiag",
+        ChartPatternType.DarkDownwardDiagonal => "dkDnDiag",
+        ChartPatternType.DarkUpwardDiagonal => "dkUpDiag",
+        ChartPatternType.WideDownwardDiagonal => "wdDnDiag",
+        ChartPatternType.WideUpwardDiagonal => "wdUpDiag",
+        ChartPatternType.LightVertical => "ltVert",
+        ChartPatternType.LightHorizontal => "ltHorz",
+        ChartPatternType.NarrowVertical => "narVert",
+        ChartPatternType.NarrowHorizontal => "narHorz",
+        ChartPatternType.DarkVertical => "dkVert",
+        ChartPatternType.DarkHorizontal => "dkHorz",
+        ChartPatternType.DashedDownwardDiagonal => "dashDnDiag",
+        ChartPatternType.DashedUpwardDiagonal => "dashUpDiag",
+        ChartPatternType.DashedHorizontal => "dashHorz",
+        ChartPatternType.DashedVertical => "dashVert",
+        ChartPatternType.SmallConfetti => "smConfetti",
+        ChartPatternType.LargeConfetti => "lgConfetti",
+        ChartPatternType.Zigzag => "zigZag",
+        ChartPatternType.Wave => "wave",
+        ChartPatternType.DiagonalBrick => "diagBrick",
+        ChartPatternType.HorizontalBrick => "horzBrick",
+        ChartPatternType.Weave => "weave",
+        ChartPatternType.Plaid => "plaid",
+        ChartPatternType.Divot => "divot",
+        ChartPatternType.DottedGrid => "dotGrid",
+        ChartPatternType.DottedDiamond => "dotDmnd",
+        ChartPatternType.Shingle => "shingle",
+        ChartPatternType.Trellis => "trellis",
+        ChartPatternType.Sphere => "sphere",
+        ChartPatternType.SmallGrid => "smGrid",
+        ChartPatternType.LargeGrid => "lgGrid",
+        ChartPatternType.SmallCheck => "smCheck",
+        ChartPatternType.LargeCheck => "lgCheck",
+        ChartPatternType.OutlinedDiamond => "openDmnd",
+        ChartPatternType.SolidDiamond => "solidDmnd",
+    }
+}
+
+/// Escribe `<a:pattFill>` (`chart.c: _chart_write_a_patt_fill`).
+priv fn chart_write_a_patt_fill(mut w: XmlWriter, pattern: ChartPattern) {
+    xml_start_tag(mut w, "a:pattFill", [xml_attr_str("prst", chart_pattern_name(pattern.pattern_type))])
+    if pattern.fg_color != 0 {
+        xml_start_tag(mut w, "a:fgClr", [])
+        chart_write_a_srgb_clr_only(mut w, pattern.fg_color)
+        xml_end_tag(mut w, "a:fgClr")
+    }
+    if pattern.bg_color != 0 {
+        xml_start_tag(mut w, "a:bgClr", [])
+        chart_write_a_srgb_clr_only(mut w, pattern.bg_color)
+        xml_end_tag(mut w, "a:bgClr")
+    }
+    xml_end_tag(mut w, "a:pattFill")
+}
+
+/// Escribe `<a:srgbClr val="..."/>` sin transparencia.
+priv fn chart_write_a_srgb_clr_only(mut w: XmlWriter, color: ColorRgb) {
+    xml_empty_tag(mut w, "a:srgbClr", [xml_attr_str("val", chart_hex_color(color))])
+}
+
+/// Escribe `<c:spPr>` (`chart.c: _chart_write_sp_pr`).
+priv fn chart_write_sp_pr(
+    mut w: XmlWriter,
+    line: Option<ChartLine>,
+    fill: Option<ChartFill>,
+    pattern: Option<ChartPattern>,
+) {
+    if line.is_none() && fill.is_none() && pattern.is_none() {
+        return
+    }
+    xml_start_tag(mut w, "c:spPr", [])
+    if fill is .Some(f) && pattern.is_none() {
+        if f.none {
+            xml_empty_tag(mut w, "a:noFill", [])
+        } else {
+            chart_write_a_solid_fill(mut w, f.color, f.transparency)
+        }
+    }
+    if pattern is .Some(p) {
+        chart_write_a_patt_fill(mut w, p)
+    }
+    if line is .Some(l) {
+        chart_write_a_ln(mut w, l)
+    }
+    xml_end_tag(mut w, "c:spPr")
+}
+
+/// Escribe `<c:grouping>` (`chart.c: _chart_write_grouping`).
+priv fn chart_write_grouping(mut w: XmlWriter, grouping: ChartGrouping) {
+    let val = match grouping {
+        ChartGrouping.Standard => "standard",
+        ChartGrouping.PercentStacked => "percentStacked",
+        ChartGrouping.Stacked => "stacked",
+        _ => "clustered",
+    }
+    xml_empty_tag(mut w, "c:grouping", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:barDir>` (`chart.c: _chart_write_bar_dir`).
+priv fn chart_write_bar_dir(mut w: XmlWriter, val: str) {
+    xml_empty_tag(mut w, "c:barDir", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:varyColors>` (`chart.c: _chart_write_vary_colors`).
+priv fn chart_write_vary_colors(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "c:varyColors", [xml_attr_str("val", "1")])
+}
+
+/// Escribe `<c:firstSliceAng>` (`chart.c: _chart_write_first_slice_ang`).
+priv fn chart_write_first_slice_ang(mut w: XmlWriter, chart: Chart) {
+    xml_empty_tag(mut w, "c:firstSliceAng", [xml_attr_int("val", chart.rotation.to_i32())])
+}
+
+/// Escribe `<c:holeSize>` (`chart.c: _chart_write_hole_size`).
+priv fn chart_write_hole_size(mut w: XmlWriter, chart: Chart) {
+    xml_empty_tag(mut w, "c:holeSize", [xml_attr_int("val", chart.hole_size.to_i32())])
+}
+
+/// Escribe `<c:radarStyle>` (`chart.c: _chart_write_radar_style`).
+priv fn chart_write_radar_style(mut w: XmlWriter, chart: Chart) {
+    let val = if chart.chart_type == ChartType.RadarFilled { "filled" } else { "marker" }
+    xml_empty_tag(mut w, "c:radarStyle", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:scatterStyle>` (`chart.c: _chart_write_scatter_style`).
+priv fn chart_write_scatter_style(mut w: XmlWriter, chart: Chart) {
+    let val = if chart.chart_type == ChartType.ScatterSmooth
+        || chart.chart_type == ChartType.ScatterSmoothWithMarkers {
+        "smoothMarker"
+    } else {
+        "lineMarker"
+    }
+    xml_empty_tag(mut w, "c:scatterStyle", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:marker>` de un valor de serie (`chart.c: _chart_write_marker`).
+priv fn chart_write_marker(mut w: XmlWriter, chart: Chart, series: view ChartSeries) {
+    let marker_opt: Option<ChartMarker> = if series.marker is .Some(m) {
+        .Some(m)
+    } else {
+        chart.default_marker
+    }
+    let .Some(marker) = marker_opt else { return }
+    if marker.marker_type == ChartMarkerType.Automatic {
+        return
+    }
+    xml_start_tag(mut w, "c:marker", [])
+    let symbol = match marker.marker_type {
+        ChartMarkerType.Square => "square",
+        ChartMarkerType.Diamond => "diamond",
+        ChartMarkerType.Triangle => "triangle",
+        ChartMarkerType.X => "x",
+        ChartMarkerType.Star => "star",
+        ChartMarkerType.ShortDash => "short_dash",
+        ChartMarkerType.LongDash => "long_dash",
+        ChartMarkerType.Circle => "circle",
+        ChartMarkerType.Plus => "plus",
+        _ => "none",
+    }
+    xml_empty_tag(mut w, "c:symbol", [xml_attr_str("val", symbol)])
+    if marker.size != 0 {
+        xml_empty_tag(mut w, "c:size", [xml_attr_int("val", marker.size.to_i32())])
+    }
+    chart_write_sp_pr(mut w, marker.line, marker.fill, marker.pattern)
+    xml_end_tag(mut w, "c:marker")
+}
+
+/// Escribe `<c:marker val="1"/>` del gráfico (`chart.c: _chart_write_marker_value`).
+priv fn chart_write_marker_value(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "c:marker", [xml_attr_str("val", "1")])
+}
+
+/// Escribe `<c:smooth>` (`chart.c: _chart_write_smooth`).
+priv fn chart_write_smooth(mut w: XmlWriter, smooth: bool) {
+    if smooth {
+        xml_empty_tag(mut w, "c:smooth", [xml_attr_str("val", "1")])
+    }
+}
+
+/// Escribe `<c:invertIfNegative>` (`chart.c: _chart_write_invert_if_negative`).
+priv fn chart_write_invert_if_negative(mut w: XmlWriter, invert: bool) {
+    if invert {
+        xml_empty_tag(mut w, "c:invertIfNegative", [xml_attr_str("val", "1")])
+    }
+}
+
+/// Escribe `<c:dLbls>` simplificado (`chart.c: _chart_write_d_lbls`).
+priv fn chart_write_d_lbls(mut w: XmlWriter, series: view ChartSeries) {
+    if !series.has_labels {
+        return
+    }
+    xml_start_tag(mut w, "c:dLbls", [])
+    if !series.label_num_format.is_empty() {
+        xml_empty_tag(mut w, "c:numFmt", [
+            xml_attr_str("formatCode", series.label_num_format),
+            xml_attr_str("sourceLinked", "0"),
+        ])
+    }
+    if series.label_position != ChartLabelPosition.Default {
+        let pos = match series.label_position {
+            ChartLabelPosition.Right => "r",
+            ChartLabelPosition.Left => "l",
+            ChartLabelPosition.Above => "t",
+            ChartLabelPosition.Below => "b",
+            ChartLabelPosition.InsideBase => "inBase",
+            ChartLabelPosition.InsideEnd => "inEnd",
+            ChartLabelPosition.OutsideEnd => "outEnd",
+            ChartLabelPosition.BestFit => "bestFit",
+            _ => "ctr",
+        }
+        xml_empty_tag(mut w, "c:dLblPos", [xml_attr_str("val", pos)])
+    }
+    if series.show_labels_legend { xml_empty_tag(mut w, "c:showLegendKey", [xml_attr_str("val", "1")]) }
+    if series.show_labels_value { xml_empty_tag(mut w, "c:showVal", [xml_attr_str("val", "1")]) }
+    if series.show_labels_category { xml_empty_tag(mut w, "c:showCatName", [xml_attr_str("val", "1")]) }
+    if series.show_labels_name { xml_empty_tag(mut w, "c:showSerName", [xml_attr_str("val", "1")]) }
+    if series.show_labels_percent { xml_empty_tag(mut w, "c:showPercent", [xml_attr_str("val", "1")]) }
+    if series.show_labels_leader { xml_empty_tag(mut w, "c:showLeaderLines", [xml_attr_str("val", "1")]) }
+    xml_end_tag(mut w, "c:dLbls")
+}
+
+/// Escribe `<c:cat>` (`chart.c: _chart_write_cat`).
+priv fn chart_write_cat(mut w: XmlWriter, series: view ChartSeries) {
+    if series.categories.formula.is_empty() {
+        return
+    }
+    xml_start_tag(mut w, "c:cat", [])
+    chart_write_data_cache(mut w, series.categories, series.categories.has_string_cache)
+    xml_end_tag(mut w, "c:cat")
+}
+
+/// Escribe `<c:xVal>` (`chart.c: _chart_write_x_val`).
+priv fn chart_write_x_val(mut w: XmlWriter, series: view ChartSeries) {
+    xml_start_tag(mut w, "c:xVal", [])
+    chart_write_data_cache(mut w, series.categories, series.categories.has_string_cache)
+    xml_end_tag(mut w, "c:xVal")
+}
+
+/// Escribe `<c:val>` (`chart.c: _chart_write_val`).
+priv fn chart_write_val(mut w: XmlWriter, series: view ChartSeries) {
+    xml_start_tag(mut w, "c:val", [])
+    chart_write_data_cache(mut w, series.values, false)
+    xml_end_tag(mut w, "c:val")
+}
+
+/// Escribe `<c:yVal>` (`chart.c: _chart_write_y_val`).
+priv fn chart_write_y_val(mut w: XmlWriter, series: view ChartSeries) {
+    xml_start_tag(mut w, "c:yVal", [])
+    chart_write_data_cache(mut w, series.values, false)
+    xml_end_tag(mut w, "c:yVal")
+}
+
+/// Escribe el nombre de serie si existe (`chart.c: _chart_write_series_name`).
+priv fn chart_write_series_name(mut w: XmlWriter, series: view ChartSeries) {
+    if !series.title.name.is_empty() {
+        chart_write_tx_value(mut w, series.title.name)
+    } else if !series.title.range.formula.is_empty() {
+        chart_write_tx_formula(mut w, series.title.range)
+    }
+}
+
+/// Escribe `<c:ser>` normal (`chart.c: _chart_write_ser`).
+priv fn chart_write_ser(mut w: XmlWriter, mut chart: Chart, series: view ChartSeries) {
+    let index = chart.series_index
+    chart.series_index += 1
+    if !series.categories.formula.is_empty() {
+        chart.cat_has_num_fmt = !series.categories.has_string_cache
+    }
+    xml_start_tag(mut w, "c:ser", [])
+    chart_write_idx(mut w, index)
+    chart_write_order(mut w, index)
+    chart_write_series_name(mut w, series)
+    chart_write_sp_pr(mut w, series.line, series.fill, series.pattern)
+    chart_write_marker(mut w, chart, series)
+    chart_write_invert_if_negative(mut w, series.invert_if_negative)
+    chart_write_d_lbls(mut w, series)
+    chart_write_cat(mut w, series)
+    chart_write_val(mut w, series)
+    if chart.chart_group == ChartType.Scatter || chart.chart_group == ChartType.Line {
+        chart_write_smooth(mut w, series.smooth)
+    }
+    xml_end_tag(mut w, "c:ser")
+}
+
+/// Escribe `<c:ser>` para dispersión (`chart.c: _chart_write_xval_ser`).
+priv fn chart_write_xval_ser(mut w: XmlWriter, mut chart: Chart, series: view ChartSeries) {
+    let index = chart.series_index
+    chart.series_index += 1
+    xml_start_tag(mut w, "c:ser", [])
+    chart_write_idx(mut w, index)
+    chart_write_order(mut w, index)
+    chart_write_series_name(mut w, series)
+    chart_write_sp_pr(mut w, series.line, series.fill, series.pattern)
+    chart_write_marker(mut w, chart, series)
+    chart_write_d_lbls(mut w, series)
+    chart_write_x_val(mut w, series)
+    chart_write_y_val(mut w, series)
+    chart_write_smooth(mut w, series.smooth)
+    xml_end_tag(mut w, "c:ser")
+}
+
+/// Escribe `<c:t>` dentro de texto enriquecido.
+priv fn chart_write_a_t(mut w: XmlWriter, text: str) {
+    xml_data_element(mut w, "a:t", text, [])
+}
+
+/// Escribe `<a:defRPr>` (`chart.c: _chart_write_a_def_rpr`).
+priv fn chart_write_a_def_rpr(mut w: XmlWriter, font: Option<ChartFont>) {
+    let attrs = Vec.with_capacity<XmlAttr>(5)
+    let has_color = false
+    let has_latin = false
+    if font is .Some(f) {
+        has_color = f.color != 0
+        has_latin = !f.name.is_empty() || f.pitch_family != 0 || f.charset != 0
+        if f.size > 0.0 { attrs.push(xml_attr_dbl("sz", f.size)) }
+        if f.bold || !(has_color || has_latin || f.baseline == -1) {
+            attrs.push(xml_attr_int("b", if f.bold { 1 } else { 0 }))
+        }
+        if f.italic || !(has_color || has_latin || f.baseline == -1) {
+            attrs.push(xml_attr_int("i", if f.italic { 1 } else { 0 }))
+        }
+        if f.underline { attrs.push(xml_attr_str("u", "sng")) }
+        if f.baseline != -1 { attrs.push(xml_attr_int("baseline", f.baseline.to_i32())) }
+    }
+    if has_latin || has_color {
+        xml_start_tag(mut w, "a:defRPr", attrs)
+        if has_color {
+            if font is .Some(f) { chart_write_a_solid_fill(mut w, f.color, 0) }
+        }
+        if has_latin {
+            if font is .Some(f) {
+                let lat = Vec.with_capacity<XmlAttr>(3)
+                if !f.name.is_empty() { lat.push(xml_attr_str("typeface", f.name)) }
+                if f.pitch_family != 0 { lat.push(xml_attr_int("pitchFamily", f.pitch_family.to_i32())) }
+                if f.pitch_family != 0 || f.charset != 0 { lat.push(xml_attr_int("charset", f.charset.to_i32())) }
+                xml_empty_tag(mut w, "a:latin", lat)
+            }
+        }
+        xml_end_tag(mut w, "a:defRPr")
+    } else {
+        xml_empty_tag(mut w, "a:defRPr", attrs)
+    }
+}
+
+/// Escribe `<a:endParaRPr lang="en-US"/>`.
+priv fn chart_write_a_end_para_rpr(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "a:endParaRPr", [xml_attr_str("lang", "en-US")])
+}
+
+/// Escribe `<a:p><a:pPr [rtl="0"]>...` (`chart.c: _chart_write_a_p_formula/pie`).
+priv fn chart_write_a_p(mut w: XmlWriter, font: Option<ChartFont>, is_pie: bool) {
+    xml_start_tag(mut w, "a:p", [])
+    let pp_attrs = Vec.with_capacity<XmlAttr>(1)
+    if is_pie { pp_attrs.push(xml_attr_str("rtl", "0")) }
+    xml_start_tag(mut w, "a:pPr", pp_attrs)
+    chart_write_a_def_rpr(mut w, font)
+    xml_end_tag(mut w, "a:pPr")
+    chart_write_a_end_para_rpr(mut w)
+    xml_end_tag(mut w, "a:p")
+}
+
+/// Escribe `<a:p><a:pPr>...</...><a:r>...` para título rico.
+priv fn chart_write_a_p_rich(mut w: XmlWriter, name: str, font: Option<ChartFont>, ignore_rich_pr: bool) {
+    xml_start_tag(mut w, "a:p", [])
+    if !ignore_rich_pr {
+        xml_start_tag(mut w, "a:pPr", [])
+        chart_write_a_def_rpr(mut w, font)
+        xml_end_tag(mut w, "a:pPr")
+    }
+    xml_start_tag(mut w, "a:r", [])
+    let rpr_attrs = Vec.with_capacity<XmlAttr>(4)
+    rpr_attrs.push(xml_attr_str("lang", "en-US"))
+    // Simplified: font properties are emitted in defRPr; for rich run we reuse defRPr style.
+    // For basic titles without custom font we emit <a:rPr lang="en-US"/> via empty tag.
+    if font is .Some(f) && (f.color != 0 || !f.name.is_empty() || f.size > 0.0) {
+        if f.size > 0.0 { rpr_attrs.push(xml_attr_dbl("sz", f.size)) }
+        if f.bold { rpr_attrs.push(xml_attr_int("b", 1)) }
+        if f.italic { rpr_attrs.push(xml_attr_int("i", 1)) }
+        xml_start_tag(mut w, "a:rPr", rpr_attrs)
+        if f.color != 0 { chart_write_a_solid_fill(mut w, f.color, 0) }
+        if !f.name.is_empty() {
+            xml_empty_tag(mut w, "a:latin", [xml_attr_str("typeface", f.name)])
+        }
+        xml_end_tag(mut w, "a:rPr")
+    } else {
+        xml_empty_tag(mut w, "a:rPr", rpr_attrs)
+    }
+    chart_write_a_t(mut w, name)
+    xml_end_tag(mut w, "a:r")
+    xml_end_tag(mut w, "a:p")
+}
+
+/// Escribe `<a:bodyPr>` (`chart.c: _chart_write_a_body_pr`).
+priv fn chart_write_a_body_pr(mut w: XmlWriter, rotation: i32, is_horizontal: bool) {
+    let rot = if rotation == 0 && is_horizontal { -5400000 } else { rotation }
+    let attrs = Vec.with_capacity<XmlAttr>(2)
+    if rot != 0 {
+        if rot == 16200000 {
+            attrs.push(xml_attr_str("rot", "0"))
+            attrs.push(xml_attr_str("vert", "wordArtVert"))
+        } else if rot == 16260000 {
+            attrs.push(xml_attr_str("rot", "0"))
+            attrs.push(xml_attr_str("vert", "eaVert"))
+        } else if rot == 21600000 {
+            attrs.push(xml_attr_str("rot", "0"))
+            attrs.push(xml_attr_str("vert", "horz"))
+        } else {
+            attrs.push(xml_attr_int("rot", rot))
+            attrs.push(xml_attr_str("vert", "horz"))
+        }
+    }
+    xml_empty_tag(mut w, "a:bodyPr", attrs)
+}
+
+/// Escribe `<c:txPr>` (`chart.c: _chart_write_tx_pr`).
+priv fn chart_write_tx_pr(mut w: XmlWriter, is_horizontal: bool, font: Option<ChartFont>, is_pie: bool) {
+    let rotation = if font is .Some(f) { f.rotation } else { 0 }
+    xml_start_tag(mut w, "c:txPr", [])
+    chart_write_a_body_pr(mut w, rotation, is_horizontal)
+    xml_empty_tag(mut w, "a:lstStyle", [])
+    chart_write_a_p(mut w, font, is_pie)
+    xml_end_tag(mut w, "c:txPr")
+}
+
+/// Escribe `<c:rich>` (`chart.c: _chart_write_rich`).
+priv fn chart_write_rich(mut w: XmlWriter, name: str, font: Option<ChartFont>, is_horizontal: bool, ignore_rich_pr: bool) {
+    let rotation = if font is .Some(f) { f.rotation } else { 0 }
+    xml_start_tag(mut w, "c:rich", [])
+    chart_write_a_body_pr(mut w, rotation, is_horizontal)
+    xml_empty_tag(mut w, "a:lstStyle", [])
+    chart_write_a_p_rich(mut w, name, font, ignore_rich_pr)
+    xml_end_tag(mut w, "c:rich")
+}
+
+/// Escribe `<c:tx>` rico (`chart.c: _chart_write_tx_rich`).
+priv fn chart_write_tx_rich(mut w: XmlWriter, name: str, is_horizontal: bool, font: Option<ChartFont>) {
+    xml_start_tag(mut w, "c:tx", [])
+    chart_write_rich(mut w, name, font, is_horizontal, false)
+    xml_end_tag(mut w, "c:tx")
+}
+
+/// Escribe `<c:layout>` / `<c:manualLayout>` (`chart.c: _chart_write_layout`).
+priv fn chart_write_layout(mut w: XmlWriter, layout: Option<ChartLayout>) {
+    if layout is .None {
+        xml_empty_tag(mut w, "c:layout", [])
+        return
+    }
+    let l = layout.unwrap_or(ChartLayout { x: 0.0, y: 0.0, width: 0.0, height: 0.0, has_inner: false })
+    xml_start_tag(mut w, "c:layout", [])
+    xml_start_tag(mut w, "c:manualLayout", [])
+    if l.has_inner { xml_empty_tag(mut w, "c:layoutTarget", [xml_attr_str("val", "inner")]) }
+    xml_empty_tag(mut w, "c:xMode", [xml_attr_str("val", "edge")])
+    xml_empty_tag(mut w, "c:yMode", [xml_attr_str("val", "edge")])
+    xml_empty_tag(mut w, "c:x", [xml_attr_dbl("val", l.x)])
+    xml_empty_tag(mut w, "c:y", [xml_attr_dbl("val", l.y)])
+    if l.width > 0.0 { xml_empty_tag(mut w, "c:w", [xml_attr_dbl("val", l.width)]) }
+    if l.height > 0.0 { xml_empty_tag(mut w, "c:h", [xml_attr_dbl("val", l.height)]) }
+    xml_end_tag(mut w, "c:manualLayout")
+    xml_end_tag(mut w, "c:layout")
+}
+
+/// Escribe `<c:overlay val="1"/>`.
+priv fn chart_write_overlay(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "c:overlay", [xml_attr_str("val", "1")])
+}
+
+/// Escribe `<c:title>` rico (`chart.c: _chart_write_title_rich`).
+priv fn chart_write_title_rich(mut w: XmlWriter, title: view ChartTitle) {
+    xml_start_tag(mut w, "c:title", [])
+    chart_write_tx_rich(mut w, title.name, title.is_horizontal, title.font)
+    chart_write_layout(mut w, title.layout)
+    if title.has_overlay { chart_write_overlay(mut w) }
+    xml_end_tag(mut w, "c:title")
+}
+
+/// Escribe `<c:title>` de fórmula (`chart.c: _chart_write_title_formula`).
+priv fn chart_write_title_formula(mut w: XmlWriter, title: view ChartTitle) {
+    xml_start_tag(mut w, "c:title", [])
+    chart_write_tx_formula(mut w, title.range)
+    chart_write_layout(mut w, title.layout)
+    if title.has_overlay { chart_write_overlay(mut w) }
+    chart_write_tx_pr(mut w, title.is_horizontal, title.font, false)
+    xml_end_tag(mut w, "c:title")
+}
+
+/// Escribe `<c:title>` si existe nombre o rango (`chart.c: _chart_write_title`).
+priv fn chart_write_title(mut w: XmlWriter, title: view ChartTitle) {
+    if !title.name.is_empty() {
+        chart_write_title_rich(mut w, title)
+    } else if !title.range.formula.is_empty() {
+        chart_write_title_formula(mut w, title)
+    }
+}
+
+/// Escribe `<c:delete>` (`chart.c: _chart_write_delete`).
+priv fn chart_write_delete(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "c:delete", [xml_attr_str("val", "1")])
+}
+
+/// Escribe `<c:autoTitleDeleted>` (`chart.c: _chart_write_auto_title_deleted`).
+priv fn chart_write_auto_title_deleted(mut w: XmlWriter) {
+    xml_empty_tag(mut w, "c:autoTitleDeleted", [xml_attr_str("val", "1")])
+}
+
+/// Escribe `<c:scaling>` (`chart.c: _chart_write_scaling`).
+priv fn chart_write_scaling(
+    mut w: XmlWriter,
+    reverse: bool,
+    has_min: bool,
+    min: f64,
+    has_max: bool,
+    max: f64,
+    log_base: u16,
+) {
+    xml_start_tag(mut w, "c:scaling", [])
+    if log_base != 0 {
+        xml_empty_tag(mut w, "c:logBase", [xml_attr_int("val", log_base.to_i32())])
+    }
+    let orient = if reverse { "maxMin" } else { "minMax" }
+    xml_empty_tag(mut w, "c:orientation", [xml_attr_str("val", orient)])
+    if has_max { xml_empty_tag(mut w, "c:max", [xml_attr_dbl("val", max)]) }
+    if has_min { xml_empty_tag(mut w, "c:min", [xml_attr_dbl("val", min)]) }
+    xml_end_tag(mut w, "c:scaling")
+}
+
+/// Escribe `<c:axPos>` (`chart.c: _chart_write_axis_pos`).
+priv fn chart_write_axis_pos(mut w: XmlWriter, position: ChartPosition, reverse: bool) {
+    let effective = if reverse {
+        match position {
+            ChartPosition.Right => ChartPosition.Left,
+            ChartPosition.Left => ChartPosition.Right,
+            ChartPosition.Top => ChartPosition.Bottom,
+            ChartPosition.Bottom => ChartPosition.Top,
+        }
+    } else {
+        position
+    }
+    let val = match effective {
+        ChartPosition.Right => "r",
+        ChartPosition.Left => "l",
+        ChartPosition.Top => "t",
+        ChartPosition.Bottom => "b",
+    }
+    xml_empty_tag(mut w, "c:axPos", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:tickLblPos>` (`chart.c: _chart_write_tick_label_pos`).
+priv fn chart_write_tick_label_pos(mut w: XmlWriter, axis: view ChartAxis) {
+    let val = match axis.label_position {
+        ChartAxisLabelPosition.High => "high",
+        ChartAxisLabelPosition.Low => "low",
+        ChartAxisLabelPosition.None => "none",
+        _ => "nextTo",
+    }
+    xml_empty_tag(mut w, "c:tickLblPos", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:crossAx>` (`chart.c: _chart_write_cross_axis`).
+priv fn chart_write_cross_axis(mut w: XmlWriter, axis_id: u32) {
+    xml_empty_tag(mut w, "c:crossAx", [chart_attr_u32("val", axis_id)])
+}
+
+/// Escribe `<c:crosses>`/`<c:crossesAt>` (`chart.c: _chart_write_crosses*`).
+priv fn chart_write_crosses(mut w: XmlWriter, axis: view ChartAxis) {
+    if !axis.has_crossing || axis.crossing_min || axis.crossing_max {
+        let val = if axis.crossing_min {
+            "min"
+        } else if axis.crossing_max {
+            "max"
+        } else {
+            "autoZero"
+        }
+        xml_empty_tag(mut w, "c:crosses", [xml_attr_str("val", val)])
+    } else {
+        xml_empty_tag(mut w, "c:crossesAt", [xml_attr_dbl("val", axis.crossing)])
+    }
+}
+
+/// Escribe `<c:crossBetween>` (`chart.c: _chart_write_cross_between`).
+priv fn chart_write_cross_between(mut w: XmlWriter, axis: view ChartAxis, chart: Chart) {
+    let pos = if axis.position_axis != ChartAxisTickPosition.Default {
+        axis.position_axis
+    } else {
+        chart.default_cross_between
+    }
+    let val = if pos == ChartAxisTickPosition.OnTick { "midCat" } else { "between" }
+    xml_empty_tag(mut w, "c:crossBetween", [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:majorTickMark>`/`minorTickMark` (`chart.c: _chart_write_*_tick_mark`).
+priv fn chart_write_tick_mark(mut w: XmlWriter, tag: str, mark: ChartTickMark) {
+    if mark == ChartTickMark.Default {
+        return
+    }
+    let val = match mark {
+        ChartTickMark.None => "none",
+        ChartTickMark.Inside => "in",
+        ChartTickMark.Crossing => "cross",
+        _ => "out",
+    }
+    xml_empty_tag(mut w, tag, [xml_attr_str("val", val)])
+}
+
+/// Escribe `<c:majorGridlines>`/`minorGridlines` (`chart.c: _chart_write_*_gridlines`).
+priv fn chart_write_gridlines(mut w: XmlWriter, tag: str, grid: ChartGridline) {
+    if !grid.visible {
+        return
+    }
+    if grid.line is .Some(l) {
+        xml_start_tag(mut w, tag, [])
+        chart_write_sp_pr(mut w, .Some(l), .None, .None)
+        xml_end_tag(mut w, tag)
+    } else {
+        xml_empty_tag(mut w, tag, [])
+    }
+}
+
+/// Escribe `<c:numFmt>` de eje (`chart.c: _chart_write_number_format`).
+priv fn chart_write_axis_num_format(mut w: XmlWriter, axis: view ChartAxis, is_category: bool, cat_has_num_fmt: bool) {
+    let num_format = if !axis.num_format.is_empty() { axis.num_format } else { axis.default_num_format }
+    let is_default = num_format == axis.default_num_format
+    let source_linked = true
+    if !is_default { source_linked = false }
+    if axis.source_linked { source_linked = true }
+    if is_category && is_default && !cat_has_num_fmt {
+        return
+    }
+    xml_empty_tag(mut w, "c:numFmt", [
+        xml_attr_str("formatCode", num_format),
+        xml_attr_int("sourceLinked", if source_linked { 1 } else { 0 }),
+    ])
+}
+
+/// Escribe `<c:catAx>` (`chart.c: _chart_write_cat_axis`).
+priv fn chart_write_cat_axis(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:catAx", [])
+    if chart.axis_id_1 == 0 { chart_add_axis_ids(mut chart) }
+    chart_write_axis_id(mut w, chart.axis_id_1)
+    chart_write_scaling(mut w, chart.x_axis.reverse, false, 0.0, false, 0.0, 0)
+    if chart.x_axis.hidden { chart_write_delete(mut w) }
+    chart_write_axis_pos(mut w, chart.x_axis.axis_position, chart.y_axis.reverse)
+    chart_write_gridlines(mut w, "c:majorGridlines", chart.x_axis.major_gridlines)
+    chart_write_gridlines(mut w, "c:minorGridlines", chart.x_axis.minor_gridlines)
+    chart_write_title(mut w, chart.x_axis.title)
+    chart_write_axis_num_format(mut w, chart.x_axis, true, chart.cat_has_num_fmt)
+    chart_write_tick_mark(mut w, "c:majorTickMark", chart.x_axis.major_tick_mark)
+    chart_write_tick_mark(mut w, "c:minorTickMark", chart.x_axis.minor_tick_mark)
+    chart_write_tick_label_pos(mut w, chart.x_axis)
+    chart_write_sp_pr(mut w, chart.x_axis.line, chart.x_axis.fill, chart.x_axis.pattern)
+    if chart.x_axis.num_font is .Some(_) {
+        chart_write_tx_pr(mut w, false, chart.x_axis.num_font, false)
+    }
+    chart_write_cross_axis(mut w, chart.axis_id_2)
+    chart_write_crosses(mut w, chart.y_axis)
+    xml_empty_tag(mut w, "c:auto", [xml_attr_str("val", "1")])
+    let align = match chart.x_axis.label_align {
+        ChartAxisLabelAlignment.Left => "l",
+        ChartAxisLabelAlignment.Right => "r",
+        _ => "ctr",
+    }
+    xml_empty_tag(mut w, "c:lblAlgn", [xml_attr_str("val", align)])
+    xml_empty_tag(mut w, "c:lblOffset", [xml_attr_str("val", "100")])
+    if chart.x_axis.interval_unit != 0 {
+        xml_empty_tag(mut w, "c:tickLblSkip", [xml_attr_int("val", chart.x_axis.interval_unit.to_i32())])
+    }
+    if chart.x_axis.interval_tick != 0 {
+        xml_empty_tag(mut w, "c:tickMarkSkip", [xml_attr_int("val", chart.x_axis.interval_tick.to_i32())])
+    }
+    xml_end_tag(mut w, "c:catAx")
+}
+
+/// Escribe `<c:valAx>` (`chart.c: _chart_write_val_axis`).
+priv fn chart_write_val_axis(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:valAx", [])
+    if chart.axis_id_1 == 0 { chart_add_axis_ids(mut chart) }
+    chart_write_axis_id(mut w, chart.axis_id_2)
+    chart_write_scaling(mut w, chart.y_axis.reverse, chart.y_axis.has_min, chart.y_axis.min, chart.y_axis.has_max, chart.y_axis.max, chart.y_axis.log_base)
+    if chart.y_axis.hidden { chart_write_delete(mut w) }
+    chart_write_axis_pos(mut w, chart.y_axis.axis_position, chart.x_axis.reverse)
+    chart_write_gridlines(mut w, "c:majorGridlines", chart.y_axis.major_gridlines)
+    chart_write_gridlines(mut w, "c:minorGridlines", chart.y_axis.minor_gridlines)
+    chart_write_title(mut w, chart.y_axis.title)
+    chart_write_axis_num_format(mut w, chart.y_axis, false, chart.cat_has_num_fmt)
+    chart_write_tick_mark(mut w, "c:majorTickMark", chart.y_axis.major_tick_mark)
+    chart_write_tick_mark(mut w, "c:minorTickMark", chart.y_axis.minor_tick_mark)
+    chart_write_tick_label_pos(mut w, chart.y_axis)
+    chart_write_sp_pr(mut w, chart.y_axis.line, chart.y_axis.fill, chart.y_axis.pattern)
+    if chart.y_axis.num_font is .Some(_) {
+        chart_write_tx_pr(mut w, false, chart.y_axis.num_font, false)
+    }
+    chart_write_cross_axis(mut w, chart.axis_id_1)
+    chart_write_crosses(mut w, chart.x_axis)
+    chart_write_cross_between(mut w, chart.x_axis, chart)
+    if chart.y_axis.has_major_unit {
+        xml_empty_tag(mut w, "c:majorUnit", [xml_attr_dbl("val", chart.y_axis.major_unit)])
+    }
+    if chart.y_axis.has_minor_unit {
+        xml_empty_tag(mut w, "c:minorUnit", [xml_attr_dbl("val", chart.y_axis.minor_unit)])
+    }
+    chart_write_disp_units(mut w, chart.y_axis)
+    xml_end_tag(mut w, "c:valAx")
+}
+
+/// Escribe `<c:valAx>` para el eje X de dispersión (`chart.c: _chart_write_cat_val_axis`).
+priv fn chart_write_cat_val_axis(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:valAx", [])
+    if chart.axis_id_1 == 0 { chart_add_axis_ids(mut chart) }
+    chart_write_axis_id(mut w, chart.axis_id_1)
+    chart_write_scaling(mut w, chart.x_axis.reverse, chart.x_axis.has_min, chart.x_axis.min, chart.x_axis.has_max, chart.x_axis.max, chart.x_axis.log_base)
+    if chart.x_axis.hidden { chart_write_delete(mut w) }
+    chart_write_axis_pos(mut w, chart.x_axis.axis_position, chart.y_axis.reverse)
+    chart_write_gridlines(mut w, "c:majorGridlines", chart.x_axis.major_gridlines)
+    chart_write_gridlines(mut w, "c:minorGridlines", chart.x_axis.minor_gridlines)
+    chart_write_title(mut w, chart.x_axis.title)
+    chart_write_axis_num_format(mut w, chart.x_axis, false, chart.cat_has_num_fmt)
+    chart_write_tick_mark(mut w, "c:majorTickMark", chart.x_axis.major_tick_mark)
+    chart_write_tick_mark(mut w, "c:minorTickMark", chart.x_axis.minor_tick_mark)
+    chart_write_tick_label_pos(mut w, chart.x_axis)
+    chart_write_sp_pr(mut w, chart.x_axis.line, chart.x_axis.fill, chart.x_axis.pattern)
+    if chart.x_axis.num_font is .Some(_) {
+        chart_write_tx_pr(mut w, false, chart.x_axis.num_font, false)
+    }
+    chart_write_cross_axis(mut w, chart.axis_id_2)
+    chart_write_crosses(mut w, chart.y_axis)
+    chart_write_cross_between(mut w, chart.y_axis, chart)
+    if chart.x_axis.has_major_unit {
+        xml_empty_tag(mut w, "c:majorUnit", [xml_attr_dbl("val", chart.x_axis.major_unit)])
+    }
+    if chart.x_axis.has_minor_unit {
+        xml_empty_tag(mut w, "c:minorUnit", [xml_attr_dbl("val", chart.x_axis.minor_unit)])
+    }
+    chart_write_disp_units(mut w, chart.x_axis)
+    xml_end_tag(mut w, "c:valAx")
+}
+
+/// Escribe `<c:dispUnits>` (`chart.c: _chart_write_disp_units`).
+priv fn chart_write_disp_units(mut w: XmlWriter, axis: view ChartAxis) {
+    if axis.display_units == ChartAxisDisplayUnit.None {
+        return
+    }
+    let val = match axis.display_units {
+        ChartAxisDisplayUnit.Hundreds => "hundreds",
+        ChartAxisDisplayUnit.Thousands => "thousands",
+        ChartAxisDisplayUnit.TenThousands => "tenThousands",
+        ChartAxisDisplayUnit.HundredThousands => "hundredThousands",
+        ChartAxisDisplayUnit.Millions => "millions",
+        ChartAxisDisplayUnit.TenMillions => "tenMillions",
+        ChartAxisDisplayUnit.HundredMillions => "hundredMillions",
+        ChartAxisDisplayUnit.Billions => "billions",
+        ChartAxisDisplayUnit.Trillions => "trillions",
+        _ => "hundreds",
+    }
+    xml_start_tag(mut w, "c:dispUnits", [])
+    xml_empty_tag(mut w, "c:builtInUnit", [xml_attr_str("val", val)])
+    if axis.display_units_visible {
+        xml_start_tag(mut w, "c:dispUnitsLbl", [])
+        xml_empty_tag(mut w, "c:layout", [])
+        xml_end_tag(mut w, "c:dispUnitsLbl")
+    }
+    xml_end_tag(mut w, "c:dispUnits")
+}
+
+/// Escribe `<c:gapWidth>` (`chart.c: _chart_write_gap_width`).
+priv fn chart_write_gap_width(mut w: XmlWriter, gap: u16) {
+    if gap != LXW_CHART_DEFAULT_GAP && gap != 0 {
+        xml_empty_tag(mut w, "c:gapWidth", [xml_attr_int("val", gap.to_i32())])
+    }
+}
+
+/// Escribe `<c:overlap>` (`chart.c: _chart_write_overlap`).
+priv fn chart_write_overlap(mut w: XmlWriter, overlap: i8) {
+    if overlap != 0 {
+        xml_empty_tag(mut w, "c:overlap", [xml_attr_int("val", overlap.to_i32())])
+    }
+}
+
+/// Escribe las barras arriba/abajo (`chart.c: _chart_write_up_down_bars`).
+priv fn chart_write_up_down_bars(mut w: XmlWriter, chart: Chart) {
+    if !chart.has_up_down_bars {
+        return
+    }
+    xml_start_tag(mut w, "c:upDownBars", [])
+    xml_empty_tag(mut w, "c:gapWidth", [xml_attr_int("val", 150)])
+    if chart.up_bar_line is .Some(_) || chart.up_bar_fill is .Some(_) {
+        xml_start_tag(mut w, "c:upBars", [])
+        chart_write_sp_pr(mut w, chart.up_bar_line, chart.up_bar_fill, .None)
+        xml_end_tag(mut w, "c:upBars")
+    } else {
+        xml_empty_tag(mut w, "c:upBars", [])
+    }
+    if chart.down_bar_line is .Some(_) || chart.down_bar_fill is .Some(_) {
+        xml_start_tag(mut w, "c:downBars", [])
+        chart_write_sp_pr(mut w, chart.down_bar_line, chart.down_bar_fill, .None)
+        xml_end_tag(mut w, "c:downBars")
+    } else {
+        xml_empty_tag(mut w, "c:downBars", [])
+    }
+    xml_end_tag(mut w, "c:upDownBars")
+}
+
+/// Escribe `<c:dropLines>` (`chart.c: _chart_write_drop_lines`).
+priv fn chart_write_drop_lines(mut w: XmlWriter, chart: Chart) {
+    if !chart.has_drop_lines { return }
+    if chart.drop_lines_line is .Some(l) {
+        xml_start_tag(mut w, "c:dropLines", [])
+        chart_write_sp_pr(mut w, .Some(l), .None, .None)
+        xml_end_tag(mut w, "c:dropLines")
+    } else {
+        xml_empty_tag(mut w, "c:dropLines", [])
+    }
+}
+
+/// Escribe `<c:hiLowLines>` (`chart.c: _chart_write_hi_low_lines`).
+priv fn chart_write_hi_low_lines(mut w: XmlWriter, chart: Chart) {
+    if !chart.has_high_low_lines { return }
+    if chart.high_low_lines_line is .Some(l) {
+        xml_start_tag(mut w, "c:hiLowLines", [])
+        chart_write_sp_pr(mut w, .Some(l), .None, .None)
+        xml_end_tag(mut w, "c:hiLowLines")
+    } else {
+        xml_empty_tag(mut w, "c:hiLowLines", [])
+    }
+}
+
+/// Escribe `<c:dTable>` (`chart.c: _chart_write_d_table`).
+priv fn chart_write_d_table(mut w: XmlWriter, chart: Chart) {
+    if !chart.has_table { return }
+    xml_start_tag(mut w, "c:dTable", [])
+    if chart.has_table_horizontal { xml_empty_tag(mut w, "c:showHorzBorder", [xml_attr_str("val", "1")]) }
+    if chart.has_table_vertical { xml_empty_tag(mut w, "c:showVertBorder", [xml_attr_str("val", "1")]) }
+    if chart.has_table_outline { xml_empty_tag(mut w, "c:showOutline", [xml_attr_str("val", "1")]) }
+    if chart.has_table_legend_keys { xml_empty_tag(mut w, "c:showKeys", [xml_attr_str("val", "1")]) }
+    if chart.table_font is .Some(_) { chart_write_tx_pr(mut w, false, chart.table_font, false) }
+    xml_end_tag(mut w, "c:dTable")
+}
+
+/// Escribe el gráfico de área (`chart.c: _chart_write_area_chart`).
+priv fn chart_write_area_chart(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:areaChart", [])
+    chart_write_grouping(mut w, chart.grouping)
+    for i in 0..chart.series_list.len() {
+        if chart.series_list.get_view(i) is .Some(s) {
+            chart_write_ser(mut w, mut chart, s)
+        }
+    }
+    chart_write_drop_lines(mut w, chart)
+    chart_write_axis_ids(mut w, mut chart)
+    xml_end_tag(mut w, "c:areaChart")
+}
+
+/// Escribe el gráfico de barras (`chart.c: _chart_write_bar_chart`).
+priv fn chart_write_bar_chart(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:barChart", [])
+    chart_write_bar_dir(mut w, "bar")
+    chart_write_grouping(mut w, chart.grouping)
+    for i in 0..chart.series_list.len() {
+        if chart.series_list.get_view(i) is .Some(s) {
+            chart_write_ser(mut w, mut chart, s)
+        }
+    }
+    chart_write_gap_width(mut w, chart.gap_y1)
+    chart_write_overlap(mut w, chart.overlap_y1)
+    chart_write_axis_ids(mut w, mut chart)
+    xml_end_tag(mut w, "c:barChart")
+}
+
+/// Escribe el gráfico de columnas (`chart.c: _chart_write_column_chart`).
+priv fn chart_write_column_chart(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:barChart", [])
+    chart_write_bar_dir(mut w, "col")
+    chart_write_grouping(mut w, chart.grouping)
+    for i in 0..chart.series_list.len() {
+        if chart.series_list.get_view(i) is .Some(s) {
+            chart_write_ser(mut w, mut chart, s)
+        }
+    }
+    chart_write_gap_width(mut w, chart.gap_y1)
+    chart_write_overlap(mut w, chart.overlap_y1)
+    chart_write_axis_ids(mut w, mut chart)
+    xml_end_tag(mut w, "c:barChart")
+}
+
+/// Escribe el gráfico de anillo (`chart.c: _chart_write_doughnut_chart`).
+priv fn chart_write_doughnut_chart(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:doughnutChart", [])
+    chart_write_vary_colors(mut w)
+    for i in 0..chart.series_list.len() {
+        if chart.series_list.get_view(i) is .Some(s) {
+            chart_write_ser(mut w, mut chart, s)
+        }
+    }
+    chart_write_first_slice_ang(mut w, chart)
+    chart_write_hole_size(mut w, chart)
+    xml_end_tag(mut w, "c:doughnutChart")
+}
+
+/// Escribe el gráfico de líneas (`chart.c: _chart_write_line_chart`).
+priv fn chart_write_line_chart(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:lineChart", [])
+    chart_write_grouping(mut w, chart.grouping)
+    for i in 0..chart.series_list.len() {
+        if chart.series_list.get_view(i) is .Some(s) {
+            chart_write_ser(mut w, mut chart, s)
+        }
+    }
+    chart_write_drop_lines(mut w, chart)
+    chart_write_hi_low_lines(mut w, chart)
+    chart_write_up_down_bars(mut w, chart)
+    chart_write_marker_value(mut w)
+    chart_write_axis_ids(mut w, mut chart)
+    xml_end_tag(mut w, "c:lineChart")
+}
+
+/// Escribe el gráfico circular (`chart.c: _chart_write_pie_chart`).
+priv fn chart_write_pie_chart(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:pieChart", [])
+    chart_write_vary_colors(mut w)
+    for i in 0..chart.series_list.len() {
+        if chart.series_list.get_view(i) is .Some(s) {
+            chart_write_ser(mut w, mut chart, s)
+        }
+    }
+    chart_write_first_slice_ang(mut w, chart)
+    xml_end_tag(mut w, "c:pieChart")
+}
+
+/// Escribe el gráfico de dispersión (`chart.c: _chart_write_scatter_chart`).
+priv fn chart_write_scatter_chart(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:scatterChart", [])
+    chart_write_scatter_style(mut w, chart)
+    for i in 0..chart.series_list.len() {
+        if chart.series_list.get_view(i) is .Some(s) {
+            chart_write_xval_ser(mut w, mut chart, s)
+        }
+    }
+    chart_write_axis_ids(mut w, mut chart)
+    xml_end_tag(mut w, "c:scatterChart")
+}
+
+/// Escribe el gráfico radial (`chart.c: _chart_write_radar_chart`).
+priv fn chart_write_radar_chart(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:radarChart", [])
+    chart_write_radar_style(mut w, chart)
+    for i in 0..chart.series_list.len() {
+        if chart.series_list.get_view(i) is .Some(s) {
+            chart_write_ser(mut w, mut chart, s)
+        }
+    }
+    chart_write_axis_ids(mut w, mut chart)
+    xml_end_tag(mut w, "c:radarChart")
+}
+
+/// Escribe el área de trazado según el tipo de gráfico (`chart.c: _chart_write_plot_area*`).
+priv fn chart_write_plot_area(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:plotArea", [])
+    chart_write_layout(mut w, chart.plotarea_layout)
+    match chart.chart_group {
+        ChartType.Area => chart_write_area_chart(mut w, mut chart),
+        ChartType.Bar => chart_write_bar_chart(mut w, mut chart),
+        ChartType.Column => chart_write_column_chart(mut w, mut chart),
+        ChartType.Doughnut => chart_write_doughnut_chart(mut w, mut chart),
+        ChartType.Line => chart_write_line_chart(mut w, mut chart),
+        ChartType.Pie => chart_write_pie_chart(mut w, mut chart),
+        ChartType.Scatter => chart_write_scatter_chart(mut w, mut chart),
+        ChartType.Radar => chart_write_radar_chart(mut w, mut chart),
+        _ => chart_write_column_chart(mut w, mut chart),
+    }
+    if chart.chart_group == ChartType.Pie || chart.chart_group == ChartType.Doughnut {
+        chart_write_sp_pr(mut w, chart.plotarea_line, chart.plotarea_fill, chart.plotarea_pattern)
+    } else if chart.chart_group == ChartType.Scatter {
+        chart_write_cat_val_axis(mut w, mut chart)
+        chart.has_horiz_val_axis = true
+        chart_write_val_axis(mut w, mut chart)
+        chart_write_sp_pr(mut w, chart.plotarea_line, chart.plotarea_fill, chart.plotarea_pattern)
+    } else {
+        if chart.x_axis.crossing_max { chart.y_axis.axis_position = match chart.y_axis.axis_position { ChartPosition.Bottom => ChartPosition.Top, ChartPosition.Top => ChartPosition.Bottom, ChartPosition.Left => ChartPosition.Right, ChartPosition.Right => ChartPosition.Left } }
+        if chart.y_axis.crossing_max { chart.x_axis.axis_position = match chart.x_axis.axis_position { ChartPosition.Bottom => ChartPosition.Top, ChartPosition.Top => ChartPosition.Bottom, ChartPosition.Left => ChartPosition.Right, ChartPosition.Right => ChartPosition.Left } }
+        chart_write_cat_axis(mut w, mut chart)
+        chart_write_val_axis(mut w, mut chart)
+        chart_write_d_table(mut w, chart)
+        chart_write_sp_pr(mut w, chart.plotarea_line, chart.plotarea_fill, chart.plotarea_pattern)
+    }
+    xml_end_tag(mut w, "c:plotArea")
+}
+
+/// Escribe `<c:legend>` (`chart.c: _chart_write_legend`).
+priv fn chart_write_legend(mut w: XmlWriter, chart: Chart) {
+    if chart.legend.position == ChartLegendPosition.None {
+        return
+    }
+    xml_start_tag(mut w, "c:legend", [])
+    let has_overlay = false
+    let pos = if chart.legend.position == ChartLegendPosition.Left || chart.legend.position == ChartLegendPosition.OverlayLeft {
+        "l"
+    } else if chart.legend.position == ChartLegendPosition.Top {
+        "t"
+    } else if chart.legend.position == ChartLegendPosition.Bottom {
+        "b"
+    } else if chart.legend.position == ChartLegendPosition.TopRight || chart.legend.position == ChartLegendPosition.OverlayTopRight {
+        "tr"
+    } else {
+        if chart.legend.position == ChartLegendPosition.OverlayRight { has_overlay = true }
+        "r"
+    }
+    if chart.legend.position == ChartLegendPosition.OverlayLeft || chart.legend.position == ChartLegendPosition.OverlayTopRight {
+        has_overlay = true
+    }
+    xml_empty_tag(mut w, "c:legendPos", [xml_attr_str("val", pos)])
+    for i in 0..chart.delete_series.len() {
+        xml_start_tag(mut w, "c:legendEntry", [])
+        chart_write_idx(mut w, chart.delete_series[i].to_u16())
+        chart_write_delete(mut w)
+        xml_end_tag(mut w, "c:legendEntry")
+    }
+    chart_write_layout(mut w, chart.legend.layout)
+    if chart.chart_group == ChartType.Pie || chart.chart_group == ChartType.Doughnut {
+        if has_overlay { chart_write_overlay(mut w) }
+        chart_write_tx_pr(mut w, false, chart.legend.font, true)
+    } else {
+        if chart.legend.font is .Some(_) {
+            chart_write_tx_pr(mut w, false, chart.legend.font, false)
+        }
+        if has_overlay { chart_write_overlay(mut w) }
+    }
+    xml_end_tag(mut w, "c:legend")
+}
+
+/// Escribe `<c:plotVisOnly>` (`chart.c: _chart_write_plot_vis_only`).
+priv fn chart_write_plot_vis_only(mut w: XmlWriter, chart: Chart) {
+    if !chart.show_hidden_data {
+        xml_empty_tag(mut w, "c:plotVisOnly", [xml_attr_str("val", "1")])
+    }
+}
+
+/// Escribe `<c:dispBlanksAs>` (`chart.c: _chart_write_disp_blanks_as`).
+priv fn chart_write_disp_blanks_as(mut w: XmlWriter, chart: Chart) {
+    if chart.show_blanks_as == ChartBlank.AsZero {
+        xml_empty_tag(mut w, "c:dispBlanksAs", [xml_attr_str("val", "zero")])
+    } else if chart.show_blanks_as == ChartBlank.AsConnected {
+        xml_empty_tag(mut w, "c:dispBlanksAs", [xml_attr_str("val", "span")])
+    }
+}
+
+/// Escribe `<c:chart>` (`chart.c: _chart_write_chart`).
+priv fn chart_write_chart_element(mut w: XmlWriter, mut chart: Chart) {
+    xml_start_tag(mut w, "c:chart", [])
+    if chart.title.off {
+        chart_write_auto_title_deleted(mut w)
+    } else {
+        chart_write_title(mut w, chart.title)
+    }
+    chart_write_plot_area(mut w, mut chart)
+    chart_write_legend(mut w, chart)
+    chart_write_plot_vis_only(mut w, chart)
+    chart_write_disp_blanks_as(mut w, chart)
+    xml_end_tag(mut w, "c:chart")
+}
+
+/// Escribe `<c:printSettings>` (`chart.c: _chart_write_print_settings`).
+priv fn chart_write_print_settings(mut w: XmlWriter) {
+    xml_start_tag(mut w, "c:printSettings", [])
+    xml_empty_tag(mut w, "c:headerFooter", [])
+    xml_empty_tag(mut w, "c:pageMargins", [
+        xml_attr_str("b", "0.75"),
+        xml_attr_str("l", "0.7"),
+        xml_attr_str("r", "0.7"),
+        xml_attr_str("t", "0.75"),
+        xml_attr_str("header", "0.3"),
+        xml_attr_str("footer", "0.3"),
+    ])
+    xml_empty_tag(mut w, "c:pageSetup", [])
+    xml_end_tag(mut w, "c:printSettings")
+}
+
+/// Ensambla el XML completo de `xl/charts/chartN.xml` (`chart.c: lxw_chart_assemble_xml_file`).
+priv fn chart_assemble_xml_file(mut chart: Chart) -> std.bytes.Bytes {
+    if chart.chart_type == ChartType.Bar || chart.chart_type == ChartType.BarStacked || chart.chart_type == ChartType.BarStackedPercent {
+        chart_swap_bar_axes(mut chart)
+    }
+    chart.series_index = 0
+    let w = xml_writer_with_capacity(1024)
+    chart_xml_declaration(mut w)
+    let xmlns_c = "${LXW_SCHEMA_DRAWING}/chart"
+    let xmlns_a = "${LXW_SCHEMA_DRAWING}/main"
+    let xmlns_r = "${LXW_SCHEMA_OFFICEDOC}/relationships"
+    xml_start_tag(mut w, "c:chartSpace", [
+        xml_attr_str("xmlns:c", xmlns_c),
+        xml_attr_str("xmlns:a", xmlns_a),
+        xml_attr_str("xmlns:r", xmlns_r),
+    ])
+    xml_empty_tag(mut w, "c:lang", [xml_attr_str("val", "en-US")])
+    if chart.style_id != 2 {
+        xml_empty_tag(mut w, "c:style", [xml_attr_int("val", chart.style_id.to_i32())])
+    }
+    if chart.is_protected {
+        xml_empty_tag(mut w, "c:protection", [])
+    }
+    chart_write_chart_element(mut w, mut chart)
+    chart_write_sp_pr(mut w, chart.chartarea_line, chart.chartarea_fill, chart.chartarea_pattern)
+    if !chart.is_chartsheet {
+        chart_write_print_settings(mut w)
+    }
+    xml_end_tag(mut w, "c:chartSpace")
+    xml_writer_into_bytes(move w)
+}

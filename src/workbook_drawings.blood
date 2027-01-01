@@ -19,6 +19,7 @@ priv fn workbook_store_image_type(mut wb: WorkbookData, image_type: ImageType) {
 /// deduplicando imágenes idénticas por MD5 (`workbook.c: _prepare_drawings`).
 priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
     let image_ref_id: u32 = 0
+    let chart_ref_id: u32 = 0
     let drawing_id: u32 = 0
     let image_md5s: Map<str, u32> = Map.new<str, u32>()
 
@@ -68,6 +69,12 @@ priv fn workbook_prepare_drawings(mut wb: WorkbookData) {
                     }
 
                     worksheet_prepare_image(mut ws, ref_id, drawing_id, j)
+                }
+
+                for j in 0..ws.chart_data.len() {
+                    chart_ref_id += 1
+                    ws.chart_data[j].chart_ref_id = chart_ref_id
+                    worksheet_prepare_chart(mut ws, chart_ref_id, drawing_id, j)
                 }
 
                 let _ = wb.sheets.replace(i, SheetRef.Worksheet(move ws)) catch {
