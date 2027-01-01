@@ -1,6 +1,9 @@
 namespace bxlsxwriter
 
-// Fachada pública de gráficos: especificaciones fluidas y métodos de libro.
+// Fachada pública completa de gráficos: especificaciones fluidas para
+// gráficos, series, ejes, leyendas, títulos, áreas, tablas de datos, líneas
+// de tendencia, barras de error, puntos y etiquetas de datos.
+// Delega toda la lógica en el núcleo privado (`src/chart*.blood`).
 
 /// Tipo de gráfico de la fachada pública.
 @derive(Copy, Eq)
@@ -29,77 +32,236 @@ pub enum ChartKind {
     RadarFilled,
 }
 
-/// Especificación fluida de una serie de gráfico.
-pub struct ChartSeriesSpec {
-    priv categories: Option<str>,
-    priv values: Option<str>,
-    priv name: Option<str>,
+/// Posiciones de la leyenda del gráfico.
+@derive(Copy, Eq)
+pub enum ChartLegendPlacement {
+    None,
+    Right,
+    Left,
+    Top,
+    Bottom,
+    TopRight,
+    OverlayRight,
+    OverlayLeft,
+    OverlayTopRight,
 }
 
-/// Crea una serie vacía de gráfico.
-pub fn ChartSeriesSpec.new() -> ChartSeriesSpec {
-    ChartSeriesSpec {
-        categories: .None,
-        values: .None,
-        name: .None,
-    }
+/// Tipos de guion para líneas de gráfico.
+@derive(Copy, Eq)
+pub enum ChartLineDash {
+    Solid,
+    RoundDot,
+    SquareDot,
+    Dash,
+    DashDot,
+    LongDash,
+    LongDashDot,
+    LongDashDotDot,
+    Dot,
+    SystemDashDot,
+    SystemDashDotDot,
 }
 
-/// Define el rango de categorías de la serie.
-pub fn ChartSeriesSpec.categories(move spec: ChartSeriesSpec, categories: str) -> ChartSeriesSpec {
-    spec.categories = .Some(categories.clone())
-    spec
+/// Tipos de marcador para series de gráfico.
+@derive(Copy, Eq)
+pub enum ChartMarkerKind {
+    Automatic,
+    None,
+    Square,
+    Diamond,
+    Triangle,
+    X,
+    Star,
+    ShortDash,
+    LongDash,
+    Circle,
+    Plus,
 }
 
-/// Define el rango de valores de la serie.
-pub fn ChartSeriesSpec.values(move spec: ChartSeriesSpec, values: str) -> ChartSeriesSpec {
-    spec.values = .Some(values.clone())
-    spec
+/// Patrones de relleno para elementos de gráfico.
+@derive(Copy, Eq)
+pub enum ChartPatternKind {
+    None,
+    Percent5,
+    Percent10,
+    Percent20,
+    Percent25,
+    Percent30,
+    Percent40,
+    Percent50,
+    Percent60,
+    Percent70,
+    Percent75,
+    Percent80,
+    Percent90,
+    LightDownwardDiagonal,
+    LightUpwardDiagonal,
+    DarkDownwardDiagonal,
+    DarkUpwardDiagonal,
+    WideDownwardDiagonal,
+    WideUpwardDiagonal,
+    LightVertical,
+    LightHorizontal,
+    NarrowVertical,
+    NarrowHorizontal,
+    DarkVertical,
+    DarkHorizontal,
+    DashedDownwardDiagonal,
+    DashedUpwardDiagonal,
+    DashedHorizontal,
+    DashedVertical,
+    SmallConfetti,
+    LargeConfetti,
+    Zigzag,
+    Wave,
+    DiagonalBrick,
+    HorizontalBrick,
+    Weave,
+    Plaid,
+    Divot,
+    DottedGrid,
+    DottedDiamond,
+    Shingle,
+    Trellis,
+    Sphere,
+    SmallGrid,
+    LargeGrid,
+    SmallCheck,
+    LargeCheck,
+    OutlinedDiamond,
+    SolidDiamond,
 }
 
-/// Define el nombre visible de la serie.
-pub fn ChartSeriesSpec.name(move spec: ChartSeriesSpec, name: str) -> ChartSeriesSpec {
-    spec.name = .Some(name.clone())
-    spec
+/// Posiciones de etiquetas de datos.
+@derive(Copy, Eq)
+pub enum ChartLabelPlacement {
+    Default,
+    Center,
+    Right,
+    Left,
+    Above,
+    Below,
+    InsideBase,
+    InsideEnd,
+    OutsideEnd,
+    BestFit,
 }
 
-/// Especificación fluida de un gráfico.
-pub struct ChartSpec {
-    priv kind: ChartKind,
-    priv title: Option<str>,
-    priv style_id: Option<u8>,
-    priv series: Vec<ChartSeriesSpec>,
+/// Separadores de etiquetas de datos.
+@derive(Copy, Eq)
+pub enum ChartLabelDelimiter {
+    Comma,
+    Semicolon,
+    Period,
+    Newline,
+    Space,
 }
 
-/// Crea la especificación de un gráfico del tipo indicado.
-pub fn ChartSpec.new(kind: ChartKind) -> ChartSpec {
-    ChartSpec {
-        kind: kind,
-        title: .None,
-        style_id: .None,
-        series: Vec.new<ChartSeriesSpec>(),
-    }
+/// Posición del eje de categorías respecto a las marcas de graduación.
+@derive(Copy, Eq)
+pub enum ChartCategoryPosition {
+    Default,
+    OnTick,
+    Between,
 }
 
-/// Define el título del gráfico.
-pub fn ChartSpec.title(move spec: ChartSpec, title: str) -> ChartSpec {
-    spec.title = .Some(title.clone())
-    spec
+/// Posición de las etiquetas respecto al eje.
+@derive(Copy, Eq)
+pub enum ChartAxisLabelPlacement {
+    NextTo,
+    High,
+    Low,
+    None,
 }
 
-/// Define el estilo integrado de Excel (`1..=48`).
-pub fn ChartSpec.style(move spec: ChartSpec, style_id: u8) -> ChartSpec {
-    spec.style_id = .Some(style_id)
-    spec
+/// Alineación de las etiquetas del eje.
+@derive(Copy, Eq)
+pub enum ChartAxisLabelAlign {
+    Center,
+    Left,
+    Right,
 }
 
-/// Añade una serie al gráfico.
-pub fn ChartSpec.series(move spec: ChartSpec, move serie: ChartSeriesSpec) -> ChartSpec {
-    spec.series.push(move serie)
-    spec
+/// Unidades de visualización de un eje numérico.
+@derive(Copy, Eq)
+pub enum ChartAxisUnits {
+    None,
+    Hundreds,
+    Thousands,
+    TenThousands,
+    HundredThousands,
+    Millions,
+    TenMillions,
+    HundredMillions,
+    Billions,
+    Trillions,
 }
 
-/// Convierte el tipo público en el tipo interno.
+/// Tipo de marca de graduación de un eje.
+@derive(Copy, Eq)
+pub enum ChartTickStyle {
+    Default,
+    None,
+    Inside,
+    Outside,
+    Crossing,
+}
+
+/// Tratamiento de celdas vacías en el gráfico.
+@derive(Copy, Eq)
+pub enum ChartBlankMode {
+    AsGap,
+    AsZero,
+    AsConnected,
+}
+
+/// Tipo de cálculo de barras de error.
+@derive(Copy, Eq)
+pub enum ChartErrorBarKind {
+    StdError,
+    Fixed,
+    Percentage,
+    StdDev,
+}
+
+/// Dirección de las barras de error.
+@derive(Copy, Eq)
+pub enum ChartErrorBarDir {
+    Both,
+    Plus,
+    Minus,
+}
+
+/// Eje al que se asocian las barras de error.
+@derive(Copy, Eq)
+pub enum ChartErrorAxis {
+    X,
+    Y,
+}
+
+/// Estilo de remate de las barras de error.
+@derive(Copy, Eq)
+pub enum ChartErrorBarCapStyle {
+    EndCap,
+    NoCap,
+}
+
+/// Tipo de línea de tendencia.
+@derive(Copy, Eq)
+pub enum ChartTrendlineKind {
+    Linear,
+    Log,
+    Poly,
+    Power,
+    Exp,
+    Average,
+}
+
+// ----------------------------------------------------------------------------
+// Conversiones de enumeraciones públicas al núcleo privado
+// ----------------------------------------------------------------------------
+
+/// Convierte el tipo público de gráfico al tipo interno.
 priv fn chart_kind_to_core(kind: ChartKind) -> ChartType {
     match kind {
         ChartKind.Area => ChartType.Area,
@@ -127,14 +289,2278 @@ priv fn chart_kind_to_core(kind: ChartKind) -> ChartType {
     }
 }
 
-/// Configura un gráfico interno a partir de su `ChartSpec`.
+priv fn chart_legend_position_to_core(pos: ChartLegendPlacement) -> ChartLegendPosition {
+    match pos {
+        ChartLegendPlacement.None => ChartLegendPosition.None,
+        ChartLegendPlacement.Right => ChartLegendPosition.Right,
+        ChartLegendPlacement.Left => ChartLegendPosition.Left,
+        ChartLegendPlacement.Top => ChartLegendPosition.Top,
+        ChartLegendPlacement.Bottom => ChartLegendPosition.Bottom,
+        ChartLegendPlacement.TopRight => ChartLegendPosition.TopRight,
+        ChartLegendPlacement.OverlayRight => ChartLegendPosition.OverlayRight,
+        ChartLegendPlacement.OverlayLeft => ChartLegendPosition.OverlayLeft,
+        ChartLegendPlacement.OverlayTopRight => ChartLegendPosition.OverlayTopRight,
+    }
+}
+
+priv fn chart_line_dash_to_core(dash: ChartLineDash) -> ChartLineDashType {
+    match dash {
+        ChartLineDash.Solid => ChartLineDashType.Solid,
+        ChartLineDash.RoundDot => ChartLineDashType.RoundDot,
+        ChartLineDash.SquareDot => ChartLineDashType.SquareDot,
+        ChartLineDash.Dash => ChartLineDashType.Dash,
+        ChartLineDash.DashDot => ChartLineDashType.DashDot,
+        ChartLineDash.LongDash => ChartLineDashType.LongDash,
+        ChartLineDash.LongDashDot => ChartLineDashType.LongDashDot,
+        ChartLineDash.LongDashDotDot => ChartLineDashType.LongDashDotDot,
+        ChartLineDash.Dot => ChartLineDashType.Dot,
+        ChartLineDash.SystemDashDot => ChartLineDashType.SystemDashDot,
+        ChartLineDash.SystemDashDotDot => ChartLineDashType.SystemDashDotDot,
+    }
+}
+
+priv fn chart_marker_kind_to_core(kind: ChartMarkerKind) -> ChartMarkerType {
+    match kind {
+        ChartMarkerKind.Automatic => ChartMarkerType.Automatic,
+        ChartMarkerKind.None => ChartMarkerType.None,
+        ChartMarkerKind.Square => ChartMarkerType.Square,
+        ChartMarkerKind.Diamond => ChartMarkerType.Diamond,
+        ChartMarkerKind.Triangle => ChartMarkerType.Triangle,
+        ChartMarkerKind.X => ChartMarkerType.X,
+        ChartMarkerKind.Star => ChartMarkerType.Star,
+        ChartMarkerKind.ShortDash => ChartMarkerType.ShortDash,
+        ChartMarkerKind.LongDash => ChartMarkerType.LongDash,
+        ChartMarkerKind.Circle => ChartMarkerType.Circle,
+        ChartMarkerKind.Plus => ChartMarkerType.Plus,
+    }
+}
+
+priv fn chart_pattern_kind_to_core(kind: ChartPatternKind) -> ChartPatternType {
+    match kind {
+        ChartPatternKind.None => ChartPatternType.None,
+        ChartPatternKind.Percent5 => ChartPatternType.Percent5,
+        ChartPatternKind.Percent10 => ChartPatternType.Percent10,
+        ChartPatternKind.Percent20 => ChartPatternType.Percent20,
+        ChartPatternKind.Percent25 => ChartPatternType.Percent25,
+        ChartPatternKind.Percent30 => ChartPatternType.Percent30,
+        ChartPatternKind.Percent40 => ChartPatternType.Percent40,
+        ChartPatternKind.Percent50 => ChartPatternType.Percent50,
+        ChartPatternKind.Percent60 => ChartPatternType.Percent60,
+        ChartPatternKind.Percent70 => ChartPatternType.Percent70,
+        ChartPatternKind.Percent75 => ChartPatternType.Percent75,
+        ChartPatternKind.Percent80 => ChartPatternType.Percent80,
+        ChartPatternKind.Percent90 => ChartPatternType.Percent90,
+        ChartPatternKind.LightDownwardDiagonal => ChartPatternType.LightDownwardDiagonal,
+        ChartPatternKind.LightUpwardDiagonal => ChartPatternType.LightUpwardDiagonal,
+        ChartPatternKind.DarkDownwardDiagonal => ChartPatternType.DarkDownwardDiagonal,
+        ChartPatternKind.DarkUpwardDiagonal => ChartPatternType.DarkUpwardDiagonal,
+        ChartPatternKind.WideDownwardDiagonal => ChartPatternType.WideDownwardDiagonal,
+        ChartPatternKind.WideUpwardDiagonal => ChartPatternType.WideUpwardDiagonal,
+        ChartPatternKind.LightVertical => ChartPatternType.LightVertical,
+        ChartPatternKind.LightHorizontal => ChartPatternType.LightHorizontal,
+        ChartPatternKind.NarrowVertical => ChartPatternType.NarrowVertical,
+        ChartPatternKind.NarrowHorizontal => ChartPatternType.NarrowHorizontal,
+        ChartPatternKind.DarkVertical => ChartPatternType.DarkVertical,
+        ChartPatternKind.DarkHorizontal => ChartPatternType.DarkHorizontal,
+        ChartPatternKind.DashedDownwardDiagonal => ChartPatternType.DashedDownwardDiagonal,
+        ChartPatternKind.DashedUpwardDiagonal => ChartPatternType.DashedUpwardDiagonal,
+        ChartPatternKind.DashedHorizontal => ChartPatternType.DashedHorizontal,
+        ChartPatternKind.DashedVertical => ChartPatternType.DashedVertical,
+        ChartPatternKind.SmallConfetti => ChartPatternType.SmallConfetti,
+        ChartPatternKind.LargeConfetti => ChartPatternType.LargeConfetti,
+        ChartPatternKind.Zigzag => ChartPatternType.Zigzag,
+        ChartPatternKind.Wave => ChartPatternType.Wave,
+        ChartPatternKind.DiagonalBrick => ChartPatternType.DiagonalBrick,
+        ChartPatternKind.HorizontalBrick => ChartPatternType.HorizontalBrick,
+        ChartPatternKind.Weave => ChartPatternType.Weave,
+        ChartPatternKind.Plaid => ChartPatternType.Plaid,
+        ChartPatternKind.Divot => ChartPatternType.Divot,
+        ChartPatternKind.DottedGrid => ChartPatternType.DottedGrid,
+        ChartPatternKind.DottedDiamond => ChartPatternType.DottedDiamond,
+        ChartPatternKind.Shingle => ChartPatternType.Shingle,
+        ChartPatternKind.Trellis => ChartPatternType.Trellis,
+        ChartPatternKind.Sphere => ChartPatternType.Sphere,
+        ChartPatternKind.SmallGrid => ChartPatternType.SmallGrid,
+        ChartPatternKind.LargeGrid => ChartPatternType.LargeGrid,
+        ChartPatternKind.SmallCheck => ChartPatternType.SmallCheck,
+        ChartPatternKind.LargeCheck => ChartPatternType.LargeCheck,
+        ChartPatternKind.OutlinedDiamond => ChartPatternType.OutlinedDiamond,
+        ChartPatternKind.SolidDiamond => ChartPatternType.SolidDiamond,
+    }
+}
+
+priv fn chart_label_position_to_core(pos: ChartLabelPlacement) -> ChartLabelPosition {
+    match pos {
+        ChartLabelPlacement.Default => ChartLabelPosition.Default,
+        ChartLabelPlacement.Center => ChartLabelPosition.Center,
+        ChartLabelPlacement.Right => ChartLabelPosition.Right,
+        ChartLabelPlacement.Left => ChartLabelPosition.Left,
+        ChartLabelPlacement.Above => ChartLabelPosition.Above,
+        ChartLabelPlacement.Below => ChartLabelPosition.Below,
+        ChartLabelPlacement.InsideBase => ChartLabelPosition.InsideBase,
+        ChartLabelPlacement.InsideEnd => ChartLabelPosition.InsideEnd,
+        ChartLabelPlacement.OutsideEnd => ChartLabelPosition.OutsideEnd,
+        ChartLabelPlacement.BestFit => ChartLabelPosition.BestFit,
+    }
+}
+
+priv fn chart_label_separator_to_core(sep: ChartLabelDelimiter) -> ChartLabelSeparator {
+    match sep {
+        ChartLabelDelimiter.Comma => ChartLabelSeparator.Comma,
+        ChartLabelDelimiter.Semicolon => ChartLabelSeparator.Semicolon,
+        ChartLabelDelimiter.Period => ChartLabelSeparator.Period,
+        ChartLabelDelimiter.Newline => ChartLabelSeparator.Newline,
+        ChartLabelDelimiter.Space => ChartLabelSeparator.Space,
+    }
+}
+
+priv fn chart_axis_tick_position_to_core(pos: ChartCategoryPosition) -> ChartAxisTickPosition {
+    match pos {
+        ChartCategoryPosition.Default => ChartAxisTickPosition.Default,
+        ChartCategoryPosition.OnTick => ChartAxisTickPosition.OnTick,
+        ChartCategoryPosition.Between => ChartAxisTickPosition.Between,
+    }
+}
+
+priv fn chart_axis_label_position_to_core(pos: ChartAxisLabelPlacement) -> ChartAxisLabelPosition {
+    match pos {
+        ChartAxisLabelPlacement.NextTo => ChartAxisLabelPosition.NextTo,
+        ChartAxisLabelPlacement.High => ChartAxisLabelPosition.High,
+        ChartAxisLabelPlacement.Low => ChartAxisLabelPosition.Low,
+        ChartAxisLabelPlacement.None => ChartAxisLabelPosition.None,
+    }
+}
+
+priv fn chart_axis_label_align_to_core(align: ChartAxisLabelAlign) -> ChartAxisLabelAlignment {
+    match align {
+        ChartAxisLabelAlign.Center => ChartAxisLabelAlignment.Center,
+        ChartAxisLabelAlign.Left => ChartAxisLabelAlignment.Left,
+        ChartAxisLabelAlign.Right => ChartAxisLabelAlignment.Right,
+    }
+}
+
+priv fn chart_axis_display_unit_to_core(unit: ChartAxisUnits) -> ChartAxisDisplayUnit {
+    match unit {
+        ChartAxisUnits.None => ChartAxisDisplayUnit.None,
+        ChartAxisUnits.Hundreds => ChartAxisDisplayUnit.Hundreds,
+        ChartAxisUnits.Thousands => ChartAxisDisplayUnit.Thousands,
+        ChartAxisUnits.TenThousands => ChartAxisDisplayUnit.TenThousands,
+        ChartAxisUnits.HundredThousands => ChartAxisDisplayUnit.HundredThousands,
+        ChartAxisUnits.Millions => ChartAxisDisplayUnit.Millions,
+        ChartAxisUnits.TenMillions => ChartAxisDisplayUnit.TenMillions,
+        ChartAxisUnits.HundredMillions => ChartAxisDisplayUnit.HundredMillions,
+        ChartAxisUnits.Billions => ChartAxisDisplayUnit.Billions,
+        ChartAxisUnits.Trillions => ChartAxisDisplayUnit.Trillions,
+    }
+}
+
+priv fn chart_tick_mark_to_core(mark: ChartTickStyle) -> ChartTickMark {
+    match mark {
+        ChartTickStyle.Default => ChartTickMark.Default,
+        ChartTickStyle.None => ChartTickMark.None,
+        ChartTickStyle.Inside => ChartTickMark.Inside,
+        ChartTickStyle.Outside => ChartTickMark.Outside,
+        ChartTickStyle.Crossing => ChartTickMark.Crossing,
+    }
+}
+
+priv fn chart_blank_to_core(blank: ChartBlankMode) -> ChartBlank {
+    match blank {
+        ChartBlankMode.AsGap => ChartBlank.AsGap,
+        ChartBlankMode.AsZero => ChartBlank.AsZero,
+        ChartBlankMode.AsConnected => ChartBlank.AsConnected,
+    }
+}
+
+priv fn chart_error_bar_type_to_core(kind: ChartErrorBarKind) -> ChartErrorBarType {
+    match kind {
+        ChartErrorBarKind.StdError => ChartErrorBarType.StdError,
+        ChartErrorBarKind.Fixed => ChartErrorBarType.Fixed,
+        ChartErrorBarKind.Percentage => ChartErrorBarType.Percentage,
+        ChartErrorBarKind.StdDev => ChartErrorBarType.StdDev,
+    }
+}
+
+priv fn chart_error_bar_direction_to_core(dir: ChartErrorBarDir) -> ChartErrorBarDirection {
+    match dir {
+        ChartErrorBarDir.Both => ChartErrorBarDirection.Both,
+        ChartErrorBarDir.Plus => ChartErrorBarDirection.Plus,
+        ChartErrorBarDir.Minus => ChartErrorBarDirection.Minus,
+    }
+}
+
+priv fn chart_error_bar_cap_to_core(cap: ChartErrorBarCapStyle) -> ChartErrorBarCap {
+    match cap {
+        ChartErrorBarCapStyle.EndCap => ChartErrorBarCap.EndCap,
+        ChartErrorBarCapStyle.NoCap => ChartErrorBarCap.NoCap,
+    }
+}
+
+priv fn chart_trendline_type_to_core(kind: ChartTrendlineKind) -> ChartTrendlineType {
+    match kind {
+        ChartTrendlineKind.Linear => ChartTrendlineType.Linear,
+        ChartTrendlineKind.Log => ChartTrendlineType.Log,
+        ChartTrendlineKind.Poly => ChartTrendlineType.Poly,
+        ChartTrendlineKind.Power => ChartTrendlineType.Power,
+        ChartTrendlineKind.Exp => ChartTrendlineType.Exp,
+        ChartTrendlineKind.Average => ChartTrendlineType.Average,
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Especificaciones visuales reutilizables (líneas, rellenos, patrones, fuentes,
+// diseños, puntos y etiquetas de datos)
+// ----------------------------------------------------------------------------
+
+/// Especificación fluida de una línea de gráfico (`lxw_chart_line`).
+@derive(Copy)
+pub struct ChartLineSpec {
+    priv color: Color,
+    priv none: bool,
+    priv width: f64,
+    priv dash: ChartLineDash,
+    priv transparency: u8,
+}
+
+/// Crea una línea de gráfico sin propiedades explícitas.
+pub fn ChartLineSpec.new() -> ChartLineSpec {
+    ChartLineSpec {
+        color: Color { raw: LXW_COLOR_UNSET },
+        none: false,
+        width: 0.0,
+        dash: ChartLineDash.Solid,
+        transparency: 0,
+    }
+}
+
+/// Define el color de la línea.
+pub fn ChartLineSpec.color(move s: ChartLineSpec, color: Color) -> ChartLineSpec {
+    s.color = color
+    s
+}
+
+/// Oculta la línea (`a:noFill`).
+pub fn ChartLineSpec.no_line(move s: ChartLineSpec) -> ChartLineSpec {
+    s.none = true
+    s
+}
+
+/// Define el ancho de la línea en incrementos de 0.25 puntos.
+pub fn ChartLineSpec.width(move s: ChartLineSpec, width: f64) -> ChartLineSpec {
+    s.width = width
+    s
+}
+
+/// Define el tipo de guion de la línea.
+pub fn ChartLineSpec.dash(move s: ChartLineSpec, dash: ChartLineDash) -> ChartLineSpec {
+    s.dash = dash
+    s
+}
+
+/// Define la transparencia de la línea (`0..=100`).
+pub fn ChartLineSpec.transparency(move s: ChartLineSpec, transparency: u8) -> ChartLineSpec {
+    s.transparency = transparency
+    s
+}
+
+/// Especificación fluida de un relleno sólido de gráfico (`lxw_chart_fill`).
+@derive(Copy)
+pub struct ChartFillSpec {
+    priv color: Color,
+    priv none: bool,
+    priv transparency: u8,
+}
+
+/// Crea un relleno sin propiedades explícitas.
+pub fn ChartFillSpec.new() -> ChartFillSpec {
+    ChartFillSpec {
+        color: Color { raw: LXW_COLOR_UNSET },
+        none: false,
+        transparency: 0,
+    }
+}
+
+/// Define el color del relleno.
+pub fn ChartFillSpec.color(move s: ChartFillSpec, color: Color) -> ChartFillSpec {
+    s.color = color
+    s
+}
+
+/// Oculta el relleno (`a:noFill`).
+pub fn ChartFillSpec.no_fill(move s: ChartFillSpec) -> ChartFillSpec {
+    s.none = true
+    s
+}
+
+/// Define la transparencia del relleno (`0..=100`).
+pub fn ChartFillSpec.transparency(move s: ChartFillSpec, transparency: u8) -> ChartFillSpec {
+    s.transparency = transparency
+    s
+}
+
+/// Especificación fluida de un patrón de relleno de gráfico (`lxw_chart_pattern`).
+@derive(Copy)
+pub struct ChartPatternSpec {
+    priv kind: ChartPatternKind,
+    priv fg_color: Color,
+    priv bg_color: Color,
+}
+
+/// Crea un patrón vacío.
+pub fn ChartPatternSpec.new() -> ChartPatternSpec {
+    ChartPatternSpec {
+        kind: ChartPatternKind.None,
+        fg_color: Color { raw: LXW_COLOR_UNSET },
+        bg_color: Color { raw: LXW_COLOR_UNSET },
+    }
+}
+
+/// Define el tipo de patrón.
+pub fn ChartPatternSpec.pattern(move s: ChartPatternSpec, kind: ChartPatternKind) -> ChartPatternSpec {
+    s.kind = kind
+    s
+}
+
+/// Define el color de primer plano del patrón.
+pub fn ChartPatternSpec.fg_color(move s: ChartPatternSpec, color: Color) -> ChartPatternSpec {
+    s.fg_color = color
+    s
+}
+
+/// Define el color de fondo del patrón.
+pub fn ChartPatternSpec.bg_color(move s: ChartPatternSpec, color: Color) -> ChartPatternSpec {
+    s.bg_color = color
+    s
+}
+
+/// Especificación fluida de una fuente de gráfico (`lxw_chart_font`).
+pub struct ChartFontSpec {
+    priv name: Option<str>,
+    priv size: f64,
+    priv bold: bool,
+    priv italic: bool,
+    priv underline: bool,
+    priv rotation: i32,
+    priv color: Color,
+    priv pitch_family: u8,
+    priv charset: u8,
+    priv baseline: i8,
+}
+
+/// Crea una fuente de gráfico con valores por defecto.
+pub fn ChartFontSpec.new() -> ChartFontSpec {
+    ChartFontSpec {
+        name: .None,
+        size: 0.0,
+        bold: false,
+        italic: false,
+        underline: false,
+        rotation: 0,
+        color: Color { raw: LXW_COLOR_UNSET },
+        pitch_family: 0,
+        charset: 0,
+        baseline: 0,
+    }
+}
+
+/// Define el nombre de la fuente.
+pub fn ChartFontSpec.name(move s: ChartFontSpec, name: str) -> ChartFontSpec {
+    s.name = .Some(name.clone())
+    s
+}
+
+/// Define el tamaño de la fuente en puntos.
+pub fn ChartFontSpec.size(move s: ChartFontSpec, size: f64) -> ChartFontSpec {
+    s.size = size
+    s
+}
+
+/// Activa la negrita.
+pub fn ChartFontSpec.bold(move s: ChartFontSpec) -> ChartFontSpec {
+    s.bold = true
+    s
+}
+
+/// Activa la cursiva.
+pub fn ChartFontSpec.italic(move s: ChartFontSpec) -> ChartFontSpec {
+    s.italic = true
+    s
+}
+
+/// Activa el subrayado.
+pub fn ChartFontSpec.underline(move s: ChartFontSpec) -> ChartFontSpec {
+    s.underline = true
+    s
+}
+
+/// Define la rotación en grados (`-90..=90`, `270`, `271`, `360`).
+pub fn ChartFontSpec.rotation(move s: ChartFontSpec, rotation: i32) -> ChartFontSpec {
+    s.rotation = rotation
+    s
+}
+
+/// Define el color de la fuente.
+pub fn ChartFontSpec.color(move s: ChartFontSpec, color: Color) -> ChartFontSpec {
+    s.color = color
+    s
+}
+
+/// Define la familia tipográfica (`pitch_family`).
+pub fn ChartFontSpec.pitch_family(move s: ChartFontSpec, pitch_family: u8) -> ChartFontSpec {
+    s.pitch_family = pitch_family
+    s
+}
+
+/// Define el conjunto de caracteres (`charset`).
+pub fn ChartFontSpec.charset(move s: ChartFontSpec, charset: u8) -> ChartFontSpec {
+    s.charset = charset
+    s
+}
+
+/// Define la línea base (`baseline`).
+pub fn ChartFontSpec.baseline(move s: ChartFontSpec, baseline: i8) -> ChartFontSpec {
+    s.baseline = baseline
+    s
+}
+
+/// Especificación fluida de un diseño manual (`lxw_chart_layout`).
+@derive(Copy)
+pub struct ChartLayoutSpec {
+    priv x: f64,
+    priv y: f64,
+    priv width: f64,
+    priv height: f64,
+}
+
+/// Crea un diseño con desplazamiento relativo `(x, y)`.
+pub fn ChartLayoutSpec.new(x: f64, y: f64) -> ChartLayoutSpec {
+    ChartLayoutSpec {
+        x: x,
+        y: y,
+        width: 0.0,
+        height: 0.0,
+    }
+}
+
+/// Define el ancho relativo del elemento.
+pub fn ChartLayoutSpec.width(move s: ChartLayoutSpec, width: f64) -> ChartLayoutSpec {
+    s.width = width
+    s
+}
+
+/// Define el alto relativo del elemento.
+pub fn ChartLayoutSpec.height(move s: ChartLayoutSpec, height: f64) -> ChartLayoutSpec {
+    s.height = height
+    s
+}
+
+/// Especificación fluida de un punto individual de una serie.
+@derive(Copy)
+pub struct ChartPointSpec {
+    priv line: Option<ChartLineSpec>,
+    priv fill: Option<ChartFillSpec>,
+    priv pattern: Option<ChartPatternSpec>,
+}
+
+/// Crea un punto sin formato explícito.
+pub fn ChartPointSpec.new() -> ChartPointSpec {
+    ChartPointSpec {
+        line: .None,
+        fill: .None,
+        pattern: .None,
+    }
+}
+
+/// Define la línea/borde del punto.
+pub fn ChartPointSpec.line(move s: ChartPointSpec, line: ChartLineSpec) -> ChartPointSpec {
+    s.line = .Some(line)
+    s
+}
+
+/// Define el relleno del punto.
+pub fn ChartPointSpec.fill(move s: ChartPointSpec, fill: ChartFillSpec) -> ChartPointSpec {
+    s.fill = .Some(fill)
+    s
+}
+
+/// Define el patrón del punto.
+pub fn ChartPointSpec.pattern(move s: ChartPointSpec, pattern: ChartPatternSpec) -> ChartPointSpec {
+    s.pattern = .Some(pattern)
+    s
+}
+
+/// Especificación fluida de una etiqueta de datos personalizada.
+pub struct ChartDataLabelSpec {
+    priv value: str,
+    priv hide: bool,
+    priv font: Option<ChartFontSpec>,
+    priv line: Option<ChartLineSpec>,
+    priv fill: Option<ChartFillSpec>,
+    priv pattern: Option<ChartPatternSpec>,
+}
+
+/// Crea una etiqueta de datos vacía.
+pub fn ChartDataLabelSpec.new() -> ChartDataLabelSpec {
+    ChartDataLabelSpec {
+        value: "",
+        hide: false,
+        font: .None,
+        line: .None,
+        fill: .None,
+        pattern: .None,
+    }
+}
+
+/// Define el texto o fórmula (`=...`) de la etiqueta.
+pub fn ChartDataLabelSpec.value(move s: ChartDataLabelSpec, value: str) -> ChartDataLabelSpec {
+    s.value = value.clone()
+    s
+}
+
+/// Oculta la etiqueta de datos.
+pub fn ChartDataLabelSpec.hide(move s: ChartDataLabelSpec) -> ChartDataLabelSpec {
+    s.hide = true
+    s
+}
+
+/// Define la fuente de la etiqueta.
+pub fn ChartDataLabelSpec.font(move s: ChartDataLabelSpec, move font: ChartFontSpec) -> ChartDataLabelSpec {
+    s.font = .Some(font)
+    s
+}
+
+/// Define la línea/borde de la etiqueta.
+pub fn ChartDataLabelSpec.line(move s: ChartDataLabelSpec, line: ChartLineSpec) -> ChartDataLabelSpec {
+    s.line = .Some(line)
+    s
+}
+
+/// Define el relleno de la etiqueta.
+pub fn ChartDataLabelSpec.fill(move s: ChartDataLabelSpec, fill: ChartFillSpec) -> ChartDataLabelSpec {
+    s.fill = .Some(fill)
+    s
+}
+
+/// Define el patrón de la etiqueta.
+pub fn ChartDataLabelSpec.pattern(move s: ChartDataLabelSpec, pattern: ChartPatternSpec) -> ChartDataLabelSpec {
+    s.pattern = .Some(pattern)
+    s
+}
+
+/// Especificación de barras de error de una serie (`lxw_series_error_bars`).
+@derive(Copy)
+pub struct ChartErrorBarsSpec {
+    priv kind: ChartErrorBarKind,
+    priv value: f64,
+    priv direction: Option<ChartErrorBarDir>,
+    priv endcap: Option<ChartErrorBarCapStyle>,
+    priv line: Option<ChartLineSpec>,
+}
+
+/// Crea barras de error del tipo y valor indicados.
+pub fn ChartErrorBarsSpec.new(kind: ChartErrorBarKind, value: f64) -> ChartErrorBarsSpec {
+    ChartErrorBarsSpec {
+        kind: kind,
+        value: value,
+        direction: .None,
+        endcap: .None,
+        line: .None,
+    }
+}
+
+/// Define la dirección de las barras de error.
+pub fn ChartErrorBarsSpec.direction(
+    move s: ChartErrorBarsSpec,
+    direction: ChartErrorBarDir,
+) -> ChartErrorBarsSpec {
+    s.direction = .Some(direction)
+    s
+}
+
+/// Define el remate de las barras de error.
+pub fn ChartErrorBarsSpec.endcap(move s: ChartErrorBarsSpec, cap: ChartErrorBarCapStyle) -> ChartErrorBarsSpec {
+    s.endcap = .Some(cap)
+    s
+}
+
+/// Define la línea de las barras de error.
+pub fn ChartErrorBarsSpec.line(move s: ChartErrorBarsSpec, line: ChartLineSpec) -> ChartErrorBarsSpec {
+    s.line = .Some(line)
+    s
+}
+
+/// Referencia de celda/rango usada por la fachada de gráficos.
+priv struct ChartCellRef {
+    priv sheet: str,
+    priv row: u64,
+    priv col: u64,
+}
+
+/// Referencia de rango usada por categorías/valores por coordenadas.
+priv struct ChartRangeRef {
+    priv sheet: str,
+    priv first_row: u64,
+    priv first_col: u64,
+    priv last_row: u64,
+    priv last_col: u64,
+}
+
+// ----------------------------------------------------------------------------
+// Conversión de especificaciones públicas al núcleo privado
+// ----------------------------------------------------------------------------
+
+priv fn chart_line_from_spec(spec: view ChartLineSpec) -> ChartLine {
+    ChartLine {
+        color: spec.color.raw,
+        none: spec.none,
+        width: spec.width,
+        dash_type: chart_line_dash_to_core(spec.dash),
+        transparency: spec.transparency,
+    }
+}
+
+priv fn chart_fill_from_spec(spec: view ChartFillSpec) -> ChartFill {
+    ChartFill {
+        color: spec.color.raw,
+        none: spec.none,
+        transparency: spec.transparency,
+    }
+}
+
+priv fn chart_pattern_from_spec(spec: view ChartPatternSpec) -> ChartPattern {
+    ChartPattern {
+        fg_color: spec.fg_color.raw,
+        bg_color: spec.bg_color.raw,
+        pattern_type: chart_pattern_kind_to_core(spec.kind),
+    }
+}
+
+priv fn chart_font_from_spec(spec: view ChartFontSpec) -> ChartFont {
+    let name = match spec.name {
+        .Some(n) => n.clone(),
+        .None => "",
+    }
+    ChartFont {
+        name: name,
+        size: spec.size,
+        bold: spec.bold,
+        italic: spec.italic,
+        underline: spec.underline,
+        rotation: spec.rotation,
+        color: spec.color.raw,
+        pitch_family: spec.pitch_family,
+        charset: spec.charset,
+        baseline: spec.baseline,
+    }
+}
+
+priv fn chart_layout_from_spec(spec: view ChartLayoutSpec) -> ChartLayout {
+    ChartLayout {
+        x: spec.x,
+        y: spec.y,
+        width: spec.width,
+        height: spec.height,
+        has_inner: false,
+    }
+}
+
+priv fn chart_point_from_spec(spec: view ChartPointSpec) -> ChartPoint {
+    let line: Option<ChartLine> = match spec.line {
+        .Some(l) => .Some(chart_line_from_spec(l)),
+        .None => .None,
+    }
+    let fill: Option<ChartFill> = match spec.fill {
+        .Some(f) => .Some(chart_fill_from_spec(f)),
+        .None => .None,
+    }
+    let pattern: Option<ChartPattern> = match spec.pattern {
+        .Some(p) => .Some(chart_pattern_from_spec(p)),
+        .None => .None,
+    }
+    ChartPoint {
+        line: line,
+        fill: fill,
+        pattern: pattern,
+    }
+}
+
+priv fn chart_data_label_from_spec(spec: view ChartDataLabelSpec) -> ChartDataLabel {
+    let font: Option<ChartFont> = match spec.font {
+        .Some(f) => .Some(chart_font_from_spec(f)),
+        .None => .None,
+    }
+    let line: Option<ChartLine> = match spec.line {
+        .Some(l) => .Some(chart_line_from_spec(l)),
+        .None => .None,
+    }
+    let fill: Option<ChartFill> = match spec.fill {
+        .Some(f) => .Some(chart_fill_from_spec(f)),
+        .None => .None,
+    }
+    let pattern: Option<ChartPattern> = match spec.pattern {
+        .Some(p) => .Some(chart_pattern_from_spec(p)),
+        .None => .None,
+    }
+    ChartDataLabel {
+        value: spec.value.clone(),
+        hide: spec.hide,
+        font: font,
+        line: line,
+        fill: fill,
+        pattern: pattern,
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Especificación de eje de gráfico
+// ----------------------------------------------------------------------------
+
+/// Especificación fluida de un eje X o Y de gráfico (`lxw_chart_axis`).
+pub struct ChartAxisSpec {
+    priv name: Option<str>,
+    priv name_range: Option<ChartCellRef>,
+    priv name_layout: Option<ChartLayoutSpec>,
+    priv name_font: Option<ChartFontSpec>,
+    priv num_font: Option<ChartFontSpec>,
+    priv num_format: Option<str>,
+    priv line: Option<ChartLineSpec>,
+    priv fill: Option<ChartFillSpec>,
+    priv pattern: Option<ChartPatternSpec>,
+    priv reverse: bool,
+    priv crossing: Option<f64>,
+    priv crossing_min: bool,
+    priv crossing_max: bool,
+    priv off: bool,
+    priv position: Option<ChartCategoryPosition>,
+    priv label_position: Option<ChartAxisLabelPlacement>,
+    priv label_align: Option<ChartAxisLabelAlign>,
+    priv min: Option<f64>,
+    priv max: Option<f64>,
+    priv log_base: Option<u16>,
+    priv major_tick_mark: Option<ChartTickStyle>,
+    priv minor_tick_mark: Option<ChartTickStyle>,
+    priv interval_unit: Option<u16>,
+    priv interval_tick: Option<u16>,
+    priv major_unit: Option<f64>,
+    priv minor_unit: Option<f64>,
+    priv display_units: Option<ChartAxisUnits>,
+    priv display_units_visible: Option<bool>,
+    priv major_gridlines_visible: Option<bool>,
+    priv major_gridlines_line: Option<ChartLineSpec>,
+    priv minor_gridlines_visible: Option<bool>,
+    priv minor_gridlines_line: Option<ChartLineSpec>,
+}
+
+/// Crea una especificación de eje vacía.
+pub fn ChartAxisSpec.new() -> ChartAxisSpec {
+    ChartAxisSpec {
+        name: .None,
+        name_range: .None,
+        name_layout: .None,
+        name_font: .None,
+        num_font: .None,
+        num_format: .None,
+        line: .None,
+        fill: .None,
+        pattern: .None,
+        reverse: false,
+        crossing: .None,
+        crossing_min: false,
+        crossing_max: false,
+        off: false,
+        position: .None,
+        label_position: .None,
+        label_align: .None,
+        min: .None,
+        max: .None,
+        log_base: .None,
+        major_tick_mark: .None,
+        minor_tick_mark: .None,
+        interval_unit: .None,
+        interval_tick: .None,
+        major_unit: .None,
+        minor_unit: .None,
+        display_units: .None,
+        display_units_visible: .None,
+        major_gridlines_visible: .None,
+        major_gridlines_line: .None,
+        minor_gridlines_visible: .None,
+        minor_gridlines_line: .None,
+    }
+}
+
+/// Define el título literal o fórmula (`=...`) del eje.
+pub fn ChartAxisSpec.name(move s: ChartAxisSpec, name: str) -> ChartAxisSpec {
+    s.name = .Some(name.clone())
+    s
+}
+
+/// Define el título del eje mediante una referencia de celda.
+pub fn ChartAxisSpec.name_range(move s: ChartAxisSpec, sheet: str, row: u64, col: u64) -> ChartAxisSpec {
+    s.name_range = .Some(ChartCellRef { sheet: sheet.clone(), row: row, col: col })
+    s
+}
+
+/// Define el diseño manual del título del eje.
+pub fn ChartAxisSpec.name_layout(move s: ChartAxisSpec, layout: ChartLayoutSpec) -> ChartAxisSpec {
+    s.name_layout = .Some(layout)
+    s
+}
+
+/// Define la fuente del título del eje.
+pub fn ChartAxisSpec.name_font(move s: ChartAxisSpec, move font: ChartFontSpec) -> ChartAxisSpec {
+    s.name_font = .Some(font)
+    s
+}
+
+/// Define la fuente de las etiquetas numéricas del eje.
+pub fn ChartAxisSpec.num_font(move s: ChartAxisSpec, move font: ChartFontSpec) -> ChartAxisSpec {
+    s.num_font = .Some(font)
+    s
+}
+
+/// Define el formato numérico de las etiquetas del eje.
+pub fn ChartAxisSpec.num_format(move s: ChartAxisSpec, num_format: str) -> ChartAxisSpec {
+    s.num_format = .Some(num_format.clone())
+    s
+}
+
+/// Define la línea del eje.
+pub fn ChartAxisSpec.line(move s: ChartAxisSpec, line: ChartLineSpec) -> ChartAxisSpec {
+    s.line = .Some(line)
+    s
+}
+
+/// Define el relleno del eje.
+pub fn ChartAxisSpec.fill(move s: ChartAxisSpec, fill: ChartFillSpec) -> ChartAxisSpec {
+    s.fill = .Some(fill)
+    s
+}
+
+/// Define el patrón de relleno del eje.
+pub fn ChartAxisSpec.pattern(move s: ChartAxisSpec, pattern: ChartPatternSpec) -> ChartAxisSpec {
+    s.pattern = .Some(pattern)
+    s
+}
+
+/// Invierte el orden de los valores o categorías del eje.
+pub fn ChartAxisSpec.reverse(move s: ChartAxisSpec) -> ChartAxisSpec {
+    s.reverse = true
+    s
+}
+
+/// Define el punto de cruce del eje perpendicular.
+pub fn ChartAxisSpec.crossing(move s: ChartAxisSpec, value: f64) -> ChartAxisSpec {
+    s.crossing = .Some(value)
+    s
+}
+
+/// Fija el cruce en el valor mínimo del eje.
+pub fn ChartAxisSpec.crossing_min(move s: ChartAxisSpec) -> ChartAxisSpec {
+    s.crossing_min = true
+    s
+}
+
+/// Fija el cruce en el valor máximo del eje.
+pub fn ChartAxisSpec.crossing_max(move s: ChartAxisSpec) -> ChartAxisSpec {
+    s.crossing_max = true
+    s
+}
+
+/// Oculta el eje.
+pub fn ChartAxisSpec.off(move s: ChartAxisSpec) -> ChartAxisSpec {
+    s.off = true
+    s
+}
+
+/// Define la posición del eje de categorías respecto a las marcas.
+pub fn ChartAxisSpec.position(move s: ChartAxisSpec, pos: ChartCategoryPosition) -> ChartAxisSpec {
+    s.position = .Some(pos)
+    s
+}
+
+/// Define la posición de las etiquetas del eje.
+pub fn ChartAxisSpec.label_position(move s: ChartAxisSpec, pos: ChartAxisLabelPlacement) -> ChartAxisSpec {
+    s.label_position = .Some(pos)
+    s
+}
+
+/// Define la alineación de las etiquetas del eje.
+pub fn ChartAxisSpec.label_align(move s: ChartAxisSpec, align: ChartAxisLabelAlign) -> ChartAxisSpec {
+    s.label_align = .Some(align)
+    s
+}
+
+/// Define el valor mínimo de escala del eje.
+pub fn ChartAxisSpec.min(move s: ChartAxisSpec, value: f64) -> ChartAxisSpec {
+    s.min = .Some(value)
+    s
+}
+
+/// Define el valor máximo de escala del eje.
+pub fn ChartAxisSpec.max(move s: ChartAxisSpec, value: f64) -> ChartAxisSpec {
+    s.max = .Some(value)
+    s
+}
+
+/// Define la base logarítmica del eje (`2..=1000`).
+pub fn ChartAxisSpec.log_base(move s: ChartAxisSpec, base: u16) -> ChartAxisSpec {
+    s.log_base = .Some(base)
+    s
+}
+
+/// Define la marca de graduación mayor.
+pub fn ChartAxisSpec.major_tick_mark(move s: ChartAxisSpec, mark: ChartTickStyle) -> ChartAxisSpec {
+    s.major_tick_mark = .Some(mark)
+    s
+}
+
+/// Define la marca de graduación menor.
+pub fn ChartAxisSpec.minor_tick_mark(move s: ChartAxisSpec, mark: ChartTickStyle) -> ChartAxisSpec {
+    s.minor_tick_mark = .Some(mark)
+    s
+}
+
+/// Define el intervalo entre etiquetas en el eje de categorías.
+pub fn ChartAxisSpec.interval_unit(move s: ChartAxisSpec, unit: u16) -> ChartAxisSpec {
+    s.interval_unit = .Some(unit)
+    s
+}
+
+/// Define el intervalo entre marcas en el eje de categorías.
+pub fn ChartAxisSpec.interval_tick(move s: ChartAxisSpec, unit: u16) -> ChartAxisSpec {
+    s.interval_tick = .Some(unit)
+    s
+}
+
+/// Define la unidad mayor del eje de valores.
+pub fn ChartAxisSpec.major_unit(move s: ChartAxisSpec, unit: f64) -> ChartAxisSpec {
+    s.major_unit = .Some(unit)
+    s
+}
+
+/// Define la unidad menor del eje de valores.
+pub fn ChartAxisSpec.minor_unit(move s: ChartAxisSpec, unit: f64) -> ChartAxisSpec {
+    s.minor_unit = .Some(unit)
+    s
+}
+
+/// Define las unidades de visualización del eje de valores.
+pub fn ChartAxisSpec.display_units(move s: ChartAxisSpec, unit: ChartAxisUnits) -> ChartAxisSpec {
+    s.display_units = .Some(unit)
+    s
+}
+
+/// Muestra u oculta la etiqueta de unidades de visualización.
+pub fn ChartAxisSpec.display_units_visible(move s: ChartAxisSpec, visible: bool) -> ChartAxisSpec {
+    s.display_units_visible = .Some(visible)
+    s
+}
+
+/// Activa o desactiva las líneas de cuadrícula mayores.
+pub fn ChartAxisSpec.major_gridlines(move s: ChartAxisSpec, visible: bool) -> ChartAxisSpec {
+    s.major_gridlines_visible = .Some(visible)
+    s
+}
+
+/// Define la línea de las cuadrículas mayores (las hace visibles).
+pub fn ChartAxisSpec.major_gridlines_line(move s: ChartAxisSpec, line: ChartLineSpec) -> ChartAxisSpec {
+    s.major_gridlines_line = .Some(line)
+    s
+}
+
+/// Activa o desactiva las líneas de cuadrícula menores.
+pub fn ChartAxisSpec.minor_gridlines(move s: ChartAxisSpec, visible: bool) -> ChartAxisSpec {
+    s.minor_gridlines_visible = .Some(visible)
+    s
+}
+
+/// Define la línea de las cuadrículas menores (las hace visibles).
+pub fn ChartAxisSpec.minor_gridlines_line(move s: ChartAxisSpec, line: ChartLineSpec) -> ChartAxisSpec {
+    s.minor_gridlines_line = .Some(line)
+    s
+}
+
+/// Aplica la especificación pública sobre un eje interno del gráfico.
+priv fn apply_axis_spec(mut axis: ChartAxis, spec: view ChartAxisSpec) {
+    if spec.name is .Some(n) {
+        let name_owned = n.clone()
+        chart_axis_set_name(mut axis, name_owned)
+    }
+    if spec.name_range is .Some(r) {
+        if Row.check(r.row.to_u32()) is .Some(rr) {
+            if Col.check(r.col.to_u16()) is .Some(cc) {
+                let sheet_owned = r.sheet.clone()
+                chart_axis_set_name_range(mut axis, sheet_owned, rr, cc)
+            }
+        }
+    }
+    if spec.name_layout is .Some(layout) {
+        chart_axis_set_name_layout(mut axis, chart_layout_from_spec(layout))
+    }
+    if spec.name_font is .Some(font) {
+        chart_axis_set_name_font(mut axis, chart_font_from_spec(font))
+    }
+    if spec.num_font is .Some(font) {
+        chart_axis_set_num_font(mut axis, chart_font_from_spec(font))
+    }
+    if spec.num_format is .Some(fmt) {
+        let fmt_owned = fmt.clone()
+        chart_axis_set_num_format(mut axis, fmt_owned)
+    }
+    if spec.line is .Some(line) {
+        chart_axis_set_line(mut axis, chart_line_from_spec(line))
+    }
+    if spec.fill is .Some(fill) {
+        chart_axis_set_fill(mut axis, chart_fill_from_spec(fill))
+    }
+    if spec.pattern is .Some(pat) {
+        chart_axis_set_pattern(mut axis, chart_pattern_from_spec(pat))
+    }
+    if spec.reverse {
+        chart_axis_set_reverse(mut axis)
+    }
+    if spec.crossing is .Some(v) {
+        chart_axis_set_crossing(mut axis, v)
+    }
+    if spec.crossing_min {
+        chart_axis_set_crossing_min(mut axis)
+    }
+    if spec.crossing_max {
+        chart_axis_set_crossing_max(mut axis)
+    }
+    if spec.off {
+        chart_axis_off(mut axis)
+    }
+    if spec.position is .Some(pos) {
+        chart_axis_set_position(mut axis, chart_axis_tick_position_to_core(pos))
+    }
+    if spec.label_position is .Some(pos) {
+        chart_axis_set_label_position(mut axis, chart_axis_label_position_to_core(pos))
+    }
+    if spec.label_align is .Some(align) {
+        chart_axis_set_label_align(mut axis, chart_axis_label_align_to_core(align))
+    }
+    if spec.min is .Some(v) {
+        chart_axis_set_min(mut axis, v)
+    }
+    if spec.max is .Some(v) {
+        chart_axis_set_max(mut axis, v)
+    }
+    if spec.log_base is .Some(base) {
+        chart_axis_set_log_base(mut axis, base)
+    }
+    if spec.major_tick_mark is .Some(mark) {
+        chart_axis_set_major_tick_mark(mut axis, chart_tick_mark_to_core(mark))
+    }
+    if spec.minor_tick_mark is .Some(mark) {
+        chart_axis_set_minor_tick_mark(mut axis, chart_tick_mark_to_core(mark))
+    }
+    if spec.interval_unit is .Some(unit) {
+        chart_axis_set_interval_unit(mut axis, unit)
+    }
+    if spec.interval_tick is .Some(unit) {
+        chart_axis_set_interval_tick(mut axis, unit)
+    }
+    if spec.major_unit is .Some(unit) {
+        chart_axis_set_major_unit(mut axis, unit)
+    }
+    if spec.minor_unit is .Some(unit) {
+        chart_axis_set_minor_unit(mut axis, unit)
+    }
+    if spec.display_units is .Some(unit) {
+        chart_axis_set_display_units(mut axis, chart_axis_display_unit_to_core(unit))
+    }
+    if spec.display_units_visible is .Some(visible) {
+        chart_axis_set_display_units_visible(mut axis, visible)
+    }
+    if spec.major_gridlines_visible is .Some(visible) {
+        chart_axis_major_gridlines_set_visible(mut axis, visible)
+    }
+    if spec.major_gridlines_line is .Some(line) {
+        chart_axis_major_gridlines_set_line(mut axis, chart_line_from_spec(line))
+    }
+    if spec.minor_gridlines_visible is .Some(visible) {
+        chart_axis_minor_gridlines_set_visible(mut axis, visible)
+    }
+    if spec.minor_gridlines_line is .Some(line) {
+        chart_axis_minor_gridlines_set_line(mut axis, chart_line_from_spec(line))
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Especificación de serie de gráfico
+// ----------------------------------------------------------------------------
+
+/// Especificación fluida de una serie de gráfico (`lxw_chart_series`).
+pub struct ChartSeriesSpec {
+    priv categories: Option<str>,
+    priv values: Option<str>,
+    priv name: Option<str>,
+    priv name_range: Option<ChartCellRef>,
+    priv line: Option<ChartLineSpec>,
+    priv fill: Option<ChartFillSpec>,
+    priv pattern: Option<ChartPatternSpec>,
+    priv marker_kind: Option<ChartMarkerKind>,
+    priv marker_size: Option<u8>,
+    priv marker_line: Option<ChartLineSpec>,
+    priv marker_fill: Option<ChartFillSpec>,
+    priv marker_pattern: Option<ChartPatternSpec>,
+    priv smooth: Option<bool>,
+    priv invert_if_negative: bool,
+    priv points: Vec<ChartPointSpec>,
+    priv has_labels: bool,
+    priv labels_options_set: bool,
+    priv show_labels_name: bool,
+    priv show_labels_category: bool,
+    priv show_labels_value: bool,
+    priv labels_position: Option<ChartLabelPlacement>,
+    priv labels_separator: Option<ChartLabelDelimiter>,
+    priv labels_leader_line: bool,
+    priv labels_legend: bool,
+    priv labels_percentage: bool,
+    priv labels_num_format: Option<str>,
+    priv labels_font: Option<ChartFontSpec>,
+    priv labels_line: Option<ChartLineSpec>,
+    priv labels_fill: Option<ChartFillSpec>,
+    priv labels_pattern: Option<ChartPatternSpec>,
+    priv custom_labels: Vec<ChartDataLabelSpec>,
+    priv has_trendline: bool,
+    priv trendline_type: ChartTrendlineKind,
+    priv trendline_value: u8,
+    priv trendline_forecast: Option<(f64, f64)>,
+    priv trendline_equation: bool,
+    priv trendline_r_squared: bool,
+    priv trendline_intercept: Option<f64>,
+    priv trendline_name: Option<str>,
+    priv trendline_line: Option<ChartLineSpec>,
+    priv x_error_bars: Option<ChartErrorBarsSpec>,
+    priv y_error_bars: Option<ChartErrorBarsSpec>,
+}
+
+/// Crea una serie vacía de gráfico.
+pub fn ChartSeriesSpec.new() -> ChartSeriesSpec {
+    ChartSeriesSpec {
+        categories: .None,
+        values: .None,
+        name: .None,
+        name_range: .None,
+        line: .None,
+        fill: .None,
+        pattern: .None,
+        marker_kind: .None,
+        marker_size: .None,
+        marker_line: .None,
+        marker_fill: .None,
+        marker_pattern: .None,
+        smooth: .None,
+        invert_if_negative: false,
+        points: Vec.new<ChartPointSpec>(),
+        has_labels: false,
+        labels_options_set: false,
+        show_labels_name: false,
+        show_labels_category: false,
+        show_labels_value: false,
+        labels_position: .None,
+        labels_separator: .None,
+        labels_leader_line: false,
+        labels_legend: false,
+        labels_percentage: false,
+        labels_num_format: .None,
+        labels_font: .None,
+        labels_line: .None,
+        labels_fill: .None,
+        labels_pattern: .None,
+        custom_labels: Vec.new<ChartDataLabelSpec>(),
+        has_trendline: false,
+        trendline_type: ChartTrendlineKind.Linear,
+        trendline_value: 0,
+        trendline_forecast: .None,
+        trendline_equation: false,
+        trendline_r_squared: false,
+        trendline_intercept: .None,
+        trendline_name: .None,
+        trendline_line: .None,
+        x_error_bars: .None,
+        y_error_bars: .None,
+    }
+}
+
+/// Define el rango de categorías de la serie.
+pub fn ChartSeriesSpec.categories(move spec: ChartSeriesSpec, categories: str) -> ChartSeriesSpec {
+    spec.categories = .Some(categories.clone())
+    spec
+}
+
+/// Define el rango de valores de la serie.
+pub fn ChartSeriesSpec.values(move spec: ChartSeriesSpec, values: str) -> ChartSeriesSpec {
+    spec.values = .Some(values.clone())
+    spec
+}
+
+/// Define el rango de categorías mediante coordenadas de hoja.
+pub fn ChartSeriesSpec.categories_range(
+    move spec: ChartSeriesSpec,
+    sheet: str,
+    first_row: u64,
+    first_col: u64,
+    last_row: u64,
+    last_col: u64,
+) -> ChartSeriesSpec {
+    if Row.check(first_row.to_u32()) is .Some(r1) {
+        if Col.check(first_col.to_u16()) is .Some(c1) {
+            if Row.check(last_row.to_u32()) is .Some(r2) {
+                if Col.check(last_col.to_u16()) is .Some(c2) {
+                    let formula = rowcol_to_formula_abs(sheet, r1, c1, r2, c2)
+                    spec.categories = .Some("=${formula}")
+                }
+            }
+        }
+    }
+    spec
+}
+
+/// Define el rango de valores mediante coordenadas de hoja.
+pub fn ChartSeriesSpec.values_range(
+    move spec: ChartSeriesSpec,
+    sheet: str,
+    first_row: u64,
+    first_col: u64,
+    last_row: u64,
+    last_col: u64,
+) -> ChartSeriesSpec {
+    if Row.check(first_row.to_u32()) is .Some(r1) {
+        if Col.check(first_col.to_u16()) is .Some(c1) {
+            if Row.check(last_row.to_u32()) is .Some(r2) {
+                if Col.check(last_col.to_u16()) is .Some(c2) {
+                    let formula = rowcol_to_formula_abs(sheet, r1, c1, r2, c2)
+                    spec.values = .Some("=${formula}")
+                }
+            }
+        }
+    }
+    spec
+}
+
+/// Define el nombre visible de la serie.
+pub fn ChartSeriesSpec.name(move spec: ChartSeriesSpec, name: str) -> ChartSeriesSpec {
+    spec.name = .Some(name.clone())
+    spec
+}
+
+/// Define el nombre de la serie mediante una referencia de celda.
+pub fn ChartSeriesSpec.name_range(
+    move spec: ChartSeriesSpec,
+    sheet: str,
+    row: u64,
+    col: u64,
+) -> ChartSeriesSpec {
+    spec.name_range = .Some(ChartCellRef { sheet: sheet.clone(), row: row, col: col })
+    spec
+}
+
+/// Define la línea de la serie.
+pub fn ChartSeriesSpec.line(move spec: ChartSeriesSpec, line: ChartLineSpec) -> ChartSeriesSpec {
+    spec.line = .Some(line)
+    spec
+}
+
+/// Define el relleno de la serie.
+pub fn ChartSeriesSpec.fill(move spec: ChartSeriesSpec, fill: ChartFillSpec) -> ChartSeriesSpec {
+    spec.fill = .Some(fill)
+    spec
+}
+
+/// Define el patrón de la serie.
+pub fn ChartSeriesSpec.pattern(move spec: ChartSeriesSpec, pattern: ChartPatternSpec) -> ChartSeriesSpec {
+    spec.pattern = .Some(pattern)
+    spec
+}
+
+/// Define el tipo de marcador de la serie.
+pub fn ChartSeriesSpec.marker(move spec: ChartSeriesSpec, kind: ChartMarkerKind) -> ChartSeriesSpec {
+    spec.marker_kind = .Some(kind)
+    spec
+}
+
+/// Define el tamaño del marcador (`2..=72`).
+pub fn ChartSeriesSpec.marker_size(move spec: ChartSeriesSpec, size: u8) -> ChartSeriesSpec {
+    spec.marker_size = .Some(size)
+    spec
+}
+
+/// Define la línea del marcador.
+pub fn ChartSeriesSpec.marker_line(move spec: ChartSeriesSpec, line: ChartLineSpec) -> ChartSeriesSpec {
+    spec.marker_line = .Some(line)
+    spec
+}
+
+/// Define el relleno del marcador.
+pub fn ChartSeriesSpec.marker_fill(move spec: ChartSeriesSpec, fill: ChartFillSpec) -> ChartSeriesSpec {
+    spec.marker_fill = .Some(fill)
+    spec
+}
+
+/// Define el patrón del marcador.
+pub fn ChartSeriesSpec.marker_pattern(
+    move spec: ChartSeriesSpec,
+    pattern: ChartPatternSpec,
+) -> ChartSeriesSpec {
+    spec.marker_pattern = .Some(pattern)
+    spec
+}
+
+/// Activa o desactiva el suavizado de línea de la serie.
+pub fn ChartSeriesSpec.smooth(move spec: ChartSeriesSpec, smooth: bool) -> ChartSeriesSpec {
+    spec.smooth = .Some(smooth)
+    spec
+}
+
+/// Invierte los colores de relleno para valores negativos.
+pub fn ChartSeriesSpec.invert_if_negative(move spec: ChartSeriesSpec) -> ChartSeriesSpec {
+    spec.invert_if_negative = true
+    spec
+}
+
+/// Añade una especificación de punto individual a la serie.
+pub fn ChartSeriesSpec.point(move spec: ChartSeriesSpec, move point: ChartPointSpec) -> ChartSeriesSpec {
+    spec.points.push(move point)
+    spec
+}
+
+/// Activa las etiquetas de datos por defecto (mostrando el valor).
+pub fn ChartSeriesSpec.labels(move spec: ChartSeriesSpec) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.show_labels_value = true
+    spec
+}
+
+/// Muestra el nombre de la serie en las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_name(move spec: ChartSeriesSpec) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_options_set = true
+    spec.show_labels_name = true
+    spec
+}
+
+/// Muestra la categoría en las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_category(move spec: ChartSeriesSpec) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_options_set = true
+    spec.show_labels_category = true
+    spec
+}
+
+/// Muestra el valor en las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_value(move spec: ChartSeriesSpec) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_options_set = true
+    spec.show_labels_value = true
+    spec
+}
+
+/// Añade una etiqueta de datos personalizada a la serie.
+pub fn ChartSeriesSpec.custom_label(
+    move spec: ChartSeriesSpec,
+    move label: ChartDataLabelSpec,
+) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.custom_labels.push(move label)
+    spec
+}
+
+/// Define la posición de las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_position(
+    move spec: ChartSeriesSpec,
+    position: ChartLabelPlacement,
+) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.show_labels_value = true
+    spec.labels_position = .Some(position)
+    spec
+}
+
+/// Define el separador entre campos de las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_separator(
+    move spec: ChartSeriesSpec,
+    separator: ChartLabelDelimiter,
+) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_separator = .Some(separator)
+    spec
+}
+
+/// Activa las líneas guía de las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_leader_line(move spec: ChartSeriesSpec) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_leader_line = true
+    spec
+}
+
+/// Muestra la clave de leyenda junto a las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_legend(move spec: ChartSeriesSpec) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_legend = true
+    spec
+}
+
+/// Muestra el porcentaje en las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_percentage(move spec: ChartSeriesSpec) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_percentage = true
+    spec
+}
+
+/// Define el formato numérico de las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_num_format(
+    move spec: ChartSeriesSpec,
+    num_format: str,
+) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_num_format = .Some(num_format.clone())
+    spec
+}
+
+/// Define la fuente de las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_font(
+    move spec: ChartSeriesSpec,
+    move font: ChartFontSpec,
+) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_font = .Some(font)
+    spec
+}
+
+/// Define la línea/borde de las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_line(
+    move spec: ChartSeriesSpec,
+    line: ChartLineSpec,
+) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_line = .Some(line)
+    spec
+}
+
+/// Define el relleno de las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_fill(
+    move spec: ChartSeriesSpec,
+    fill: ChartFillSpec,
+) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_fill = .Some(fill)
+    spec
+}
+
+/// Define el patrón de las etiquetas de datos.
+pub fn ChartSeriesSpec.labels_pattern(
+    move spec: ChartSeriesSpec,
+    pattern: ChartPatternSpec,
+) -> ChartSeriesSpec {
+    spec.has_labels = true
+    spec.labels_pattern = .Some(pattern)
+    spec
+}
+
+/// Activa y configura una línea de tendencia (`value` = orden o periodo para
+/// polinómica/media móvil).
+pub fn ChartSeriesSpec.trendline(
+    move spec: ChartSeriesSpec,
+    kind: ChartTrendlineKind,
+    value: u8,
+) -> ChartSeriesSpec {
+    spec.has_trendline = true
+    spec.trendline_type = kind
+    spec.trendline_value = value
+    spec
+}
+
+/// Define la extrapolación hacia adelante y hacia atrás de la línea de tendencia.
+pub fn ChartSeriesSpec.trendline_forecast(
+    move spec: ChartSeriesSpec,
+    forward: f64,
+    backward: f64,
+) -> ChartSeriesSpec {
+    spec.trendline_forecast = .Some((forward, backward))
+    spec
+}
+
+/// Muestra la ecuación de la línea de tendencia.
+pub fn ChartSeriesSpec.trendline_equation(move spec: ChartSeriesSpec) -> ChartSeriesSpec {
+    spec.trendline_equation = true
+    spec
+}
+
+/// Muestra el coeficiente R cuadrado de la línea de tendencia.
+pub fn ChartSeriesSpec.trendline_r_squared(move spec: ChartSeriesSpec) -> ChartSeriesSpec {
+    spec.trendline_r_squared = true
+    spec
+}
+
+/// Define la intersección en Y de la línea de tendencia.
+pub fn ChartSeriesSpec.trendline_intercept(
+    move spec: ChartSeriesSpec,
+    intercept: f64,
+) -> ChartSeriesSpec {
+    spec.trendline_intercept = .Some(intercept)
+    spec
+}
+
+/// Define un nombre personalizado para la línea de tendencia.
+pub fn ChartSeriesSpec.trendline_name(
+    move spec: ChartSeriesSpec,
+    name: str,
+) -> ChartSeriesSpec {
+    spec.trendline_name = .Some(name.clone())
+    spec
+}
+
+/// Define el estilo de línea de la línea de tendencia.
+pub fn ChartSeriesSpec.trendline_line(
+    move spec: ChartSeriesSpec,
+    line: ChartLineSpec,
+) -> ChartSeriesSpec {
+    spec.trendline_line = .Some(line)
+    spec
+}
+
+/// Configura las barras de error del eje indicado (`X` o `Y`).
+pub fn ChartSeriesSpec.error_bars(
+    move spec: ChartSeriesSpec,
+    axis: ChartErrorAxis,
+    move bars: ChartErrorBarsSpec,
+) -> ChartSeriesSpec {
+    match axis {
+        ChartErrorAxis.X => spec.x_error_bars = .Some(move bars),
+        ChartErrorAxis.Y => spec.y_error_bars = .Some(move bars),
+    }
+    spec
+}
+
+/// Aplica la configuración de etiquetas de datos de la serie.
+priv fn apply_series_labels(mut series: ChartSeries, spec: view ChartSeriesSpec) {
+    if spec.has_labels {
+        chart_series_set_labels(mut series)
+    }
+    if spec.labels_options_set {
+        chart_series_set_labels_options(
+            mut series,
+            spec.show_labels_name,
+            spec.show_labels_category,
+            spec.show_labels_value,
+        )
+    }
+    if spec.labels_position is .Some(pos) {
+        chart_series_set_labels_position(mut series, chart_label_position_to_core(pos))
+    }
+    if spec.labels_separator is .Some(sep) {
+        chart_series_set_labels_separator(mut series, chart_label_separator_to_core(sep))
+    }
+    if spec.labels_leader_line {
+        chart_series_set_labels_leader_line(mut series)
+    }
+    if spec.labels_legend {
+        chart_series_set_labels_legend(mut series)
+    }
+    if spec.labels_percentage {
+        chart_series_set_labels_percentage(mut series)
+    }
+    if spec.labels_num_format is .Some(fmt) {
+        let fmt_owned = fmt.clone()
+        chart_series_set_labels_num_format(mut series, fmt_owned)
+    }
+    if spec.labels_font is .Some(font) {
+        chart_series_set_labels_font(mut series, .Some(chart_font_from_spec(font)))
+    }
+    if spec.labels_line is .Some(line) {
+        chart_series_set_labels_line(mut series, .Some(chart_line_from_spec(line)))
+    }
+    if spec.labels_fill is .Some(fill) {
+        chart_series_set_labels_fill(mut series, .Some(chart_fill_from_spec(fill)))
+    }
+    if spec.labels_pattern is .Some(pat) {
+        chart_series_set_labels_pattern(mut series, .Some(chart_pattern_from_spec(pat)))
+    }
+    if !spec.custom_labels.is_empty() {
+        let labels = Vec.with_capacity<ChartDataLabel>(spec.custom_labels.len())
+        for i in 0..spec.custom_labels.len() {
+            if spec.custom_labels.get_view(i) is .Some(item) {
+                labels.push(chart_data_label_from_spec(item))
+            }
+        }
+        let _ = chart_series_set_labels_custom(mut series, labels.view_of())
+    }
+}
+
+/// Aplica la configuración de línea de tendencia de la serie.
+priv fn apply_series_trendline(mut series: ChartSeries, spec: view ChartSeriesSpec) {
+    if !spec.has_trendline {
+        return
+    }
+    chart_series_set_trendline(
+        mut series,
+        chart_trendline_type_to_core(spec.trendline_type),
+        spec.trendline_value,
+    )
+    if spec.trendline_forecast is .Some(f) {
+        chart_series_set_trendline_forecast(mut series, f.0, f.1)
+    }
+    if spec.trendline_equation {
+        chart_series_set_trendline_equation(mut series)
+    }
+    if spec.trendline_r_squared {
+        chart_series_set_trendline_r_squared(mut series)
+    }
+    if spec.trendline_intercept is .Some(v) {
+        chart_series_set_trendline_intercept(mut series, v)
+    }
+    if spec.trendline_name is .Some(n) {
+        let name_owned = n.clone()
+        chart_series_set_trendline_name(mut series, name_owned)
+    }
+    if spec.trendline_line is .Some(line) {
+        chart_series_set_trendline_line(mut series, .Some(chart_line_from_spec(line)))
+    }
+}
+
+/// Aplica las barras de error configuradas en `spec` sobre la serie.
+priv fn apply_series_error_bars(mut series: ChartSeries, spec: view ChartSeriesSpec) {
+    if spec.x_error_bars is .Some(bars) {
+        chart_series_set_error_bars(
+            mut series.x_error_bars,
+            chart_error_bar_type_to_core(bars.kind),
+            bars.value,
+        )
+        if bars.direction is .Some(dir) {
+            chart_series_set_error_bars_direction(
+                mut series.x_error_bars,
+                chart_error_bar_direction_to_core(dir),
+            )
+        }
+        if bars.endcap is .Some(cap) {
+            chart_series_set_error_bars_endcap(
+                mut series.x_error_bars,
+                chart_error_bar_cap_to_core(cap),
+            )
+        }
+        if bars.line is .Some(line) {
+            chart_series_set_error_bars_line(
+                mut series.x_error_bars,
+                .Some(chart_line_from_spec(line)),
+            )
+        }
+    }
+    if spec.y_error_bars is .Some(bars) {
+        chart_series_set_error_bars(
+            mut series.y_error_bars,
+            chart_error_bar_type_to_core(bars.kind),
+            bars.value,
+        )
+        if bars.direction is .Some(dir) {
+            chart_series_set_error_bars_direction(
+                mut series.y_error_bars,
+                chart_error_bar_direction_to_core(dir),
+            )
+        }
+        if bars.endcap is .Some(cap) {
+            chart_series_set_error_bars_endcap(
+                mut series.y_error_bars,
+                chart_error_bar_cap_to_core(cap),
+            )
+        }
+        if bars.line is .Some(line) {
+            chart_series_set_error_bars_line(
+                mut series.y_error_bars,
+                .Some(chart_line_from_spec(line)),
+            )
+        }
+    }
+}
+
+/// Aplica toda la configuración de una serie al objeto interno.
+priv fn apply_series_spec(mut series: ChartSeries, spec: view ChartSeriesSpec) {
+    if spec.name is .Some(n) {
+        let name_owned = n.clone()
+        chart_series_set_name(mut series, name_owned)
+    }
+    if spec.name_range is .Some(r) {
+        if Row.check(r.row.to_u32()) is .Some(rr) {
+            if Col.check(r.col.to_u16()) is .Some(cc) {
+                let sheet_owned = r.sheet.clone()
+                chart_series_set_name_range(mut series, sheet_owned, rr, cc)
+            }
+        }
+    }
+    if spec.line is .Some(line) {
+        chart_series_set_line(mut series, .Some(chart_line_from_spec(line)))
+    }
+    if spec.fill is .Some(fill) {
+        chart_series_set_fill(mut series, .Some(chart_fill_from_spec(fill)))
+    }
+    if spec.pattern is .Some(pat) {
+        chart_series_set_pattern(mut series, .Some(chart_pattern_from_spec(pat)))
+    }
+    if spec.marker_kind is .Some(kind) {
+        chart_series_set_marker_type(mut series, chart_marker_kind_to_core(kind))
+    }
+    if spec.marker_size is .Some(size) {
+        chart_series_set_marker_size(mut series, size)
+    }
+    if spec.marker_line is .Some(line) {
+        chart_series_set_marker_line(mut series, .Some(chart_line_from_spec(line)))
+    }
+    if spec.marker_fill is .Some(fill) {
+        chart_series_set_marker_fill(mut series, .Some(chart_fill_from_spec(fill)))
+    }
+    if spec.marker_pattern is .Some(pat) {
+        chart_series_set_marker_pattern(mut series, .Some(chart_pattern_from_spec(pat)))
+    }
+    if spec.smooth is .Some(smooth) {
+        chart_series_set_smooth(mut series, smooth)
+    }
+    if spec.invert_if_negative {
+        chart_series_set_invert_if_negative(mut series)
+    }
+    if !spec.points.is_empty() {
+        let pts = Vec.with_capacity<ChartPoint>(spec.points.len())
+        for i in 0..spec.points.len() {
+            if spec.points.get_view(i) is .Some(item) {
+                pts.push(chart_point_from_spec(item))
+            }
+        }
+        let _ = chart_series_set_points(mut series, pts.view_of())
+    }
+    apply_series_labels(mut series, spec)
+    apply_series_trendline(mut series, spec)
+    apply_series_error_bars(mut series, spec)
+}
+
+// ----------------------------------------------------------------------------
+// Especificación de gráfico completo
+// ----------------------------------------------------------------------------
+
+/// Especificación fluida de un gráfico.
+pub struct ChartSpec {
+    priv kind: ChartKind,
+    priv title: Option<str>,
+    priv title_range: Option<ChartCellRef>,
+    priv title_font: Option<ChartFontSpec>,
+    priv title_layout: Option<ChartLayoutSpec>,
+    priv title_overlay: Option<bool>,
+    priv title_off: bool,
+    priv style_id: Option<u8>,
+    priv series: Vec<ChartSeriesSpec>,
+    priv x_axis: Option<ChartAxisSpec>,
+    priv y_axis: Option<ChartAxisSpec>,
+    priv legend_position: Option<ChartLegendPlacement>,
+    priv legend_font: Option<ChartFontSpec>,
+    priv legend_layout: Option<ChartLayoutSpec>,
+    priv legend_delete: Vec<i16>,
+    priv legend_delete_set: bool,
+    priv chartarea_line: Option<ChartLineSpec>,
+    priv chartarea_fill: Option<ChartFillSpec>,
+    priv chartarea_pattern: Option<ChartPatternSpec>,
+    priv plotarea_line: Option<ChartLineSpec>,
+    priv plotarea_fill: Option<ChartFillSpec>,
+    priv plotarea_pattern: Option<ChartPatternSpec>,
+    priv plotarea_layout: Option<ChartLayoutSpec>,
+    priv table: bool,
+    priv table_grid_set: bool,
+    priv table_horizontal: bool,
+    priv table_vertical: bool,
+    priv table_outline: bool,
+    priv table_legend_keys: bool,
+    priv table_font: Option<ChartFontSpec>,
+    priv up_down_bars: bool,
+    priv up_down_format_set: bool,
+    priv up_bar_line: Option<ChartLineSpec>,
+    priv up_bar_fill: Option<ChartFillSpec>,
+    priv down_bar_line: Option<ChartLineSpec>,
+    priv down_bar_fill: Option<ChartFillSpec>,
+    priv drop_lines_set: bool,
+    priv drop_lines_line: Option<ChartLineSpec>,
+    priv high_low_lines_set: bool,
+    priv high_low_lines_line: Option<ChartLineSpec>,
+    priv series_overlap: Option<i8>,
+    priv series_gap: Option<u16>,
+    priv rotation: Option<u16>,
+    priv hole_size: Option<u8>,
+    priv show_blanks_as: Option<ChartBlankMode>,
+    priv show_hidden_data: bool,
+}
+
+/// Crea la especificación de un gráfico del tipo indicado.
+pub fn ChartSpec.new(kind: ChartKind) -> ChartSpec {
+    ChartSpec {
+        kind: kind,
+        title: .None,
+        title_range: .None,
+        title_font: .None,
+        title_layout: .None,
+        title_overlay: .None,
+        title_off: false,
+        style_id: .None,
+        series: Vec.new<ChartSeriesSpec>(),
+        x_axis: .None,
+        y_axis: .None,
+        legend_position: .None,
+        legend_font: .None,
+        legend_layout: .None,
+        legend_delete: Vec.new<i16>(),
+        legend_delete_set: false,
+        chartarea_line: .None,
+        chartarea_fill: .None,
+        chartarea_pattern: .None,
+        plotarea_line: .None,
+        plotarea_fill: .None,
+        plotarea_pattern: .None,
+        plotarea_layout: .None,
+        table: false,
+        table_grid_set: false,
+        table_horizontal: false,
+        table_vertical: false,
+        table_outline: false,
+        table_legend_keys: false,
+        table_font: .None,
+        up_down_bars: false,
+        up_down_format_set: false,
+        up_bar_line: .None,
+        up_bar_fill: .None,
+        down_bar_line: .None,
+        down_bar_fill: .None,
+        drop_lines_set: false,
+        drop_lines_line: .None,
+        high_low_lines_set: false,
+        high_low_lines_line: .None,
+        series_overlap: .None,
+        series_gap: .None,
+        rotation: .None,
+        hole_size: .None,
+        show_blanks_as: .None,
+        show_hidden_data: false,
+    }
+}
+
+/// Define el título del gráfico.
+pub fn ChartSpec.title(move spec: ChartSpec, title: str) -> ChartSpec {
+    spec.title = .Some(title.clone())
+    spec
+}
+
+/// Define el título del gráfico mediante una referencia de celda.
+pub fn ChartSpec.title_range(move spec: ChartSpec, sheet: str, row: u64, col: u64) -> ChartSpec {
+    spec.title_range = .Some(ChartCellRef { sheet: sheet.clone(), row: row, col: col })
+    spec
+}
+
+/// Define la fuente del título del gráfico.
+pub fn ChartSpec.title_font(move spec: ChartSpec, move font: ChartFontSpec) -> ChartSpec {
+    spec.title_font = .Some(font)
+    spec
+}
+
+/// Define el diseño manual del título del gráfico.
+pub fn ChartSpec.title_layout(move spec: ChartSpec, layout: ChartLayoutSpec) -> ChartSpec {
+    spec.title_layout = .Some(layout)
+    spec
+}
+
+/// Superpone o no el título sobre el área del gráfico.
+pub fn ChartSpec.title_overlay(move spec: ChartSpec, overlay: bool) -> ChartSpec {
+    spec.title_overlay = .Some(overlay)
+    spec
+}
+
+/// Desactiva el título del gráfico.
+pub fn ChartSpec.title_off(move spec: ChartSpec) -> ChartSpec {
+    spec.title_off = true
+    spec
+}
+
+/// Define el estilo integrado de Excel (`1..=48`).
+pub fn ChartSpec.style(move spec: ChartSpec, style_id: u8) -> ChartSpec {
+    spec.style_id = .Some(style_id)
+    spec
+}
+
+/// Añade una serie al gráfico.
+pub fn ChartSpec.series(move spec: ChartSpec, move serie: ChartSeriesSpec) -> ChartSpec {
+    spec.series.push(move serie)
+    spec
+}
+
+/// Reemplaza la especificación del eje X del gráfico.
+pub fn ChartSpec.x_axis(move spec: ChartSpec, move axis: ChartAxisSpec) -> ChartSpec {
+    spec.x_axis = .Some(axis)
+    spec
+}
+
+/// Reemplaza la especificación del eje Y del gráfico.
+pub fn ChartSpec.y_axis(move spec: ChartSpec, move axis: ChartAxisSpec) -> ChartSpec {
+    spec.y_axis = .Some(axis)
+    spec
+}
+
+/// Define la posición de la leyenda.
+pub fn ChartSpec.legend_position(
+    move spec: ChartSpec,
+    position: ChartLegendPlacement,
+) -> ChartSpec {
+    spec.legend_position = .Some(position)
+    spec
+}
+
+/// Define la fuente de la leyenda.
+pub fn ChartSpec.legend_font(move spec: ChartSpec, move font: ChartFontSpec) -> ChartSpec {
+    spec.legend_font = .Some(font)
+    spec
+}
+
+/// Define el diseño manual de la leyenda.
+pub fn ChartSpec.legend_layout(move spec: ChartSpec, layout: ChartLayoutSpec) -> ChartSpec {
+    spec.legend_layout = .Some(layout)
+    spec
+}
+
+/// Oculta de la leyenda las series indicadas por sus índices.
+pub fn ChartSpec.legend_delete_series(move spec: ChartSpec, indices: [i16]) -> ChartSpec {
+    spec.legend_delete.clear()
+    spec.legend_delete_set = true
+    for i in 0..indices.len() {
+        spec.legend_delete.push(indices[i])
+    }
+    spec
+}
+
+/// Define la línea del área exterior del gráfico.
+pub fn ChartSpec.chartarea_line(move spec: ChartSpec, line: ChartLineSpec) -> ChartSpec {
+    spec.chartarea_line = .Some(line)
+    spec
+}
+
+/// Define el relleno del área exterior del gráfico.
+pub fn ChartSpec.chartarea_fill(move spec: ChartSpec, fill: ChartFillSpec) -> ChartSpec {
+    spec.chartarea_fill = .Some(fill)
+    spec
+}
+
+/// Define el patrón del área exterior del gráfico.
+pub fn ChartSpec.chartarea_pattern(move spec: ChartSpec, pattern: ChartPatternSpec) -> ChartSpec {
+    spec.chartarea_pattern = .Some(pattern)
+    spec
+}
+
+/// Define la línea del área de trazado.
+pub fn ChartSpec.plotarea_line(move spec: ChartSpec, line: ChartLineSpec) -> ChartSpec {
+    spec.plotarea_line = .Some(line)
+    spec
+}
+
+/// Define el relleno del área de trazado.
+pub fn ChartSpec.plotarea_fill(move spec: ChartSpec, fill: ChartFillSpec) -> ChartSpec {
+    spec.plotarea_fill = .Some(fill)
+    spec
+}
+
+/// Define el patrón del área de trazado.
+pub fn ChartSpec.plotarea_pattern(move spec: ChartSpec, pattern: ChartPatternSpec) -> ChartSpec {
+    spec.plotarea_pattern = .Some(pattern)
+    spec
+}
+
+/// Define el diseño manual del área de trazado.
+pub fn ChartSpec.plotarea_layout(move spec: ChartSpec, layout: ChartLayoutSpec) -> ChartSpec {
+    spec.plotarea_layout = .Some(layout)
+    spec
+}
+
+/// Activa la tabla de datos con cuadrícula por defecto.
+pub fn ChartSpec.table(move spec: ChartSpec) -> ChartSpec {
+    spec.table = true
+    spec
+}
+
+/// Especificación fluida de las líneas de la tabla de datos del gráfico.
+@derive(Copy)
+pub struct ChartTableGridSpec {
+    priv horizontal: bool,
+    priv vertical: bool,
+    priv outline: bool,
+    priv legend_keys: bool,
+}
+
+/// Crea una cuadrícula de tabla con las líneas horizontales, verticales y el
+/// contorno activados (mismos valores que `chart_set_table`).
+pub fn ChartTableGridSpec.new() -> ChartTableGridSpec {
+    ChartTableGridSpec {
+        horizontal: true,
+        vertical: true,
+        outline: true,
+        legend_keys: false,
+    }
+}
+
+/// Activa o desactiva las líneas horizontales de la tabla de datos.
+pub fn ChartTableGridSpec.horizontal(move s: ChartTableGridSpec, enabled: bool) -> ChartTableGridSpec {
+    s.horizontal = enabled
+    s
+}
+
+/// Activa o desactiva las líneas verticales de la tabla de datos.
+pub fn ChartTableGridSpec.vertical(move s: ChartTableGridSpec, enabled: bool) -> ChartTableGridSpec {
+    s.vertical = enabled
+    s
+}
+
+/// Activa o desactiva el contorno de la tabla de datos.
+pub fn ChartTableGridSpec.outline(move s: ChartTableGridSpec, enabled: bool) -> ChartTableGridSpec {
+    s.outline = enabled
+    s
+}
+
+/// Muestra u oculta las claves de leyenda de la tabla de datos.
+pub fn ChartTableGridSpec.legend_keys(move s: ChartTableGridSpec, enabled: bool) -> ChartTableGridSpec {
+    s.legend_keys = enabled
+    s
+}
+
+/// Activa y configura las líneas de la tabla de datos.
+pub fn ChartSpec.table_grid(move spec: ChartSpec, grid: ChartTableGridSpec) -> ChartSpec {
+    spec.table = true
+    spec.table_grid_set = true
+    spec.table_horizontal = grid.horizontal
+    spec.table_vertical = grid.vertical
+    spec.table_outline = grid.outline
+    spec.table_legend_keys = grid.legend_keys
+    spec
+}
+
+/// Activa la tabla de datos y define su fuente.
+pub fn ChartSpec.table_font(move spec: ChartSpec, move font: ChartFontSpec) -> ChartSpec {
+    spec.table = true
+    spec.table_font = .Some(font)
+    spec
+}
+
+/// Activa las barras de subida/bajada con estilo por defecto.
+pub fn ChartSpec.up_down_bars(move spec: ChartSpec) -> ChartSpec {
+    spec.up_down_bars = true
+    spec
+}
+
+/// Activa las barras de subida/bajada con estilos opcionales personalizados.
+pub fn ChartSpec.up_down_bars_format(
+    move spec: ChartSpec,
+    up_line: Option<ChartLineSpec>,
+    up_fill: Option<ChartFillSpec>,
+    down_line: Option<ChartLineSpec>,
+    down_fill: Option<ChartFillSpec>,
+) -> ChartSpec {
+    spec.up_down_bars = true
+    spec.up_down_format_set = true
+    spec.up_bar_line = up_line
+    spec.up_bar_fill = up_fill
+    spec.down_bar_line = down_line
+    spec.down_bar_fill = down_fill
+    spec
+}
+
+/// Activa las líneas de caída con estilo opcional.
+pub fn ChartSpec.drop_lines(move spec: ChartSpec, line: Option<ChartLineSpec>) -> ChartSpec {
+    spec.drop_lines_set = true
+    spec.drop_lines_line = line
+    spec
+}
+
+/// Activa las líneas de máximo-mínimo con estilo opcional.
+pub fn ChartSpec.high_low_lines(move spec: ChartSpec, line: Option<ChartLineSpec>) -> ChartSpec {
+    spec.high_low_lines_set = true
+    spec.high_low_lines_line = line
+    spec
+}
+
+/// Define el solapamiento entre series (`-100..=100`).
+pub fn ChartSpec.series_overlap(move spec: ChartSpec, overlap: i8) -> ChartSpec {
+    spec.series_overlap = .Some(overlap)
+    spec
+}
+
+/// Define la separación entre series (`0..=500`).
+pub fn ChartSpec.series_gap(move spec: ChartSpec, gap: u16) -> ChartSpec {
+    spec.series_gap = .Some(gap)
+    spec
+}
+
+/// Define el ángulo de rotación del primer sector (`0..=360`).
+pub fn ChartSpec.rotation(move spec: ChartSpec, rotation: u16) -> ChartSpec {
+    spec.rotation = .Some(rotation)
+    spec
+}
+
+/// Define el tamaño del agujero central en gráficos de anillo (`10..=90`).
+pub fn ChartSpec.hole_size(move spec: ChartSpec, size: u8) -> ChartSpec {
+    spec.hole_size = .Some(size)
+    spec
+}
+
+/// Define cómo se muestran las celdas vacías.
+pub fn ChartSpec.show_blanks_as(move spec: ChartSpec, option: ChartBlankMode) -> ChartSpec {
+    spec.show_blanks_as = .Some(option)
+    spec
+}
+
+/// Muestra datos de filas o columnas ocultas en el gráfico.
+pub fn ChartSpec.show_hidden_data(move spec: ChartSpec) -> ChartSpec {
+    spec.show_hidden_data = true
+    spec
+}
+
+/// Aplica toda la especificación de gráfico sobre el objeto interno.
 priv fn configure_chart_from_spec(mut chart: Chart, spec: view ChartSpec) {
     if spec.title is .Some(t) {
-        chart.title.name = t.clone()
+        let title_owned = t.clone()
+        chart_title_set_name(mut chart, title_owned)
+    }
+    if spec.title_range is .Some(r) {
+        if Row.check(r.row.to_u32()) is .Some(rr) {
+            if Col.check(r.col.to_u16()) is .Some(cc) {
+                let sheet_owned = r.sheet.clone()
+                chart_title_set_name_range(mut chart, sheet_owned, rr, cc)
+            }
+        }
+    }
+    if spec.title_font is .Some(font) {
+        chart_title_set_name_font(mut chart, chart_font_from_spec(font))
+    }
+    if spec.title_layout is .Some(layout) {
+        chart_title_set_layout(mut chart, chart_layout_from_spec(layout))
+    }
+    if spec.title_overlay is .Some(overlay) {
+        chart_title_set_overlay(mut chart, overlay)
+    }
+    if spec.title_off {
+        chart_title_off(mut chart)
     }
     if spec.style_id is .Some(s) {
         chart_set_style(mut chart, s)
     }
+
+    if spec.x_axis is .Some(axis) {
+        apply_axis_spec(mut chart.x_axis, axis)
+    }
+    if spec.y_axis is .Some(axis) {
+        apply_axis_spec(mut chart.y_axis, axis)
+    }
+
+    if spec.legend_position is .Some(pos) {
+        chart_legend_set_position(mut chart, chart_legend_position_to_core(pos))
+    }
+    if spec.legend_font is .Some(font) {
+        chart_legend_set_font(mut chart, chart_font_from_spec(font))
+    }
+    if spec.legend_layout is .Some(layout) {
+        chart_legend_set_layout(mut chart, chart_layout_from_spec(layout))
+    }
+    if spec.legend_delete_set {
+        let indices = Vec.with_capacity<i16>(spec.legend_delete.len())
+        for i in 0..spec.legend_delete.len() {
+            indices.push(spec.legend_delete[i])
+        }
+        let _ = chart_legend_delete_series(mut chart, indices.view_of())
+    }
+
+    if spec.chartarea_line is .Some(line) {
+        chart_chartarea_set_line(mut chart, chart_line_from_spec(line))
+    }
+    if spec.chartarea_fill is .Some(fill) {
+        chart_chartarea_set_fill(mut chart, chart_fill_from_spec(fill))
+    }
+    if spec.chartarea_pattern is .Some(pat) {
+        chart_chartarea_set_pattern(mut chart, chart_pattern_from_spec(pat))
+    }
+    if spec.plotarea_line is .Some(line) {
+        chart_plotarea_set_line(mut chart, chart_line_from_spec(line))
+    }
+    if spec.plotarea_fill is .Some(fill) {
+        chart_plotarea_set_fill(mut chart, chart_fill_from_spec(fill))
+    }
+    if spec.plotarea_pattern is .Some(pat) {
+        chart_plotarea_set_pattern(mut chart, chart_pattern_from_spec(pat))
+    }
+    if spec.plotarea_layout is .Some(layout) {
+        chart_plotarea_set_layout(mut chart, chart_layout_from_spec(layout))
+    }
+
+    if spec.table {
+        chart_set_table(mut chart)
+    }
+    if spec.table_grid_set {
+        chart_set_table_grid(
+            mut chart,
+            spec.table_horizontal,
+            spec.table_vertical,
+            spec.table_outline,
+            spec.table_legend_keys,
+        )
+    }
+    if spec.table_font is .Some(font) {
+        chart_set_table_font(mut chart, chart_font_from_spec(font))
+    }
+    if spec.up_down_bars {
+        if spec.up_down_format_set {
+            let up_line: Option<ChartLine> = match spec.up_bar_line {
+                .Some(l) => .Some(chart_line_from_spec(l)),
+                .None => .None,
+            }
+            let up_fill: Option<ChartFill> = match spec.up_bar_fill {
+                .Some(f) => .Some(chart_fill_from_spec(f)),
+                .None => .None,
+            }
+            let down_line: Option<ChartLine> = match spec.down_bar_line {
+                .Some(l) => .Some(chart_line_from_spec(l)),
+                .None => .None,
+            }
+            let down_fill: Option<ChartFill> = match spec.down_bar_fill {
+                .Some(f) => .Some(chart_fill_from_spec(f)),
+                .None => .None,
+            }
+            chart_set_up_down_bars_format(mut chart, up_line, up_fill, down_line, down_fill)
+        } else {
+            chart_set_up_down_bars(mut chart)
+        }
+    }
+    if spec.drop_lines_set {
+        let line: Option<ChartLine> = match spec.drop_lines_line {
+            .Some(l) => .Some(chart_line_from_spec(l)),
+            .None => .None,
+        }
+        chart_set_drop_lines(mut chart, line)
+    }
+    if spec.high_low_lines_set {
+        let line: Option<ChartLine> = match spec.high_low_lines_line {
+            .Some(l) => .Some(chart_line_from_spec(l)),
+            .None => .None,
+        }
+        chart_set_high_low_lines(mut chart, line)
+    }
+    if spec.series_overlap is .Some(overlap) {
+        chart_set_series_overlap(mut chart, overlap)
+    }
+    if spec.series_gap is .Some(gap) {
+        chart_set_series_gap(mut chart, gap)
+    }
+    if spec.rotation is .Some(rotation) {
+        chart_set_rotation(mut chart, rotation)
+    }
+    if spec.hole_size is .Some(size) {
+        chart_set_hole_size(mut chart, size)
+    }
+    if spec.show_blanks_as is .Some(option) {
+        chart_show_blanks_as(mut chart, chart_blank_to_core(option))
+    }
+    if spec.show_hidden_data {
+        chart_show_hidden_data(mut chart)
+    }
+
     for i in 0..spec.series.len() {
         if spec.series.get_view(i) is .Some(s) {
             let cats: Option<str> = match s.categories {
@@ -146,10 +2572,7 @@ priv fn configure_chart_from_spec(mut chart: Chart, spec: view ChartSpec) {
                 .None => .None,
             }
             if chart_add_series(mut chart, cats, vals) is .Some(idx) {
-                if s.name is .Some(n) {
-                    let name_owned = n.clone()
-                    chart_series_set_name(mut chart.series_list[idx], name_owned)
-                }
+                apply_series_spec(mut chart.series_list[idx], s)
             }
         }
     }
@@ -171,6 +2594,75 @@ pub fn Workbook.add_chart(mut wb: Workbook, spec: ChartSpec) -> ChartId {
     id
 }
 
+/// Opciones de inserción de un gráfico en una hoja (`lxw_chart_options`).
+pub struct ChartInsertSpec {
+    priv x_offset: i32,
+    priv y_offset: i32,
+    priv x_scale: f64,
+    priv y_scale: f64,
+    priv position: ImageAnchor,
+    priv description: str,
+    priv decorative: bool,
+}
+
+/// Crea opciones de inserción con escala `1.0` y desplazamiento `(0, 0)`.
+pub fn ChartInsertSpec.new() -> ChartInsertSpec {
+    ChartInsertSpec {
+        x_offset: 0,
+        y_offset: 0,
+        x_scale: 1.0,
+        y_scale: 1.0,
+        position: ImageAnchor.Default,
+        description: "",
+        decorative: false,
+    }
+}
+
+/// Define el desplazamiento en píxeles dentro de la celda de origen.
+pub fn ChartInsertSpec.offset(move s: ChartInsertSpec, x: i32, y: i32) -> ChartInsertSpec {
+    s.x_offset = x
+    s.y_offset = y
+    s
+}
+
+/// Define la escala horizontal y vertical del gráfico.
+pub fn ChartInsertSpec.scale(move s: ChartInsertSpec, x: f64, y: f64) -> ChartInsertSpec {
+    s.x_scale = x
+    s.y_scale = y
+    s
+}
+
+/// Define el comportamiento del gráfico al mover o redimensionar celdas.
+pub fn ChartInsertSpec.position(move s: ChartInsertSpec, pos: ImageAnchor) -> ChartInsertSpec {
+    s.position = pos
+    s
+}
+
+/// Define el texto alternativo del gráfico.
+pub fn ChartInsertSpec.description(move s: ChartInsertSpec, desc: str) -> ChartInsertSpec {
+    s.description = desc.clone()
+    s
+}
+
+/// Marca el gráfico como decorativo.
+pub fn ChartInsertSpec.decorative(move s: ChartInsertSpec) -> ChartInsertSpec {
+    s.decorative = true
+    s
+}
+
+/// Convierte la especificación pública a las opciones internas de gráfico.
+priv fn chart_options_from_spec(spec: view ChartInsertSpec) -> ChartOptions {
+    ChartOptions {
+        x_offset: spec.x_offset,
+        y_offset: spec.y_offset,
+        x_scale: spec.x_scale,
+        y_scale: spec.y_scale,
+        object_position: image_anchor_to_object_position(spec.position),
+        description: spec.description.clone(),
+        decorative: spec.decorative,
+    }
+}
+
 /// Inserta un gráfico en una hoja en la celda `(row, col)`.
 pub fn Workbook.insert_chart(
     mut wb: Workbook,
@@ -185,7 +2677,7 @@ pub fn Workbook.insert_chart(
     check_lxw_error(err, "Error al insertar gráfico en (${row}, ${col})")?
 }
 
-/// Inserta un gráfico en una hoja en la celda indicada en notación `A1`.
+/// Inserta un gráfico en la celda indicada en notación `A1`.
 pub fn Workbook.insert_chart_a1(
     mut wb: Workbook,
     sheet: SheetId,
@@ -195,6 +2687,36 @@ pub fn Workbook.insert_chart_a1(
     let (r, c) = parse_a1(a1)?
     let err = workbook_insert_chart_opt(mut wb.inner, sheet, chart, r, c, .None)
     check_lxw_error(err, "Error al insertar gráfico en '${a1}'")?
+}
+
+/// Inserta un gráfico con opciones de tamaño/posición en `(row, col)`.
+pub fn Workbook.insert_chart_opt(
+    mut wb: Workbook,
+    sheet: SheetId,
+    chart: ChartId,
+    row: u64,
+    col: u64,
+    spec: ChartInsertSpec,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let opts = chart_options_from_spec(spec)
+    let err = workbook_insert_chart_opt(mut wb.inner, sheet, chart, r, c, .Some(opts))
+    check_lxw_error(err, "Error al insertar gráfico con opciones en (${row}, ${col})")?
+}
+
+/// Inserta un gráfico con opciones en la celda indicada en notación `A1`.
+pub fn Workbook.insert_chart_opt_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    chart: ChartId,
+    a1: str,
+    spec: ChartInsertSpec,
+) fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    let opts = chart_options_from_spec(spec)
+    let err = workbook_insert_chart_opt(mut wb.inner, sheet, chart, r, c, .Some(opts))
+    check_lxw_error(err, "Error al insertar gráfico con opciones en '${a1}'")?
 }
 
 /// Agrega una hoja de gráfico al libro (nombre vacío genera `ChartN`).
@@ -217,4 +2739,16 @@ pub fn Workbook.set_chartsheet_chart(
 ) fails { XlsxError } {
     let err = workbook_set_chartsheet_chart_opt(mut wb.inner, sheet, chart, .None)
     check_lxw_error(err, "Error al asignar el gráfico a la hoja de gráfico")?
+}
+
+/// Asigna un gráfico a una hoja de gráfico con opciones de visualización.
+pub fn Workbook.set_chartsheet_chart_opt(
+    mut wb: Workbook,
+    sheet: SheetId,
+    chart: ChartId,
+    spec: ChartInsertSpec,
+) fails { XlsxError } {
+    let opts = chart_options_from_spec(spec)
+    let err = workbook_set_chartsheet_chart_opt(mut wb.inner, sheet, chart, .Some(opts))
+    check_lxw_error(err, "Error al asignar el gráfico con opciones a la hoja de gráfico")?
 }

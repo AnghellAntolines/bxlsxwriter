@@ -1,0 +1,13 @@
+namespace bxlsxwriter
+
+// Traducción de `dates_and_times02.c`: fecha/hora con ExcelDateTime.
+pub fn ejemplo_dates_and_times02(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let fmt = wb.add_format(FormatSpec.new().num_format("mmm d yyyy hh:mm AM/PM"))
+    let dt = ExcelDateTime.new(2013, 2, 28, 12, 0, 0.0)
+    wb.set_column_width(ws, 0, 20.0)?
+    wb.write_datetime(ws, 0, 0, dt, .None)?
+    wb.write_datetime(ws, 1, 0, dt, .Some(fmt))?
+    wb.save(ruta)?
+}

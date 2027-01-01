@@ -1,0 +1,15 @@
+namespace bxlsxwriter
+
+// Traducción de `format_font.c`.
+pub fn ejemplo_format_font(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.set_column_width(ws, 0, 20.0)?
+    let f1 = wb.add_format(FormatSpec.new().bold())
+    let f2 = wb.add_format(FormatSpec.new().italic())
+    let f3 = wb.add_format(FormatSpec.new().bold().italic())
+    wb.write_str(ws, 0, 0, "This is bold", .Some(f1))?
+    wb.write_str(ws, 1, 0, "This is italic", .Some(f2))?
+    wb.write_str(ws, 2, 0, "Bold and italic", .Some(f3))?
+    wb.save(ruta)?
+}

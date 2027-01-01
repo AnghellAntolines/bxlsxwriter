@@ -1,0 +1,52 @@
+namespace bxlsxwriter
+
+// Traducción de `rich_strings.c`.
+pub fn ejemplo_rich_strings(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    let italic = wb.add_format(FormatSpec.new().italic())
+    let red = wb.add_format(FormatSpec.new().font_color(Color.red()))
+    let blue = wb.add_format(FormatSpec.new().font_color(Color.blue()))
+    let center = wb.add_format(FormatSpec.new().align(Align.Center))
+    let super = wb.add_format(FormatSpec.new().font_script(FontScript.Superscript))
+    wb.set_column_width(ws, 0, 30.0)?
+    wb.write_rich_string_a1(
+        ws,
+        "A1",
+        RichString.new()
+            .text("This is ")
+            .styled("bold", bold)
+            .text(" and this is ")
+            .styled("italic", italic),
+        .None,
+    )?
+    wb.write_rich_string_a1(
+        ws,
+        "A3",
+        RichString.new()
+            .text("This is ")
+            .styled("red", red)
+            .text(" and this is ")
+            .styled("blue", blue),
+        .None,
+    )?
+    wb.write_rich_string_a1(
+        ws,
+        "A5",
+        RichString.new()
+            .text("Some ")
+            .styled("bold text", bold)
+            .text(" centered"),
+        .Some(center),
+    )?
+    wb.write_rich_string_a1(
+        ws,
+        "A7",
+        RichString.new()
+            .styled("j =k", italic)
+            .styled("(n-1)", super),
+        .Some(center),
+    )?
+    wb.save(ruta)?
+}

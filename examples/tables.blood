@@ -1,0 +1,143 @@
+namespace bxlsxwriter
+
+// Traducción de `tables.c`: trece variantes de tablas de Excel.
+priv fn tables_datos(mut wb: Workbook, sheet: SheetId, fmt: Option<FormatId>) fails { XlsxError } {
+    wb.write_str_a1(sheet, "B4", "Apples", .None)?
+    wb.write_str_a1(sheet, "B5", "Pears", .None)?
+    wb.write_str_a1(sheet, "B6", "Bananas", .None)?
+    wb.write_str_a1(sheet, "B7", "Oranges", .None)?
+    let c = [10000.0f64, 2000.0, 6000.0, 500.0]
+    let d = [5000.0f64, 3000.0, 6000.0, 300.0]
+    let e = [8000.0f64, 4000.0, 6500.0, 200.0]
+    let f = [6000.0f64, 5000.0, 6000.0, 700.0]
+    for i in 0..4u64 {
+        wb.write_number(sheet, i + 3, 2, c[i], fmt)?
+        wb.write_number(sheet, i + 3, 3, d[i], fmt)?
+        wb.write_number(sheet, i + 3, 4, e[i], fmt)?
+        wb.write_number(sheet, i + 3, 5, f[i], fmt)?
+    }
+}
+
+priv fn tables_cabecera(mut wb: Workbook, sheet: SheetId, texto: str) fails { XlsxError } {
+    wb.set_column_width_range(sheet, 1, 6, 12.0)?
+    wb.write_str_a1(sheet, "B1", texto, .None)?
+}
+
+priv fn tables_columnas_basicas() -> TableSpec {
+    TableSpec.new()
+        .column(TableColumnSpec.new().header("Product"))
+        .column(TableColumnSpec.new().header("Quarter 1"))
+        .column(TableColumnSpec.new().header("Quarter 2"))
+        .column(TableColumnSpec.new().header("Quarter 3"))
+        .column(TableColumnSpec.new().header("Quarter 4"))
+}
+
+priv fn tables_columnas_totales(tabla: str) -> TableSpec {
+    let col6 = TableColumnSpec.new()
+        .header("Year")
+        .formula("=SUM(${tabla}[@[Quarter 1]:[Quarter 4]])")
+        .total(TableTotal.Sum)
+    TableSpec.new()
+        .total_row()
+        .column(TableColumnSpec.new().header("Product").total_string("Totals"))
+        .column(TableColumnSpec.new().header("Quarter 1").total(TableTotal.Sum))
+        .column(TableColumnSpec.new().header("Quarter 2").total(TableTotal.Sum))
+        .column(TableColumnSpec.new().header("Quarter 3").total(TableTotal.Sum))
+        .column(TableColumnSpec.new().header("Quarter 4").total(TableTotal.Sum))
+        .column(move col6)
+}
+
+/// Crea un libro con los trece ejemplos de tablas de `tables.c`.
+pub fn ejemplo_tables(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let s1 = wb.add_worksheet("")?
+    let s2 = wb.add_worksheet("")?
+    let s3 = wb.add_worksheet("")?
+    let s4 = wb.add_worksheet("")?
+    let s5 = wb.add_worksheet("")?
+    let s6 = wb.add_worksheet("")?
+    let s7 = wb.add_worksheet("")?
+    let s8 = wb.add_worksheet("")?
+    let s9 = wb.add_worksheet("")?
+    let s10 = wb.add_worksheet("")?
+    let s11 = wb.add_worksheet("")?
+    let s12 = wb.add_worksheet("")?
+    let s13 = wb.add_worksheet("")?
+    let currency = wb.add_format(FormatSpec.new().num_format("$#,##0"))
+
+    tables_cabecera(mut wb, s1, "Default table with no data.")?
+    wb.add_table_a1(s1, "B3:F7", TableSpec.new())?
+
+    tables_cabecera(mut wb, s2, "Default table with data.")?
+    wb.add_table_a1(s2, "B3:F7", TableSpec.new())?
+    tables_datos(mut wb, s2, .None)?
+
+    tables_cabecera(mut wb, s3, "Table without default autofilter.")?
+    wb.add_table_a1(s3, "B3:F7", TableSpec.new().no_autofilter())?
+    tables_datos(mut wb, s3, .None)?
+
+    tables_cabecera(mut wb, s4, "Table without default header row.")?
+    wb.add_table_a1(s4, "B4:F7", TableSpec.new().no_header_row())?
+    tables_datos(mut wb, s4, .None)?
+
+    tables_cabecera(mut wb, s5, "Default table with \"First Column\" and \"Last Column\" options.")?
+    wb.add_table_a1(s5, "B3:F7", TableSpec.new().first_column().last_column())?
+    tables_datos(mut wb, s5, .None)?
+
+    tables_cabecera(mut wb, s6, "Table with banded columns but without default banded rows.")?
+    wb.add_table_a1(s6, "B3:F7", TableSpec.new().no_banded_rows().banded_columns())?
+    tables_datos(mut wb, s6, .None)?
+
+    tables_cabecera(mut wb, s7, "Table with user defined column headers.")?
+    wb.add_table_a1(s7, "B3:F7", tables_columnas_basicas())?
+    tables_datos(mut wb, s7, .None)?
+
+    tables_cabecera(mut wb, s8, "Table with user defined column headers.")?
+    let cols8 = tables_columnas_basicas().column(
+        TableColumnSpec.new()
+            .header("Year")
+            .formula("=SUM(Table8[@[Quarter 1]:[Quarter 4]])"),
+    )
+    wb.add_table_a1(s8, "B3:G7", cols8)?
+    tables_datos(mut wb, s8, .None)?
+
+    tables_cabecera(mut wb, s9, "Table with totals row (but no caption or totals).")?
+    let cols9 = tables_columnas_basicas().column(
+        TableColumnSpec.new()
+            .header("Year")
+            .formula("=SUM(Table9[@[Quarter 1]:[Quarter 4]])"),
+    )
+    wb.add_table_a1(s9, "B3:G8", cols9.total_row())?
+    tables_datos(mut wb, s9, .None)?
+
+    tables_cabecera(mut wb, s10, "Table with totals row with user captions and functions.")?
+    wb.add_table_a1(s10, "B3:G8", tables_columnas_totales("Table10"))?
+    tables_datos(mut wb, s10, .None)?
+
+    tables_cabecera(mut wb, s11, "Table with alternative Excel style.")?
+    wb.add_table_a1(s11, "B3:G8", tables_columnas_totales("Table11").style(TableStyle.Light, 11))? 
+    tables_datos(mut wb, s11, .None)?
+
+    tables_cabecera(mut wb, s12, "Table with Excel style removed.")?
+    wb.add_table_a1(s12, "B3:G8", tables_columnas_totales("Table12").style(TableStyle.Light, 0))? 
+    tables_datos(mut wb, s12, .None)?
+
+    tables_cabecera(mut wb, s13, "Table with column formats.")?
+    let cols13 = TableSpec.new()
+        .total_row()
+        .column(TableColumnSpec.new().header("Product").total_string("Totals"))
+        .column(TableColumnSpec.new().header("Quarter 1").total(TableTotal.Sum).format(currency))
+        .column(TableColumnSpec.new().header("Quarter 2").total(TableTotal.Sum).format(currency))
+        .column(TableColumnSpec.new().header("Quarter 3").total(TableTotal.Sum).format(currency))
+        .column(TableColumnSpec.new().header("Quarter 4").total(TableTotal.Sum).format(currency))
+        .column(
+            TableColumnSpec.new()
+                .header("Year")
+                .formula("=SUM(Table13[@[Quarter 1]:[Quarter 4]])")
+                .total(TableTotal.Sum)
+                .format(currency),
+        )
+    wb.add_table_a1(s13, "B3:G8", cols13)?
+    tables_datos(mut wb, s13, .Some(currency))?
+    wb.save(ruta)?
+}

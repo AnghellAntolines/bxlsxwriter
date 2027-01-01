@@ -1,0 +1,151 @@
+namespace bxlsxwriter
+
+// Traducción de `chart_data_tools.c`: líneas, barras, marcadores, errores y tendencia.
+pub fn ejemplo_chart_data_tools(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    let data = [
+        [2u8, 10, 30], [3, 40, 60], [4, 50, 70],
+        [5, 20, 50], [6, 10, 40], [7, 50, 30],
+    ]
+    wb.write_str_a1(ws, "A1", "Number", .Some(bold))?
+    wb.write_str_a1(ws, "B1", "Batch 1", .Some(bold))?
+    wb.write_str_a1(ws, "C1", "Batch 2", .Some(bold))?
+    for row in 0..6u64 {
+        for col in 0..3u64 {
+            wb.write_number(ws, row + 1, col, data[row][col].to_f64(), .None)?
+        }
+    }
+    let c1 = wb.add_chart(
+        ChartSpec.new(ChartKind.Line)
+            .title("Chart with High-Low Lines")
+            .high_low_lines(.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7"),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$C$2:$C$7"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c1, "E2")?
+
+    let c2 = wb.add_chart(
+        ChartSpec.new(ChartKind.Line)
+            .title("Chart with Drop Lines")
+            .drop_lines(.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7"),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$C$2:$C$7"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c2, "E18")?
+
+    let c3 = wb.add_chart(
+        ChartSpec.new(ChartKind.Line)
+            .title("Chart with Up-Down bars")
+            .up_down_bars()
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7"),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$C$2:$C$7"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c3, "E34")?
+
+    let line = ChartLineSpec.new().color(Color.black())
+    let c4 = wb.add_chart(
+        ChartSpec.new(ChartKind.Line)
+            .title("Chart with Up-Down bars")
+            .up_down_bars_format(
+                .Some(line),
+                .Some(ChartFillSpec.new().color(Color.rgb_u32(0x00B050))),
+                .Some(line),
+                .Some(ChartFillSpec.new().color(Color.red())),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7"),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$C$2:$C$7"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c4, "E50")?
+
+    let c5 = wb.add_chart(
+        ChartSpec.new(ChartKind.Line)
+            .title("Chart with Data Labels and Markers")
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .marker(ChartMarkerKind.Circle)
+                    .labels(),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$C$2:$C$7"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c5, "E66")?
+
+    let c6 = wb.add_chart(
+        ChartSpec.new(ChartKind.Line)
+            .title("Chart with Error Bars")
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .error_bars(
+                        ChartErrorAxis.Y,
+                        ChartErrorBarsSpec.new(ChartErrorBarKind.StdError, 0.0),
+                    )
+                    .labels(),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$C$2:$C$7"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c6, "E82")?
+
+    let c7 = wb.add_chart(
+        ChartSpec.new(ChartKind.Line)
+            .title("Chart with a Trendline")
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .trendline(ChartTrendlineKind.Poly, 3)
+                    .trendline_line(ChartLineSpec.new().color(Color.gray()).dash(ChartLineDash.LongDash)),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$C$2:$C$7"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c7, "E98")?
+    wb.save(ruta)?
+}

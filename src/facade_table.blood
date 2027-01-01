@@ -978,6 +978,27 @@ pub fn CondFormatSpec.bottom_percent(n: f64, format: Option<FormatId>) -> CondFo
     CondFormatSpec { options: opts }
 }
 
+/// Crea una escala de color de dos tonos con los colores por defecto de Excel.
+pub fn CondFormatSpec.color_scale_2_default() -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.TwoColorScale
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una escala de color de tres tonos con los colores por defecto de Excel.
+pub fn CondFormatSpec.color_scale_3_default() -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.ThreeColorScale
+    CondFormatSpec { options: opts }
+}
+
+/// Crea una barra de datos con el color por defecto de Excel.
+pub fn CondFormatSpec.data_bar_default() -> CondFormatSpec {
+    let opts = conditional_format_options_new()
+    opts.format_type = ConditionalType.DataBar
+    CondFormatSpec { options: opts }
+}
+
 /// Crea una escala de color de dos tonos.
 pub fn CondFormatSpec.color_scale_2(min_color: Color, max_color: Color) -> CondFormatSpec {
     let opts = conditional_format_options_new()

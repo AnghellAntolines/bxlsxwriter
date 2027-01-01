@@ -1,0 +1,9 @@
+namespace bxlsxwriter
+
+// Traducción de `background.c`.
+pub fn ejemplo_background(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.set_background(ws, "examples/assets/logo.png")?
+    wb.save(ruta)?
+}

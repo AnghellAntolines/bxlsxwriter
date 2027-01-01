@@ -1,0 +1,14 @@
+namespace bxlsxwriter
+
+// Traducción de `output_buffer.c`: genera el XLSX en un buffer en memoria.
+pub fn ejemplo_output_buffer(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.write_str(ws, 0, 0, "Hello", .None)?
+    wb.write_number(ws, 1, 0, 123.0, .None)?
+    let bytes = wb.to_bytes()?
+    let raw = std.bytes.Bytes.into_vec(move bytes)
+    std.sys.Fs.write(ruta, raw) catch {
+        io_err => fail XlsxError.Io { detail: "No se pudo guardar '${ruta}': ${io_err}" },
+    }
+}

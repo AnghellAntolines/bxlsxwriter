@@ -1,0 +1,18 @@
+namespace bxlsxwriter
+
+// Traducción de `worksheet_protection.c`.
+pub fn ejemplo_worksheet_protection(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let unlocked = wb.add_format(FormatSpec.new().unlocked())
+    let hidden = wb.add_format(FormatSpec.new().hidden())
+    wb.set_column_width(ws, 0, 40.0)?
+    wb.protect(ws, "")?
+    wb.write_str(ws, 0, 0, "B1 is locked. It cannot be edited.", .None)?
+    wb.write_str(ws, 1, 0, "B2 is unlocked. It can be edited.", .None)?
+    wb.write_str(ws, 2, 0, "B3 is hidden. The formula isn't visible.", .None)?
+    wb.write_formula(ws, 0, 1, "=1+2", .None)?
+    wb.write_formula(ws, 1, 1, "=1+2", .Some(unlocked))?
+    wb.write_formula(ws, 2, 1, "=1+2", .Some(hidden))?
+    wb.save(ruta)?
+}

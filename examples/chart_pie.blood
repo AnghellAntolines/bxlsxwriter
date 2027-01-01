@@ -1,0 +1,58 @@
+namespace bxlsxwriter
+
+// Traducción de `chart_pie.c`: pastel simple, colores personalizados y rotación.
+pub fn ejemplo_chart_pie(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    wb.write_str_a1(ws, "A1", "Category", .Some(bold))?
+    wb.write_str_a1(ws, "A2", "Apple", .None)?
+    wb.write_str_a1(ws, "A3", "Cherry", .None)?
+    wb.write_str_a1(ws, "A4", "Pecan", .None)?
+    wb.write_str_a1(ws, "B1", "Values", .Some(bold))?
+    wb.write_number_a1(ws, "B2", 60.0, .None)?
+    wb.write_number_a1(ws, "B3", 30.0, .None)?
+    wb.write_number_a1(ws, "B4", 10.0, .None)?
+
+    let c1 = wb.add_chart(
+        ChartSpec.new(ChartKind.Pie)
+            .title("Popular Pie Types")
+            .style(10)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$4")
+                    .values(r"=Sheet1!$B$2:$B$4")
+                    .name("Pie sales data"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c1, "D2")?
+
+    let c2 = wb.add_chart(
+        ChartSpec.new(ChartKind.Pie)
+            .title("Pie Chart with user defined colors")
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$4")
+                    .values(r"=Sheet1!$B$2:$B$4")
+                    .name("Pie sales data")
+                    .point(ChartPointSpec.new().fill(ChartFillSpec.new().color(Color.rgb_u32(0x5ABA10))))
+                    .point(ChartPointSpec.new().fill(ChartFillSpec.new().color(Color.rgb_u32(0xFE110E))))
+                    .point(ChartPointSpec.new().fill(ChartFillSpec.new().color(Color.rgb_u32(0xCA5C05)))),
+            ),
+    )
+    wb.insert_chart_a1(ws, c2, "D18")?
+
+    let c3 = wb.add_chart(
+        ChartSpec.new(ChartKind.Pie)
+            .title("Pie Chart with segment rotation")
+            .rotation(90)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$4")
+                    .values(r"=Sheet1!$B$2:$B$4")
+                    .name("Pie sales data"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c3, "D34")?
+    wb.save(ruta)?
+}

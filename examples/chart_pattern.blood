@@ -1,0 +1,49 @@
+namespace bxlsxwriter
+
+// Traducción de `chart_pattern.c`.
+pub fn ejemplo_chart_pattern(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    wb.write_str(ws, 0, 0, "Shingle", .Some(bold))?
+    for (r, v) in [(1u64, 105.0f64), (2, 150.0), (3, 130.0), (4, 90.0)] {
+        wb.write_number(ws, r, 0, v, .None)?
+    }
+    wb.write_str(ws, 0, 1, "Brick", .Some(bold))?
+    for (r, v) in [(1u64, 50.0f64), (2, 120.0), (3, 100.0), (4, 110.0)] {
+        wb.write_number(ws, r, 1, v, .None)?
+    }
+    let chart = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Cladding types")
+            .x_axis(ChartAxisSpec.new().name("Region"))
+            .y_axis(ChartAxisSpec.new().name("Number of houses"))
+            .series_gap(70)
+            .series(
+                ChartSeriesSpec.new()
+                    .values(r"=Sheet1!$A$2:$A$5")
+                    .name(r"=Sheet1!$A$1")
+                    .pattern(
+                        ChartPatternSpec.new()
+                            .pattern(ChartPatternKind.Shingle)
+                            .fg_color(Color.rgb_u32(0x804000))
+                            .bg_color(Color.rgb_u32(0xC68C53)),
+                    )
+                    .line(ChartLineSpec.new().color(Color.rgb_u32(0x804000))),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .values(r"=Sheet1!$B$2:$B$5")
+                    .name(r"=Sheet1!$B$1")
+                    .pattern(
+                        ChartPatternSpec.new()
+                            .pattern(ChartPatternKind.HorizontalBrick)
+                            .fg_color(Color.rgb_u32(0xB30000))
+                            .bg_color(Color.rgb_u32(0xFF6666)),
+                    )
+                    .line(ChartLineSpec.new().color(Color.rgb_u32(0xB30000))),
+            ),
+    )
+    wb.insert_chart_a1(ws, chart, "D2")?
+    wb.save(ruta)?
+}

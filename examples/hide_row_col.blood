@@ -1,0 +1,15 @@
+namespace bxlsxwriter
+
+// Traducción de `hide_row_col.c`.
+pub fn ejemplo_hide_row_col(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.write_str(ws, 0, 3, "Some hidden columns.", .None)?
+    wb.write_str(ws, 7, 0, "Some hidden rows.", .None)?
+    wb.set_default_row(ws, 15.0, true)?
+    for row in 1..=6 {
+        wb.set_row(ws, row, 15.0, .None)?
+    }
+    wb.set_column_opt(ws, 6, 16383, 8.43, .None, RowColumnOptions.new().hidden())?
+    wb.save(ruta)?
+}

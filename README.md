@@ -13,13 +13,29 @@
 
 La suite de benchmarks en `bench/` compara `libxlsxwriter` `v1.2.5` en C (`gcc -O3 -DNDEBUG` con `libxlsxwriter.a` en Release) frente a `bxlsxwriter` en Blood (`--release --opt 3`) ejecutados de forma intercalada aleatoria (`bench/run_compare.py`).
 
-| Modo | Filas × Cols | `libxlsxwriter` 1.2.5 (C `-O3`) | `bxlsxwriter` (Blood `--release --opt 3`) | Speedup (`C / Blood`) |
-|---|---:|---:|---:|---:|
-| `strings` | 5,000 × 10 | *pendiente* | *pendiente* | *pendiente* |
-| `numbers` | 5,000 × 10 | *pendiente* | *pendiente* | *pendiente* |
-| `formulas` | 2,000 × 8 | *pendiente* | *pendiente* | *pendiente* |
-| `styles` | 2,000 × 10 | *pendiente* | *pendiente* | *pendiente* |
-| `mixed` | 5,000 × 12 | *pendiente* | *pendiente* | *pendiente* |
+| Modo | Filas × Cols | `const_memory` | `libxlsxwriter` 1.2.5 (C `-O3`) | `bxlsxwriter` (Blood `--release --opt 3`) | Speedup (`C / Blood`) |
+|---|---:|---:|---:|---:|---:|
+| `strings` | 5,000 × 10 | 0 | 97.18 ms | 82.76 ms | 1.17x |
+| `strings` | 5,000 × 10 | 1 | 50.02 ms | 71.11 ms | 0.70x |
+| `numbers` | 5,000 × 10 | 0 | 59.88 ms | 50.77 ms | 1.18x |
+| `numbers` | 5,000 × 10 | 1 | 57.15 ms | 53.27 ms | 1.07x |
+| `formulas` | 5,000 × 10 | 0 | 62.87 ms | 52.53 ms | 1.20x |
+| `formulas` | 5,000 × 10 | 1 | 52.70 ms | 49.65 ms | 1.06x |
+| `styles` | 5,000 × 10 | 0 | 71.57 ms | 51.67 ms | 1.39x |
+| `styles` | 5,000 × 10 | 1 | 66.31 ms | 55.70 ms | 1.19x |
+| `mixed` | 5,000 × 10 | 0 | 77.98 ms | 63.25 ms | 1.23x |
+| `mixed` | 5,000 × 10 | 1 | 57.42 ms | 60.15 ms | 0.95x |
+
+*Mediana de 3 corridas intercaladas en la máquina de auditoría (ver
+[`docs/AUDITORIA_PORT.md`](docs/AUDITORIA_PORT.md)). Pendiente de Fase 5:
+optimizar `strings`/`mixed` en modo `constant_memory`.*
+
+Estado y hallazgos de la auditoría de paridad: [`docs/AUDITORIA_PORT.md`](docs/AUDITORIA_PORT.md).
+Ejemplo de auditoría estática reproducible: `python3 scripts/audit_port.py`.
+La fachada pública cubre la API de hojas, formatos, tablas, validación, formato
+condicional, imágenes, comentarios, gráficos (ejes/series/leyendas/tendencias/
+barras de error), VBA y utilidades; los 70 ejemplos oficiales de `libxlsxwriter`
+están traducidos a Blood en `examples/`.
 
 Para compilar y ejecutar los medidores localmente:
 

@@ -1,0 +1,17 @@
+namespace bxlsxwriter
+
+// Traducción de `embed_images.c`.
+pub fn ejemplo_embed_images(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.set_column_width_range(ws, 0, 1, 30.0)?
+    wb.write_str_a1(ws, "A2", "Embed an image in a cell:", .None)?
+    wb.embed_image_a1(ws, "B2", "examples/assets/logo.png", ImageSpec.new())?
+    wb.set_row_height(ws, 3, 72.0)?
+    wb.write_str_a1(ws, "A4", "Embed an image in a cell:", .None)?
+    wb.embed_image_a1(ws, "B4", "examples/assets/logo.png", ImageSpec.new())?
+    wb.set_row_height(ws, 5, 150.0)?
+    wb.write_str_a1(ws, "A6", "Embed an image in a cell:", .None)?
+    wb.embed_image_a1(ws, "B6", "examples/assets/logo.png", ImageSpec.new())?
+    wb.save(ruta)?
+}

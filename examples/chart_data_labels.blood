@@ -1,0 +1,193 @@
+namespace bxlsxwriter
+
+// Traducción de `chart_data_labels.c`: nueve ejemplos de etiquetas de datos.
+pub fn ejemplo_chart_data_labels(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    let opts = ChartInsertSpec.new().offset(25, 10)
+    wb.write_str(ws, 0, 0, "Number", .Some(bold))?
+    wb.write_str(ws, 0, 1, "Data", .Some(bold))?
+    wb.write_str(ws, 0, 2, "Text", .Some(bold))?
+    let numbers = [2.0f64, 3.0, 4.0, 5.0, 6.0, 7.0]
+    let data = [20.0f64, 10.0, 20.0, 30.0, 40.0, 30.0]
+    let text = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+    for i in 0..6u64 {
+        wb.write_number(ws, i + 1, 0, numbers[i], .None)?
+        wb.write_number(ws, i + 1, 1, data[i], .None)?
+        wb.write_str(ws, i + 1, 2, text[i], .None)?
+    }
+
+    let c1 = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Chart with standard data labels")
+            .legend_position(ChartLegendPlacement.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .labels(),
+            ),
+    )
+    wb.insert_chart_opt_a1(ws, c1, "D2", opts)?
+
+    let c2 = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Category and Value data labels")
+            .legend_position(ChartLegendPlacement.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .labels()
+                    .labels_category(),
+            ),
+    )
+    wb.insert_chart_opt_a1(ws, c2, "D18", opts)?
+
+    let c3 = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Data labels with user defined font")
+            .legend_position(ChartLegendPlacement.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .labels()
+                    .labels_font(
+                        ChartFontSpec.new().bold().color(Color.red()).rotation(-30),
+                    ),
+            ),
+    )
+    wb.insert_chart_opt_a1(ws, c3, "D34", opts)?
+
+    let c4 = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Data labels with formatting")
+            .legend_position(ChartLegendPlacement.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .labels()
+                    .labels_line(ChartLineSpec.new().color(Color.red()))
+                    .labels_fill(ChartFillSpec.new().color(Color.yellow())),
+            ),
+    )
+    wb.insert_chart_opt_a1(ws, c4, "D50", opts)?
+
+    let c5 = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Chart with custom string data labels")
+            .legend_position(ChartLegendPlacement.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .labels()
+                    .custom_label(ChartDataLabelSpec.new().value("Amy"))
+                    .custom_label(ChartDataLabelSpec.new().value("Bea"))
+                    .custom_label(ChartDataLabelSpec.new().value("Eva"))
+                    .custom_label(ChartDataLabelSpec.new().value("Fay"))
+                    .custom_label(ChartDataLabelSpec.new().value("Liv"))
+                    .custom_label(ChartDataLabelSpec.new().value("Una")),
+            ),
+    )
+    wb.insert_chart_opt_a1(ws, c5, "D66", opts)?
+
+    let c6 = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Chart with custom data labels from cells")
+            .legend_position(ChartLegendPlacement.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .labels()
+                    .custom_label(ChartDataLabelSpec.new().value(r"=Sheet1!$C$2"))
+                    .custom_label(ChartDataLabelSpec.new().value(r"=Sheet1!$C$3"))
+                    .custom_label(ChartDataLabelSpec.new().value(r"=Sheet1!$C$4"))
+                    .custom_label(ChartDataLabelSpec.new().value(r"=Sheet1!$C$5"))
+                    .custom_label(ChartDataLabelSpec.new().value(r"=Sheet1!$C$6"))
+                    .custom_label(ChartDataLabelSpec.new().value(r"=Sheet1!$C$7")),
+            ),
+    )
+    wb.insert_chart_opt_a1(ws, c6, "D82", opts)?
+
+    let red_font = ChartFontSpec.new().color(Color.red())
+    let c7 = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Mixed custom and default data labels")
+            .legend_position(ChartLegendPlacement.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .labels()
+                    .custom_label(
+                        ChartDataLabelSpec.new().value(r"=Sheet1!$C$2").font(move red_font),
+                    )
+                    .custom_label(ChartDataLabelSpec.new())
+                    .custom_label(
+                        ChartDataLabelSpec.new()
+                            .value(r"=Sheet1!$C$4")
+                            .font(ChartFontSpec.new().color(Color.red())),
+                    )
+                    .custom_label(
+                        ChartDataLabelSpec.new()
+                            .value(r"=Sheet1!$C$5")
+                            .font(ChartFontSpec.new().color(Color.red())),
+                    ),
+            ),
+    )
+    wb.insert_chart_opt_a1(ws, c7, "D98", opts)?
+
+    let c8 = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Chart with deleted data labels")
+            .legend_position(ChartLegendPlacement.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .labels()
+                    .custom_label(ChartDataLabelSpec.new().hide())
+                    .custom_label(ChartDataLabelSpec.new())
+                    .custom_label(ChartDataLabelSpec.new().hide())
+                    .custom_label(ChartDataLabelSpec.new().hide())
+                    .custom_label(ChartDataLabelSpec.new())
+                    .custom_label(ChartDataLabelSpec.new().hide()),
+            ),
+    )
+    wb.insert_chart_opt_a1(ws, c8, "D114", opts)?
+
+    let c9 = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Chart with custom labels and formatting")
+            .legend_position(ChartLegendPlacement.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$7")
+                    .values(r"=Sheet1!$B$2:$B$7")
+                    .labels()
+                    .labels_line(ChartLineSpec.new().color(Color.red()))
+                    .labels_fill(ChartFillSpec.new().color(Color.yellow()))
+                    .custom_label(
+                        ChartDataLabelSpec.new()
+                            .value("Amy")
+                            .line(ChartLineSpec.new().color(Color.blue())),
+                    )
+                    .custom_label(ChartDataLabelSpec.new().value("Bea"))
+                    .custom_label(ChartDataLabelSpec.new().value("Eva"))
+                    .custom_label(ChartDataLabelSpec.new().value("Fay"))
+                    .custom_label(ChartDataLabelSpec.new().value("Liv"))
+                    .custom_label(
+                        ChartDataLabelSpec.new()
+                            .value("Una")
+                            .fill(ChartFillSpec.new().color(Color.green())),
+                    ),
+            ),
+    )
+    wb.insert_chart_opt_a1(ws, c9, "D130", opts)?
+    wb.save(ruta)?
+}

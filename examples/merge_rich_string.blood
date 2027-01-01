@@ -1,0 +1,28 @@
+namespace bxlsxwriter
+
+// Traducción de `merge_rich_string.c`.
+pub fn ejemplo_merge_rich_string(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let merge_fmt = wb.add_format(
+        FormatSpec.new()
+            .align(Align.Center)
+            .valign(Align.VerticalCenter)
+            .border(BorderStyle.Thin),
+    )
+    let red = wb.add_format(FormatSpec.new().font_color(Color.red()))
+    let blue = wb.add_format(FormatSpec.new().font_color(Color.blue()))
+    wb.merge_range(ws, 1, 1, 4, 3, "", .Some(merge_fmt))?
+    wb.write_rich_string(
+        ws,
+        1,
+        1,
+        RichString.new()
+            .text("This is ")
+            .styled("red", red)
+            .text(" and this is ")
+            .styled("blue", blue),
+        .Some(merge_fmt),
+    )?
+    wb.save(ruta)?
+}

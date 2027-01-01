@@ -1,0 +1,22 @@
+namespace bxlsxwriter
+
+// Traducción de `doc_properties.c`.
+pub fn ejemplo_doc_properties(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.set_properties(
+        DocumentProperties.new()
+            .title("This is an example spreadsheet")
+            .subject("With document properties")
+            .author("John McNamara")
+            .manager("Dr. Heinz Doofenshmirtz")
+            .company("of Wolves")
+            .category("Example spreadsheets")
+            .keywords("Sample, Example, Properties")
+            .comments("Created with libxlsxwriter")
+            .status("Quo"),
+    )
+    wb.set_column_width(ws, 0, 50.0)?
+    wb.write_str(ws, 0, 0, "Select 'Workbook Properties' to see properties.", .None)?
+    wb.save(ruta)?
+}

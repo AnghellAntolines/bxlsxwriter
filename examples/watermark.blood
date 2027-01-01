@@ -1,0 +1,13 @@
+namespace bxlsxwriter
+
+// Traducción de `watermark.c`.
+pub fn ejemplo_watermark(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.set_header_opt(
+        ws,
+        "&C&[Picture]",
+        HeaderFooterSpec.new().image_center("examples/assets/watermark.png"),
+    )?
+    wb.save(ruta)?
+}

@@ -1,0 +1,13 @@
+namespace bxlsxwriter
+
+// Traducción de `dates_and_times03.c`: marcas de tiempo Unix.
+pub fn ejemplo_dates_and_times03(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let fmt = wb.add_format(FormatSpec.new().num_format("mmm d yyyy hh:mm AM/PM"))
+    wb.set_column_width(ws, 0, 20.0)?
+    wb.write_unixtime(ws, 0, 0, 0, .Some(fmt))?
+    wb.write_unixtime(ws, 1, 0, 1577836800, .Some(fmt))?
+    wb.write_unixtime(ws, 2, 0, -2208988800, .Some(fmt))?
+    wb.save(ruta)?
+}

@@ -1,0 +1,17 @@
+namespace bxlsxwriter
+
+// Traducción de `chart_working_with_example.c`.
+pub fn ejemplo_chart_working_with_example(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let values = [10.0f64, 40.0, 50.0, 20.0, 10.0, 50.0]
+    for i in 0..6u64 {
+        wb.write_number(ws, i, 0, values[i], .None)?
+    }
+    let chart = wb.add_chart(
+        ChartSpec.new(ChartKind.Line)
+            .series(ChartSeriesSpec.new().values(r"=Sheet1!$A$1:$A$6")),
+    )
+    wb.insert_chart_a1(ws, chart, "C1")?
+    wb.save(ruta)?
+}

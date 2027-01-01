@@ -1,0 +1,15 @@
+namespace bxlsxwriter
+
+// Traducción de `tab_colors.c`.
+pub fn ejemplo_tab_colors(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let s1 = wb.add_worksheet("")?
+    let s2 = wb.add_worksheet("")?
+    let s3 = wb.add_worksheet("")?
+    let s4 = wb.add_worksheet("")?
+    wb.set_tab_color(s1, Color.red())?
+    wb.set_tab_color(s2, Color.green())?
+    wb.set_tab_color(s3, Color.rgb_u32(0xFF9900))?
+    wb.write_str(s4, 0, 0, "Hello", .None)?
+    wb.save(ruta)?
+}

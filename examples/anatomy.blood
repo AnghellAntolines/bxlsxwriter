@@ -1,0 +1,19 @@
+namespace bxlsxwriter
+
+// Traducción de `anatomy.c`: formato, reutilización y segunda hoja.
+pub fn ejemplo_anatomy(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws1 = wb.add_worksheet("Demo")?
+    let ws2 = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    let money = wb.add_format(FormatSpec.new().num_format("$#,##0.00"))
+    wb.set_column_width(ws1, 0, 20.0)?
+    wb.write_str(ws1, 0, 0, "Peach", .None)?
+    wb.write_str(ws1, 1, 0, "Plum", .None)?
+    wb.write_str(ws1, 2, 0, "Pear", .Some(bold))?
+    wb.write_str(ws1, 3, 0, "Persimmon", .Some(bold))?
+    wb.write_number(ws1, 5, 0, 123.0, .None)?
+    wb.write_number(ws1, 6, 0, 4567.555, .Some(money))?
+    wb.write_str(ws2, 0, 0, "Some text", .Some(bold))?
+    wb.save(ruta)?
+}

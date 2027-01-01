@@ -1,0 +1,19 @@
+namespace bxlsxwriter
+
+// Traducción de `ignore_errors.c`.
+pub fn ejemplo_ignore_errors(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.write_str_a1(ws, "C2", "123", .None)?
+    wb.write_str_a1(ws, "C3", "123", .None)?
+    wb.write_formula_a1(ws, "C5", "=1/0", .None)?
+    wb.write_formula_a1(ws, "C6", "=1/0", .None)?
+    wb.ignore_errors(ws, IgnoredError.NumberStoredAsText, "C3")?
+    wb.ignore_errors(ws, IgnoredError.EvalError, "C6")?
+    wb.set_column_width(ws, 1, 16.0)?
+    wb.write_str_a1(ws, "B2", "Warning:", .None)?
+    wb.write_str_a1(ws, "B3", "Warning turned off:", .None)?
+    wb.write_str_a1(ws, "B5", "Warning:", .None)?
+    wb.write_str_a1(ws, "B6", "Warning turned off:", .None)?
+    wb.save(ruta)?
+}

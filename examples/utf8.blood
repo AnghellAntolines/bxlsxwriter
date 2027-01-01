@@ -1,0 +1,9 @@
+namespace bxlsxwriter
+
+// Traducción de `utf8.c`.
+pub fn ejemplo_utf8(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.write_str(ws, 2, 1, "Это фраза на русском!", .None)?
+    wb.save(ruta)?
+}

@@ -1,0 +1,30 @@
+namespace bxlsxwriter
+
+// Traducción de `tutorial3.c`: fechas, moneda y ancho de columna.
+pub fn ejemplo_tutorial3(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let items = ["Rent", "Gas", "Food", "Gym"]
+    let costs = [1000.0f64, 100.0, 300.0, 50.0]
+    let dates = [
+        ExcelDateTime.date(2013, 1, 13),
+        ExcelDateTime.date(2013, 1, 14),
+        ExcelDateTime.date(2013, 1, 16),
+        ExcelDateTime.date(2013, 1, 20),
+    ]
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    let money = wb.add_format(FormatSpec.new().num_format("$#,##0"))
+    let date_fmt = wb.add_format(FormatSpec.new().num_format("mmmm d yyyy"))
+    wb.set_column_width(ws, 0, 15.0)?
+    wb.write_str(ws, 0, 0, "Item", .Some(bold))?
+    wb.write_str(ws, 0, 1, "Cost", .Some(bold))?
+    for i in 0..4 {
+        let row = i + 1
+        wb.write_str(ws, row, 0, items[i], .None)?
+        wb.write_datetime(ws, row, 1, dates[i], .Some(date_fmt))?
+        wb.write_number(ws, row, 2, costs[i], .Some(money))?
+    }
+    wb.write_str(ws, 5, 0, "Total", .Some(bold))?
+    wb.write_formula(ws, 5, 2, "=SUM(C2:C5)", .Some(money))?
+    wb.save(ruta)?
+}

@@ -1,0 +1,18 @@
+namespace bxlsxwriter
+
+// Traducción de `hyperlinks.c`.
+pub fn ejemplo_hyperlinks(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let url_format = wb.default_url_format()
+    let red = wb.add_format(FormatSpec.new().underline().font_color(Color.red()))
+    wb.set_column_width(ws, 0, 30.0)?
+    wb.write_url(ws, 0, 0, "http://libxlsxwriter.github.io", .None)?
+    wb.write_url(ws, 2, 0, "http://libxlsxwriter.github.io", .None)?
+    wb.write_str(ws, 2, 0, "Read the documentation.", url_format)?
+    wb.write_url(ws, 4, 0, "http://libxlsxwriter.github.io", .Some(red))?
+    wb.write_url(ws, 6, 0, "mailto:jmcnamara@cpan.org", .None)?
+    wb.write_url(ws, 8, 0, "mailto:jmcnamara@cpan.org", .None)?
+    wb.write_str(ws, 8, 0, "Drop me a line.", url_format)?
+    wb.save(ruta)?
+}

@@ -1,0 +1,76 @@
+namespace bxlsxwriter
+
+// Traducción de `chart_doughnut.c`: cuatro variantes de dona.
+pub fn ejemplo_chart_doughnut(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    wb.write_str_a1(ws, "A1", "Category", .Some(bold))?
+    wb.write_str_a1(ws, "A2", "Glazed", .None)?
+    wb.write_str_a1(ws, "A3", "Chocolate", .None)?
+    wb.write_str_a1(ws, "A4", "Cream", .None)?
+    wb.write_str_a1(ws, "B1", "Values", .Some(bold))?
+    wb.write_number_a1(ws, "B2", 50.0, .None)?
+    wb.write_number_a1(ws, "B3", 35.0, .None)?
+    wb.write_number_a1(ws, "B4", 15.0, .None)?
+
+    let c1 = wb.add_chart(
+        ChartSpec.new(ChartKind.Doughnut)
+            .title("Popular Doughnut Types")
+            .style(10)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$4")
+                    .values(r"=Sheet1!$B$2:$B$4")
+                    .name("Doughnut sales data"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c1, "D2")?
+
+    let c2 = wb.add_chart(
+        ChartSpec.new(ChartKind.Doughnut)
+            .title("Doughnut Chart with user defined colors")
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$4")
+                    .values(r"=Sheet1!$B$2:$B$4")
+                    .name("Doughnut sales data")
+                    .point(ChartPointSpec.new().fill(ChartFillSpec.new().color(Color.rgb_u32(0xFA58D0))))
+                    .point(ChartPointSpec.new().fill(ChartFillSpec.new().color(Color.rgb_u32(0x61210B))))
+                    .point(ChartPointSpec.new().fill(ChartFillSpec.new().color(Color.rgb_u32(0xF5F6CE)))),
+            ),
+    )
+    wb.insert_chart_a1(ws, c2, "D18")?
+
+    let c3 = wb.add_chart(
+        ChartSpec.new(ChartKind.Doughnut)
+            .title("Doughnut Chart with segment rotation")
+            .rotation(90)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$4")
+                    .values(r"=Sheet1!$B$2:$B$4")
+                    .name("Doughnut sales data"),
+            ),
+    )
+    wb.insert_chart_a1(ws, c3, "D34")?
+
+    let c4 = wb.add_chart(
+        ChartSpec.new(ChartKind.Doughnut)
+            .title("Doughnut Chart with options applied.")
+            .style(26)
+            .rotation(28)
+            .hole_size(33)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$A$4")
+                    .values(r"=Sheet1!$B$2:$B$4")
+                    .name("Doughnut sales data")
+                    .point(ChartPointSpec.new().fill(ChartFillSpec.new().color(Color.rgb_u32(0xFA58D0))))
+                    .point(ChartPointSpec.new().fill(ChartFillSpec.new().color(Color.rgb_u32(0x61210B))))
+                    .point(ChartPointSpec.new().fill(ChartFillSpec.new().color(Color.rgb_u32(0xF5F6CE)))),
+            ),
+    )
+    wb.insert_chart_a1(ws, c4, "D50")?
+    wb.save(ruta)?
+}

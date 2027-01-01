@@ -1,0 +1,13 @@
+namespace bxlsxwriter
+
+// Traducción de `constant_memory.c`.
+pub fn ejemplo_constant_memory(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new().constant_memory(true)
+    let ws = wb.add_worksheet("")?
+    for row in 0..1000 {
+        for col in 0..50 {
+            wb.write_number(ws, row, col, 123.45, .None)?
+        }
+    }
+    wb.save(ruta)?
+}

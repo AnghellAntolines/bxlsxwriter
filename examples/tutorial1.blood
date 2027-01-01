@@ -1,0 +1,16 @@
+namespace bxlsxwriter
+
+// Traducción de `tutorial1.c`: gastos y suma con fórmula.
+pub fn ejemplo_tutorial1(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let items = ["Rent", "Gas", "Food", "Gym"]
+    let costs = [1000.0f64, 100.0, 300.0, 50.0]
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    for row in 0..4 {
+        wb.write_str(ws, row, 0, items[row], .None)?
+        wb.write_number(ws, row, 1, costs[row], .None)?
+    }
+    wb.write_str(ws, 4, 0, "Total", .None)?
+    wb.write_formula(ws, 4, 1, "=SUM(B1:B4)", .None)?
+    wb.save(ruta)?
+}

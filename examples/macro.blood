@@ -1,0 +1,17 @@
+namespace bxlsxwriter
+
+// Traducción de `macro.c`: proyecto VBA y botón con macro.
+pub fn ejemplo_macro(ruta: str, vba_path: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.set_column_width(ws, 0, 30.0)?
+    wb.add_vba_project(vba_path)?
+    wb.write_str(ws, 2, 0, "Press the button to say hello.", .None)?
+    wb.insert_button(
+        ws,
+        2,
+        1,
+        ButtonSpec.new().caption("Press Me").macro("say_hello").size(80, 30),
+    )?
+    wb.save(ruta)?
+}

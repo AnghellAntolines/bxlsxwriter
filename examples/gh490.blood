@@ -1,0 +1,19 @@
+namespace bxlsxwriter
+
+// Traducción de `gh490.c`: escala gigantesca no debe colgar el empaquetado.
+pub fn ejemplo_gh490(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let chart = wb.add_chart(
+        ChartSpec.new(ChartKind.Line)
+            .series(ChartSeriesSpec.new().values(r"=Sheet1!$A$1:$A$5")),
+    )
+    wb.insert_chart_opt(
+        ws,
+        chart,
+        0,
+        0,
+        ChartInsertSpec.new().scale(1.0e300, 1.0),
+    )?
+    wb.save(ruta)?
+}

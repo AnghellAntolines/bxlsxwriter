@@ -1,0 +1,49 @@
+namespace bxlsxwriter
+
+// Traducción de `chart_clustered.c`: categorías bidimensionales agrupadas.
+pub fn ejemplo_chart_clustered(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    wb.write_str(ws, 0, 0, "Types", .Some(bold))?
+    wb.write_str(ws, 1, 0, "Type 1", .None)?
+    wb.write_str(ws, 4, 0, "Type 2", .None)?
+    wb.write_str(ws, 0, 1, "Sub Type", .Some(bold))?
+    let subtypes = ["Sub Type A", "Sub Type B", "Sub Type C", "Sub Type D", "Sub Type E"]
+    for i in 0..5u64 {
+        wb.write_str(ws, i + 1, 1, subtypes[i], .None)?
+    }
+    let values = [
+        ("Value 1", [5000.0f64, 2000.0, 250.0, 6000.0, 500.0]),
+        ("Value 2", [8000.0, 3000.0, 1000.0, 6000.0, 300.0]),
+        ("Value 3", [6000.0, 4000.0, 2000.0, 6500.0, 200.0]),
+    ]
+    for c in 0..3u64 {
+        wb.write_str(ws, 0, c + 2, values[c].0, .Some(bold))?
+        for r in 0..5u64 {
+            wb.write_number(ws, r + 1, c + 2, values[c].1[r], .None)?
+        }
+    }
+    let chart = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .style(37)
+            .legend_position(ChartLegendPlacement.None)
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$B$6")
+                    .values(r"=Sheet1!$C$2:$C$6"),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$B$6")
+                    .values(r"=Sheet1!$D$2:$D$6"),
+            )
+            .series(
+                ChartSeriesSpec.new()
+                    .categories(r"=Sheet1!$A$2:$B$6")
+                    .values(r"=Sheet1!$E$2:$E$6"),
+            ),
+    )
+    wb.insert_chart_a1(ws, chart, "G3")?
+    wb.save(ruta)?
+}

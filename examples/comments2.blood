@@ -1,0 +1,96 @@
+namespace bxlsxwriter
+
+// Traducción de `comments2.c`: opciones de comentarios (visibilidad, tamaño, color y autor).
+pub fn ejemplo_comments2(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let text_wrap = wb.add_format(FormatSpec.new().text_wrap().valign(Align.VerticalTop))
+
+    let s1 = wb.add_worksheet("")?
+    wb.set_column_width(s1, 2, 25.0)?
+    wb.set_row_height(s1, 2, 50.0)?
+    wb.write_str_a1(s1, "C3", "Hold the mouse over this cell to see the comment.", .Some(text_wrap))?
+    wb.write_comment_a1(s1, "C3", "This is a comment.")?
+
+    let s2 = wb.add_worksheet("")?
+    wb.set_column_width(s2, 2, 25.0)?
+    wb.set_row_height(s2, 2, 50.0)?
+    wb.write_str_a1(s2, "C3", "This cell comment is visible.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s2, "C3", "Hello.", CommentSpec.new().visible(CommentVisibility.Visible))?
+    wb.write_str_a1(s2, "C6", "This cell comment isn't visible until you pass the mouse over it (the default).", .Some(text_wrap))?
+    wb.write_comment_a1(s2, "C6", "Hello.")?
+
+    let s3 = wb.add_worksheet("")?
+    wb.set_column_width(s3, 2, 25.0)?
+    wb.set_row_height(s3, 2, 50.0)?
+    wb.set_row_height(s3, 5, 50.0)?
+    wb.set_row_height(s3, 8, 50.0)?
+    wb.show_comments(s3)?
+    wb.write_str_a1(s3, "C3", "This cell comment is visible, explicitly.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s3, "C3", "Hello", CommentSpec.new().visible(CommentVisibility.Visible))?
+    wb.write_str_a1(s3, "C6", "This cell comment is also visible because we used worksheet_show_comments().", .Some(text_wrap))?
+    wb.write_comment_a1(s3, "C6", "Hello")?
+    wb.write_str_a1(s3, "C9", "However, we can still override it locally.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s3, "C9", "Hello", CommentSpec.new().visible(CommentVisibility.Hidden))?
+
+    let s4 = wb.add_worksheet("")?
+    wb.set_column_width(s4, 2, 25.0)?
+    for r in [2u64, 5, 8, 15, 18] {
+        wb.set_row_height(s4, r, 50.0)?
+    }
+    wb.show_comments(s4)?
+    wb.write_str_a1(s4, "C3", "This cell comment is default size.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s4, "C3", "Hello", CommentSpec.new())?
+    wb.write_str_a1(s4, "C6", "This cell comment is twice as wide.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s4, "C6", "Hello", CommentSpec.new().scale(2.0, 1.0))?
+    wb.write_str_a1(s4, "C9", "This cell comment is twice as high.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s4, "C9", "Hello", CommentSpec.new().scale(1.0, 2.0))?
+    wb.write_str_a1(s4, "C16", "This cell comment is scaled in both directions.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s4, "C16", "Hello", CommentSpec.new().scale(1.2, 0.5))?
+    wb.write_str_a1(s4, "C19", "This cell comment has width and height specified in pixels.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s4, "C19", "Hello", CommentSpec.new().size(200, 50))?
+
+    let s5 = wb.add_worksheet("")?
+    wb.set_column_width(s5, 2, 25.0)?
+    for r in [2u64, 5, 8] {
+        wb.set_row_height(s5, r, 50.0)?
+    }
+    wb.show_comments(s5)?
+    wb.write_str_a1(s5, "C3", "This cell comment starts at C4.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s5, "C3", "Hello", CommentSpec.new().start_cell(3, 2))?
+    wb.write_str_a1(s5, "C6", "This cell comment starts at C8.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s5, "C6", "Hello", CommentSpec.new().start_cell(7, 2))?
+    wb.write_str_a1(s5, "C9", "This cell comment is offset by 10x8 pixels.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s5, "C9", "Hello", CommentSpec.new().offset(10, 8))?
+
+    let s6 = wb.add_worksheet("")?
+    wb.set_column_width(s6, 2, 25.0)?
+    for r in [2u64, 5, 8] {
+        wb.set_row_height(s6, r, 50.0)?
+    }
+    wb.show_comments(s6)?
+    wb.write_str_a1(s6, "C3", "This cell comment has a different color.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s6, "C3", "Hello", CommentSpec.new().color(Color.green()))?
+    wb.write_str_a1(s6, "C6", "This cell comment has the default color.", .Some(text_wrap))?
+    wb.write_comment_a1(s6, "C6", "Hello")?
+    wb.write_str_a1(s6, "C9", "This cell comment has a different color.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s6, "C9", "Hello", CommentSpec.new().color(Color.rgb_u32(0xFF6600)))?
+
+    let s7 = wb.add_worksheet("")?
+    wb.set_column_width(s7, 2, 30.0)?
+    wb.set_row_height(s7, 2, 50.0)?
+    wb.set_row_height(s7, 5, 60.0)?
+    wb.write_str_a1(s7, "C3", "Move the mouse over this cell and you will see 'Cell C3 commented by' (blank) in the status bar at the bottom.", .Some(text_wrap))?
+    wb.write_comment_a1(s7, "C3", "Hello")?
+    wb.write_str_a1(s7, "C6", "Move the mouse over this cell and you will see 'Cell C6 commented by libxlsxwriter' in the status bar at the bottom.", .Some(text_wrap))?
+    wb.write_comment_spec_a1(s7, "C6", "Hello", CommentSpec.new().author("libxlsxwriter"))?
+
+    let s8 = wb.add_worksheet("")?
+    wb.set_column_width(s8, 2, 25.0)?
+    wb.set_row_height(s8, 2, 80.0)?
+    wb.show_comments(s8)?
+    wb.write_str_a1(s8, "C3", "The height of this row has been adjusted explicitly using worksheet_set_row(). The size of the comment box is adjusted accordingly by libxlsxwriter", .Some(text_wrap))?
+    wb.write_comment_a1(s8, "C3", "Hello")?
+    wb.write_str_a1(s8, "C6", "The height of this row has been adjusted by Excel when the file is opened due to the text wrap property being set.", .Some(text_wrap))?
+    wb.write_comment_a1(s8, "C6", "Hello")?
+    wb.save(ruta)?
+}

@@ -63,6 +63,11 @@ pub fn Color.hex(hex: str) -> Color {
     Color.rgb_u32(acc)
 }
 
+/// Color no establecido: usa el color predeterminado del núcleo o de Excel.
+pub fn Color.unset() -> Color {
+    Color { raw: LXW_COLOR_UNSET }
+}
+
 /// Color negro (`#000000`).
 pub fn Color.black() -> Color {
     Color { raw: defined_color_to_rgb(DefinedColor.Black) }

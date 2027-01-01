@@ -1,0 +1,31 @@
+namespace bxlsxwriter
+
+// Traducción de `chart_styles.c`: 48 estilos para columna, área, línea y pastel.
+pub fn ejemplo_chart_styles(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let kinds = [ChartKind.Column, ChartKind.Area, ChartKind.Line, ChartKind.Pie]
+    let names = ["Column", "Area", "Line", "Pie"]
+    for i in 0..4u64 {
+        let ws = wb.add_worksheet(names[i])?
+        wb.set_zoom(ws, 30)?
+        let style_num: u8 = 1
+        for row_num in 0..6u64 {
+            for col_num in 0..8u64 {
+                let chart = wb.add_chart(
+                    ChartSpec.new(kinds[i])
+                        .title("Style ${style_num}")
+                        .style(style_num)
+                        .series(ChartSeriesSpec.new().values(r"=Data!$A$1:$A$6")),
+                )
+                wb.insert_chart(ws, chart, row_num * 15, col_num * 8)?
+                style_num += 1
+            }
+        }
+    }
+    let data = wb.add_worksheet("Data")?
+    let values = [10.0f64, 40.0, 50.0, 20.0, 10.0, 50.0]
+    for i in 0..6u64 {
+        wb.write_number(data, i, 0, values[i], .None)?
+    }
+    wb.save(ruta)?
+}

@@ -1,0 +1,16 @@
+namespace bxlsxwriter
+
+// Traducción de `lambda.c`.
+pub fn ejemplo_lambda(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.write_dynamic_formula_a1(
+        ws,
+        "A1",
+        "=_xlfn.LAMBDA(_xlpm.temp, (5/9) * (_xlpm.temp-32))(32)",
+        .None,
+    )?
+    wb.define_name("ToCelsius", "=_xlfn.LAMBDA(_xlpm.temp, (5/9) * (_xlpm.temp-32))")?
+    wb.write_dynamic_formula_a1(ws, "A2", "=ToCelsius(212)", .None)?
+    wb.save(ruta)?
+}

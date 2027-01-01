@@ -1,0 +1,69 @@
+namespace bxlsxwriter
+
+// Traducción de `panes.c`: paneles congelados y divididos.
+pub fn ejemplo_panes(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws1 = wb.add_worksheet("Panes 1")?
+    let ws2 = wb.add_worksheet("Panes 2")?
+    let ws3 = wb.add_worksheet("Panes 3")?
+    let ws4 = wb.add_worksheet("Panes 4")?
+    let header = wb.add_format(
+        FormatSpec.new()
+            .align(Align.Center)
+            .valign(Align.VerticalCenter)
+            .fg_color(Color.rgb_u32(0xD7E4BC))
+            .bold()
+            .border(BorderStyle.Thin),
+    )
+    let center = wb.add_format(FormatSpec.new().align(Align.Center))
+
+    wb.freeze_panes(ws1, 1, 0)?
+    wb.set_column_width_range(ws1, 0, 8, 16.0)?
+    wb.set_row_height(ws1, 0, 20.0)?
+    wb.set_selection(ws1, 4, 3, 4, 3)?
+    for col in 0..9 {
+        wb.write_str(ws1, 0, col, "Scroll down", .Some(header))?
+    }
+    for row in 1..100 {
+        for col in 0..9 {
+            wb.write_number(ws1, row, col, (row + 1).to_f64(), .Some(center))?
+        }
+    }
+
+    wb.freeze_panes(ws2, 0, 1)?
+    wb.set_column_width(ws2, 0, 16.0)?
+    wb.set_selection(ws2, 4, 3, 4, 3)?
+    for row in 0..50 {
+        wb.write_str(ws2, row, 0, "Scroll right", .Some(header))?
+        for col in 1..26 {
+            wb.write_number(ws2, row, col, col.to_f64(), .Some(center))?
+        }
+    }
+
+    wb.freeze_panes(ws3, 1, 1)?
+    wb.set_column_width_range(ws3, 0, 25, 16.0)?
+    wb.set_row_height(ws3, 0, 20.0)?
+    wb.write_str_a1(ws3, "A1", "", .Some(header))?
+    wb.set_selection(ws3, 4, 3, 4, 3)?
+    for col in 1..26 {
+        wb.write_str(ws3, 0, col, "Scroll down", .Some(header))?
+    }
+    for row in 1..50 {
+        wb.write_str(ws3, row, 0, "Scroll right", .Some(header))?
+        for col in 1..26 {
+            wb.write_number(ws3, row, col, col.to_f64(), .Some(center))?
+        }
+    }
+
+    wb.split_panes(ws4, 15.0, 8.43)?
+    for col in 1..26 {
+        wb.write_str(ws4, 0, col, "Scroll", .Some(center))?
+    }
+    for row in 1..50 {
+        wb.write_str(ws4, row, 0, "Scroll", .Some(center))?
+        for col in 1..26 {
+            wb.write_number(ws4, row, col, col.to_f64(), .Some(center))?
+        }
+    }
+    wb.save(ruta)?
+}

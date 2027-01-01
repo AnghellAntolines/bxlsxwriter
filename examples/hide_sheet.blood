@@ -1,0 +1,17 @@
+namespace bxlsxwriter
+
+// Traducción de `hide_sheet.c`.
+pub fn ejemplo_hide_sheet(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let s1 = wb.add_worksheet("")?
+    let s2 = wb.add_worksheet("")?
+    let s3 = wb.add_worksheet("")?
+    wb.hide(s2)?
+    wb.write_str(s1, 0, 0, "Sheet2 is hidden", .None)?
+    wb.write_str(s2, 0, 0, "Now it's my turn to find you!", .None)?
+    wb.write_str(s3, 0, 0, "Sheet2 is hidden", .None)?
+    wb.set_column_width(s1, 0, 30.0)?
+    wb.set_column_width(s2, 0, 30.0)?
+    wb.set_column_width(s3, 0, 30.0)?
+    wb.save(ruta)?
+}

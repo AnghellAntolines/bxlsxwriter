@@ -1,0 +1,21 @@
+namespace bxlsxwriter
+
+// Traducción de `array_formula.c`.
+pub fn ejemplo_array_formula(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.write_number(ws, 0, 1, 500.0, .None)?
+    wb.write_number(ws, 1, 1, 10.0, .None)?
+    wb.write_number(ws, 4, 1, 1.0, .None)?
+    wb.write_number(ws, 5, 1, 2.0, .None)?
+    wb.write_number(ws, 6, 1, 3.0, .None)?
+    wb.write_number(ws, 0, 2, 300.0, .None)?
+    wb.write_number(ws, 1, 2, 15.0, .None)?
+    wb.write_number(ws, 4, 2, 20234.0, .None)?
+    wb.write_number(ws, 5, 2, 21003.0, .None)?
+    wb.write_number(ws, 6, 2, 10000.0, .None)?
+    wb.write_array_formula(ws, 0, 0, 0, 0, "{=SUM(B1:C1*B2:C2)}", .None)?
+    wb.write_array_formula_a1(ws, "A2:A2", "{=SUM(B1:C1*B2:C2)}", .None)?
+    wb.write_array_formula(ws, 4, 0, 6, 0, "{=TREND(C5:C7,B5:B7)}", .None)?
+    wb.save(ruta)?
+}

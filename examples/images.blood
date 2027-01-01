@@ -1,0 +1,32 @@
+namespace bxlsxwriter
+
+// Traducción de `images.c`.
+pub fn ejemplo_images(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.set_column_width(ws, 0, 30.0)?
+    wb.write_str_a1(ws, "A2", "Insert an image in a cell:", .None)?
+    wb.insert_image_a1(ws, "B2", "examples/assets/logo.png", ImageSpec.new())?
+    wb.write_str_a1(ws, "A12", "Insert an offset image:", .None)?
+    wb.insert_image_a1(
+        ws,
+        "B12",
+        "examples/assets/logo.png",
+        ImageSpec.new().offset(15, 10),
+    )?
+    wb.write_str_a1(ws, "A22", "Insert a scaled image:", .None)?
+    wb.insert_image_a1(
+        ws,
+        "B22",
+        "examples/assets/logo.png",
+        ImageSpec.new().scale(0.5, 0.5),
+    )?
+    wb.write_str_a1(ws, "A32", "Insert an image with a hyperlink:", .None)?
+    wb.insert_image_a1(
+        ws,
+        "B32",
+        "examples/assets/logo.png",
+        ImageSpec.new().url("https://github.com/jmcnamara"),
+    )?
+    wb.save(ruta)?
+}

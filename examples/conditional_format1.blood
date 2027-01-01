@@ -1,0 +1,14 @@
+namespace bxlsxwriter
+
+// Traducción de `conditional_format1.c`.
+pub fn ejemplo_conditional_format1(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let values = [34.0f64, 32.0, 31.0, 35.0, 36.0, 30.0, 38.0, 38.0, 32.0]
+    for i in 0..values.len() {
+        wb.write_number(ws, i, 1, values[i], .None)?
+    }
+    let red = wb.add_format(FormatSpec.new().font_color(Color.red()))
+    wb.add_conditional_format_a1(ws, "B1:B9", CondFormatSpec.cell_less_than(33.0, .Some(red)))?
+    wb.save(ruta)?
+}

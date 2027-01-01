@@ -1,0 +1,115 @@
+namespace bxlsxwriter
+
+// Traducción de `outline_collapsed.c`: variantes colapsadas de esquemas.
+priv fn oc_filas_datos(mut wb: Workbook, sheet: SheetId, bold: FormatId) fails { XlsxError } {
+    wb.set_column_width(sheet, 0, 20.0)?
+    wb.write_str_a1(sheet, "A1", "Region", .Some(bold))?
+    wb.write_str_a1(sheet, "A2", "North", .None)?
+    wb.write_str_a1(sheet, "A3", "North", .None)?
+    wb.write_str_a1(sheet, "A4", "North", .None)?
+    wb.write_str_a1(sheet, "A5", "North", .None)?
+    wb.write_str_a1(sheet, "A6", "North Total", .Some(bold))?
+    wb.write_str_a1(sheet, "B1", "Sales", .Some(bold))?
+    wb.write_number_a1(sheet, "B2", 1000.0, .None)?
+    wb.write_number_a1(sheet, "B3", 1200.0, .None)?
+    wb.write_number_a1(sheet, "B4", 900.0, .None)?
+    wb.write_number_a1(sheet, "B5", 1200.0, .None)?
+    wb.write_formula_a1(sheet, "B6", "=SUBTOTAL(9,B2:B5)", .Some(bold))?
+    wb.write_str_a1(sheet, "A7", "South", .None)?
+    wb.write_str_a1(sheet, "A8", "South", .None)?
+    wb.write_str_a1(sheet, "A9", "South", .None)?
+    wb.write_str_a1(sheet, "A10", "South", .None)?
+    wb.write_str_a1(sheet, "A11", "South Total", .Some(bold))?
+    wb.write_number_a1(sheet, "B7", 400.0, .None)?
+    wb.write_number_a1(sheet, "B8", 600.0, .None)?
+    wb.write_number_a1(sheet, "B9", 500.0, .None)?
+    wb.write_number_a1(sheet, "B10", 600.0, .None)?
+    wb.write_formula_a1(sheet, "B11", "=SUBTOTAL(9,B7:B10)", .Some(bold))?
+    wb.write_str_a1(sheet, "A12", "Grand Total", .Some(bold))?
+    wb.write_formula_a1(sheet, "B12", "=SUBTOTAL(9,B2:B10)", .Some(bold))?
+}
+
+priv fn oc_columnas_datos(mut wb: Workbook, sheet: SheetId, bold: FormatId) fails { XlsxError } {
+    let months = ["Month", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Total"]
+    for i in 0..8u64 {
+        wb.write_str(sheet, 0, i, months[i], .None)?
+    }
+    let names = ["North", "South", "East", "West"]
+    let vals = [
+        [50.0f64, 20.0, 15.0, 25.0, 65.0, 80.0],
+        [10.0, 20.0, 30.0, 50.0, 50.0, 50.0],
+        [45.0, 75.0, 50.0, 15.0, 75.0, 100.0],
+        [15.0, 15.0, 55.0, 35.0, 20.0, 50.0],
+    ]
+    for r in 0..4u64 {
+        wb.write_str(sheet, r + 1, 0, names[r], .None)?
+        for c in 0..6u64 {
+            wb.write_number(sheet, r + 1, c + 1, vals[r][c], .None)?
+        }
+        wb.write_formula(sheet, r + 1, 7, "=SUM(B${r + 2}:G${r + 2})", .None)?
+    }
+    wb.write_formula_a1(sheet, "H6", "=SUM(H2:H5)", .Some(bold))?
+}
+
+/// Crea un libro con los seis ejemplos de esquemas colapsados.
+pub fn ejemplo_outline_collapsed(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws1 = wb.add_worksheet("Outlined Rows")?
+    let ws2 = wb.add_worksheet("Collapsed Rows 1")?
+    let ws3 = wb.add_worksheet("Collapsed Rows 2")?
+    let ws4 = wb.add_worksheet("Collapsed Rows 3")?
+    let ws5 = wb.add_worksheet("Outline Columns")?
+    let ws6 = wb.add_worksheet("Collapsed Columns")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+
+    let level2 = RowColumnOptions.new().level(2)
+    let level1 = RowColumnOptions.new().level(1)
+    for r in 1..=4u64 { wb.set_row_opt(ws1, r, 15.0, .None, level2)? }
+    wb.set_row_opt(ws1, 5, 15.0, .None, level1)?
+    for r in 6..=9u64 { wb.set_row_opt(ws1, r, 15.0, .None, level2)? }
+    wb.set_row_opt(ws1, 10, 15.0, .None, level1)?
+    oc_filas_datos(mut wb, ws1, bold)?
+
+    let h2 = RowColumnOptions.new().hidden().level(2)
+    let h1 = RowColumnOptions.new().hidden().level(1)
+    let col0 = RowColumnOptions.new().collapsed()
+    for r in 1..=4u64 { wb.set_row_opt(ws2, r, 15.0, .None, h2)? }
+    wb.set_row_opt(ws2, 5, 15.0, .None, h1)?
+    for r in 6..=9u64 { wb.set_row_opt(ws2, r, 15.0, .None, h2)? }
+    wb.set_row_opt(ws2, 10, 15.0, .None, h1)?
+    wb.set_row_opt(ws2, 11, 15.0, .None, col0)?
+    oc_filas_datos(mut wb, ws2, bold)?
+
+    let h2c = RowColumnOptions.new().hidden().level(2)
+    let l1c = RowColumnOptions.new().level(1).collapsed()
+    for r in 1..=4u64 { wb.set_row_opt(ws3, r, 15.0, .None, h2c)? }
+    wb.set_row_opt(ws3, 5, 15.0, .None, l1c)?
+    for r in 6..=9u64 { wb.set_row_opt(ws3, r, 15.0, .None, h2c)? }
+    wb.set_row_opt(ws3, 10, 15.0, .None, l1c)?
+    oc_filas_datos(mut wb, ws3, bold)?
+
+    let h2d = RowColumnOptions.new().hidden().level(2)
+    let h1d = RowColumnOptions.new().hidden().level(1).collapsed()
+    for r in 1..=4u64 { wb.set_row_opt(ws4, r, 15.0, .None, h2d)? }
+    wb.set_row_opt(ws4, 5, 15.0, .None, h1d)?
+    for r in 6..=9u64 { wb.set_row_opt(ws4, r, 15.0, .None, h2d)? }
+    wb.set_row_opt(ws4, 10, 15.0, .None, h1d)?
+    wb.set_row_opt(ws4, 11, 15.0, .None, col0)?
+    oc_filas_datos(mut wb, ws4, bold)?
+
+    let col1 = RowColumnOptions.new().level(1)
+    oc_columnas_datos(mut wb, ws5, bold)?
+    wb.set_row(ws5, 0, 15.0, .Some(bold))?
+    wb.set_column(ws5, 0, 0, 10.0, .Some(bold))?
+    wb.set_column_opt(ws5, 1, 6, 5.0, .None, col1)?
+    wb.set_column(ws5, 7, 7, 10.0, .None)?
+
+    let col1h = RowColumnOptions.new().hidden().level(1)
+    let col0c = RowColumnOptions.new().collapsed()
+    oc_columnas_datos(mut wb, ws6, bold)?
+    wb.set_row(ws6, 0, 15.0, .Some(bold))?
+    wb.set_column(ws6, 0, 0, 10.0, .Some(bold))?
+    wb.set_column_opt(ws6, 1, 6, 5.0, .None, col1h)?
+    wb.set_column_opt(ws6, 7, 7, 10.0, .None, col0c)?
+    wb.save(ruta)?
+}

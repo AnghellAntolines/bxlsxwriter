@@ -1,0 +1,183 @@
+namespace bxlsxwriter
+
+// Traducción de `conditional_format2.c`: todos los tipos de formato condicional.
+priv fn cf2_escribir_datos(mut wb: Workbook, sheet: SheetId) fails { XlsxError } {
+    let data = [
+        34u8, 72, 38, 30, 75, 48, 75, 66, 84, 86,
+        6, 24, 1, 84, 54, 62, 60, 3, 26, 59,
+        28, 79, 97, 13, 85, 93, 93, 22, 5, 14,
+        27, 71, 40, 17, 18, 79, 90, 93, 29, 47,
+        88, 25, 33, 23, 67, 1, 59, 79, 47, 36,
+        24, 100, 20, 88, 29, 33, 38, 54, 54, 88,
+        6, 57, 88, 28, 10, 26, 37, 7, 41, 48,
+        52, 78, 1, 96, 26, 45, 47, 33, 96, 36,
+        60, 54, 81, 66, 81, 90, 80, 93, 12, 55,
+        70, 5, 46, 14, 71, 19, 66, 36, 41, 21,
+    ]
+    for row in 0..10 {
+        for col in 0..10 {
+            wb.write_number(sheet, row + 2, col + 1, data[row * 10 + col].to_f64(), .None)?
+        }
+    }
+}
+
+/// Crea un libro con los nueve ejemplos de formato condicional de `conditional_format2.c`.
+pub fn ejemplo_conditional_format2(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws1 = wb.add_worksheet("")?
+    let ws2 = wb.add_worksheet("")?
+    let ws3 = wb.add_worksheet("")?
+    let ws4 = wb.add_worksheet("")?
+    let ws5 = wb.add_worksheet("")?
+    let ws6 = wb.add_worksheet("")?
+    let ws7 = wb.add_worksheet("")?
+    let ws8 = wb.add_worksheet("")?
+    let ws9 = wb.add_worksheet("")?
+
+    let f1 = wb.add_format(
+        FormatSpec.new().bg_color(Color.rgb_u32(0xFFC7CE)).font_color(Color.rgb_u32(0x9C0006)),
+    )
+    let f2 = wb.add_format(
+        FormatSpec.new().bg_color(Color.rgb_u32(0xC6EFCE)).font_color(Color.rgb_u32(0x006100)),
+    )
+
+    cf2_escribir_datos(mut wb, ws1)?
+    wb.write_str_a1(ws1, "A1", "Cells with values >= 50 are in light red. Values < 50 are in light green.", .None)?
+    wb.add_conditional_format_a1(ws1, "B3:K12", CondFormatSpec.cell_greater_than_or_equal_to(50.0, .Some(f1)))?
+    wb.add_conditional_format_a1(ws1, "B3:K12", CondFormatSpec.cell_less_than(50.0, .Some(f2)))?
+
+    cf2_escribir_datos(mut wb, ws2)?
+    wb.write_str_a1(ws2, "A1", "Values between 30 and 70 are in light red. Values outside that range are in light green.", .None)?
+    wb.add_conditional_format_a1(ws2, "B3:K12", CondFormatSpec.cell_between(30.0, 70.0, .Some(f1)))?
+    wb.add_conditional_format_a1(ws2, "B3:K12", CondFormatSpec.cell_not_between(30.0, 70.0, .Some(f2)))?
+
+    cf2_escribir_datos(mut wb, ws3)?
+    wb.write_str_a1(ws3, "A1", "Duplicate values are in light red. Unique values are in light green.", .None)?
+    wb.add_conditional_format_a1(ws3, "B3:K12", CondFormatSpec.duplicate(.Some(f1)))?
+    wb.add_conditional_format_a1(ws3, "B3:K12", CondFormatSpec.unique(.Some(f2)))?
+
+    cf2_escribir_datos(mut wb, ws4)?
+    wb.write_str_a1(ws4, "A1", "Above average values are in light red. Below average values are in light green.", .None)?
+    wb.add_conditional_format_a1(ws4, "B3:K12", CondFormatSpec.average(AverageRule.Above, .Some(f1)))?
+    wb.add_conditional_format_a1(ws4, "B3:K12", CondFormatSpec.average(AverageRule.Below, .Some(f2)))?
+
+    cf2_escribir_datos(mut wb, ws5)?
+    wb.write_str_a1(ws5, "A1", "Top 10 values are in light red. Bottom 10 values are in light green.", .None)?
+    wb.add_conditional_format_a1(ws5, "B3:K12", CondFormatSpec.top(10.0, .Some(f1)))?
+    wb.add_conditional_format_a1(ws5, "B3:K12", CondFormatSpec.bottom(10.0, .Some(f2)))?
+
+    cf2_escribir_datos(mut wb, ws6)?
+    wb.write_str_a1(ws6, "A1", "Cells with values >= 50 are in light red. Values < 50 are in light green. Non-contiguous ranges.", .None)?
+    wb.add_conditional_format_a1(
+        ws6,
+        "B3:K12",
+        CondFormatSpec.cell_greater_than_or_equal_to(50.0, .Some(f1)).multi_range("B3:K6 B9:K12"),
+    )?
+    wb.add_conditional_format_a1(
+        ws6,
+        "B3:K12",
+        CondFormatSpec.cell_less_than(50.0, .Some(f2)).multi_range("B3:K6 B9:K12"),
+    )?
+
+    for i in 1..=12u64 {
+        wb.write_number(ws7, i + 1, 1, i.to_f64(), .None)?
+        wb.write_number(ws7, i + 1, 3, i.to_f64(), .None)?
+        wb.write_number(ws7, i + 1, 6, i.to_f64(), .None)?
+        wb.write_number(ws7, i + 1, 8, i.to_f64(), .None)?
+    }
+    wb.write_str_a1(ws7, "A1", "Examples of color scales with default and user colors.", .None)?
+    wb.write_str_a1(ws7, "B2", "2 Color Scale", .None)?
+    wb.write_str_a1(ws7, "D2", "2 Color Scale + user colors", .None)?
+    wb.write_str_a1(ws7, "G2", "3 Color Scale", .None)?
+    wb.write_str_a1(ws7, "I2", "3 Color Scale + user colors", .None)?
+    wb.add_conditional_format_a1(ws7, "B3:B14", CondFormatSpec.color_scale_2_default())?
+    wb.add_conditional_format_a1(
+        ws7,
+        "D3:D14",
+        CondFormatSpec.color_scale_2(Color.rgb_u32(0xFF0000), Color.rgb_u32(0x00FF00)),
+    )?
+    wb.add_conditional_format_a1(ws7, "G3:G14", CondFormatSpec.color_scale_3_default())?
+    wb.add_conditional_format_a1(
+        ws7,
+        "I3:I14",
+        CondFormatSpec.color_scale_3(
+            Color.rgb_u32(0xC5D9F1),
+            Color.rgb_u32(0x8DB4E3),
+            Color.rgb_u32(0x538ED5),
+        ),
+    )?
+
+    for i in 1..=12u64 {
+        wb.write_number(ws8, i + 1, 1, i.to_f64(), .None)?
+        wb.write_number(ws8, i + 1, 3, i.to_f64(), .None)?
+        wb.write_number(ws8, i + 1, 5, i.to_f64(), .None)?
+        wb.write_number(ws8, i + 1, 7, i.to_f64(), .None)?
+        wb.write_number(ws8, i + 1, 9, i.to_f64(), .None)?
+    }
+    let negatives = [-1.0f64, -2.0, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 2.0, 1.0, 0.0]
+    for i in 0..12u64 {
+        wb.write_number(ws8, i + 2, 11, negatives[i], .None)?
+        wb.write_number(ws8, i + 2, 13, negatives[i], .None)?
+    }
+    wb.write_str_a1(ws8, "A1", "Examples of data bars.", .None)?
+    wb.write_str_a1(ws8, "B2", "Default data bars", .None)?
+    wb.write_str_a1(ws8, "D2", "Bars only", .None)?
+    wb.write_str_a1(ws8, "F2", "With user color", .None)?
+    wb.write_str_a1(ws8, "H2", "Solid bars", .None)?
+    wb.write_str_a1(ws8, "J2", "Right to left", .None)?
+    wb.write_str_a1(ws8, "L2", "Excel 2010 style", .None)?
+    wb.write_str_a1(ws8, "N2", "Negative same as positive", .None)?
+    wb.add_conditional_format_a1(ws8, "B3:B14", CondFormatSpec.data_bar_default())?
+    wb.add_conditional_format_a1(ws8, "D3:D14", CondFormatSpec.data_bar_default().bar_only())?
+    wb.add_conditional_format_a1(ws8, "F3:F14", CondFormatSpec.data_bar(Color.rgb_u32(0x63C384)))?
+    wb.add_conditional_format_a1(ws8, "H3:H14", CondFormatSpec.data_bar_default().bar_solid())?
+    wb.add_conditional_format_a1(
+        ws8,
+        "J3:J14",
+        CondFormatSpec.data_bar_default().bar_direction(DataBarDirection.RightToLeft),
+    )?
+    wb.add_conditional_format_a1(ws8, "L3:L14", CondFormatSpec.data_bar_default().data_bar_2010())?
+    wb.add_conditional_format_a1(
+        ws8,
+        "N3:N14",
+        CondFormatSpec.data_bar_default()
+            .bar_negative_color_same()
+            .bar_negative_border_color_same(),
+    )?
+
+    for i in 1..=3u64 {
+        wb.write_number(ws9, 2, i, i.to_f64(), .None)?
+        wb.write_number(ws9, 3, i, i.to_f64(), .None)?
+        wb.write_number(ws9, 4, i, i.to_f64(), .None)?
+        wb.write_number(ws9, 5, i, i.to_f64(), .None)?
+    }
+    for i in 1..=4u64 {
+        wb.write_number(ws9, 6, i, i.to_f64(), .None)?
+    }
+    for i in 1..=5u64 {
+        wb.write_number(ws9, 7, i, i.to_f64(), .None)?
+        wb.write_number(ws9, 8, i, i.to_f64(), .None)?
+    }
+    wb.write_str_a1(ws9, "A1", "Examples of conditional formats with icon sets.", .None)?
+    wb.add_conditional_format_a1(
+        ws9,
+        "B3:D3",
+        CondFormatSpec.icon_set(IconStyle.TrafficLights3),
+    )?
+    wb.add_conditional_format_a1(
+        ws9,
+        "B4:D4",
+        CondFormatSpec.icon_set(IconStyle.TrafficLights3).reverse_icons(),
+    )?
+    wb.add_conditional_format_a1(
+        ws9,
+        "B5:D5",
+        CondFormatSpec.icon_set(IconStyle.TrafficLights3).icons_only(),
+    )?
+    wb.add_conditional_format_a1(ws9, "B6:D6", CondFormatSpec.icon_set(IconStyle.Arrows3Colored))?
+    wb.add_conditional_format_a1(ws9, "B7:E7", CondFormatSpec.icon_set(IconStyle.Arrows4Colored))?
+    wb.add_conditional_format_a1(ws9, "B8:F8", CondFormatSpec.icon_set(IconStyle.Arrows5Colored))?
+    wb.add_conditional_format_a1(ws9, "B9:F9", CondFormatSpec.icon_set(IconStyle.Ratings5))?
+
+    wb.save(ruta)?
+}

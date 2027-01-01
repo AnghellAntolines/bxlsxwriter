@@ -37,3 +37,221 @@ test "facade chartsheet basico" {
     let bytes = wb.to_bytes()?
     assert bytes.len() > 2000
 }
+
+test "facade chart column con ejes, leyenda, tabla y series completas" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    for i in 0..4 {
+        wb.write_number(ws, i, 0, (i + 1).to_f64(), .None)?
+        wb.write_number(ws, i, 1, ((i + 1) * 2).to_f64(), .None)?
+    }
+    let chart = wb.add_chart(
+        ChartSpec.new(ChartKind.Column)
+            .title("Ventas")
+            .title_font(ChartFontSpec.new().name("Calibri").size(14.0).bold().color(Color.white()))
+            .title_layout(ChartLayoutSpec.new(0.1, 0.1))
+            .title_overlay(false)
+            .style(12)
+            .legend_position(ChartLegendPlacement.Bottom)
+            .legend_font(ChartFontSpec.new().size(9.0).italic())
+            .legend_layout(ChartLayoutSpec.new(0.2, 0.7).width(0.6).height(0.2))
+            .legend_delete_series([1])
+            .chartarea_line(ChartLineSpec.new().color(Color.blue()).width(1.5).dash(ChartLineDash.Dash).transparency(10))
+            .chartarea_fill(ChartFillSpec.new().color(Color.hex("#EEEEEE")).transparency(20))
+            .chartarea_pattern(
+                ChartPatternSpec.new()
+                    .pattern(ChartPatternKind.Percent20)
+                    .fg_color(Color.red())
+                    .bg_color(Color.white()),
+            )
+            .plotarea_line(ChartLineSpec.new().no_line())
+            .plotarea_fill(ChartFillSpec.new().color(Color.white()))
+            .plotarea_layout(ChartLayoutSpec.new(0.1, 0.1).width(0.8).height(0.8))
+            .x_axis(
+                ChartAxisSpec.new()
+                    .name("Trimestres")
+                    .name_range("Datos", 0, 0)
+                    .name_layout(ChartLayoutSpec.new(0.4, 0.9))
+                    .name_font(ChartFontSpec.new().bold())
+                    .num_font(ChartFontSpec.new().size(8.0))
+                    .num_format("0")
+                    .line(ChartLineSpec.new().color(Color.gray()))
+                    .fill(ChartFillSpec.new().color(Color.white()))
+                    .pattern(ChartPatternSpec.new().pattern(ChartPatternKind.LightVertical).fg_color(Color.gray()))
+                    .reverse()
+                    .crossing(2.0)
+                    .crossing_min()
+                    .crossing_max()
+                    .position(ChartCategoryPosition.Between)
+                    .label_position(ChartAxisLabelPlacement.Low)
+                    .label_align(ChartAxisLabelAlign.Right)
+                    .min(0.0)
+                    .max(10.0)
+                    .log_base(10)
+                    .major_tick_mark(ChartTickStyle.Outside)
+                    .minor_tick_mark(ChartTickStyle.Inside)
+                    .interval_unit(2)
+                    .interval_tick(1)
+                    .major_unit(2.0)
+                    .minor_unit(0.5)
+                    .display_units(ChartAxisUnits.Thousands)
+                    .display_units_visible(true)
+                    .major_gridlines(true)
+                    .major_gridlines_line(ChartLineSpec.new().dash(ChartLineDash.Dot).color(Color.gray()))
+                    .minor_gridlines(true)
+                    .minor_gridlines_line(ChartLineSpec.new().dash(ChartLineDash.DashDot).color(Color.silver())),
+            )
+            .y_axis(ChartAxisSpec.new().name("Importe").off())
+            .table_grid(
+                ChartTableGridSpec.new()
+                    .horizontal(true)
+                    .vertical(true)
+                    .outline(true)
+                    .legend_keys(false),
+            )
+            .table_font(ChartFontSpec.new().size(8.0))
+            .up_down_bars_format(
+                .Some(ChartLineSpec.new().color(Color.green())),
+                .Some(ChartFillSpec.new().color(Color.green())),
+                .Some(ChartLineSpec.new().color(Color.red())),
+                .Some(ChartFillSpec.new().color(Color.red())),
+            )
+            .drop_lines(.Some(ChartLineSpec.new().color(Color.gray())))
+            .high_low_lines(.Some(ChartLineSpec.new().dash(ChartLineDash.LongDash)))
+            .series_overlap(20)
+            .series_gap(120)
+            .rotation(45)
+            .hole_size(50)
+            .show_blanks_as(ChartBlankMode.AsZero)
+            .show_hidden_data()
+            .series(
+                ChartSeriesSpec.new()
+                    .categories_range("Datos", 0, 0, 3, 0)
+                    .values_range("Datos", 0, 1, 3, 1)
+                    .name("Serie 1")
+                    .name_range("Datos", 0, 1)
+                    .line(ChartLineSpec.new().color(Color.blue()).width(2.25))
+                    .fill(ChartFillSpec.new().color(Color.hex("#4472C4")))
+                    .pattern(
+                        ChartPatternSpec.new()
+                            .pattern(ChartPatternKind.Percent10)
+                            .fg_color(Color.blue())
+                            .bg_color(Color.white()),
+                    )
+                    .marker(ChartMarkerKind.Circle)
+                    .marker_size(8)
+                    .marker_line(ChartLineSpec.new().color(Color.black()))
+                    .marker_fill(ChartFillSpec.new().color(Color.yellow()))
+                    .marker_pattern(
+                        ChartPatternSpec.new()
+                            .pattern(ChartPatternKind.SmallGrid)
+                            .fg_color(Color.black()),
+                    )
+                    .smooth(true)
+                    .invert_if_negative()
+                    .point(
+                        ChartPointSpec.new()
+                            .line(ChartLineSpec.new().color(Color.red()))
+                            .fill(ChartFillSpec.new().color(Color.orange()))
+                            .pattern(
+                                ChartPatternSpec.new()
+                                    .pattern(ChartPatternKind.Wave)
+                                    .fg_color(Color.orange()),
+                            ),
+                    )
+                    .labels()
+                    .labels_name()
+                    .labels_category()
+                    .labels_value()
+                    .labels_position(ChartLabelPlacement.OutsideEnd)
+                    .labels_separator(ChartLabelDelimiter.Newline)
+                    .labels_leader_line()
+                    .labels_legend()
+                    .labels_percentage()
+                    .labels_num_format("0.00")
+                    .labels_font(ChartFontSpec.new().bold())
+                    .labels_line(ChartLineSpec.new().color(Color.gray()))
+                    .labels_fill(ChartFillSpec.new().color(Color.white()))
+                    .labels_pattern(
+                        ChartPatternSpec.new()
+                            .pattern(ChartPatternKind.Percent5)
+                            .fg_color(Color.gray()),
+                    )
+                    .custom_label(
+                        ChartDataLabelSpec.new()
+                            .value("Etiqueta")
+                            .font(ChartFontSpec.new().italic())
+                            .line(ChartLineSpec.new().color(Color.red()))
+                            .fill(ChartFillSpec.new().color(Color.yellow()))
+                            .pattern(
+                                ChartPatternSpec.new()
+                                    .pattern(ChartPatternKind.Percent90)
+                                    .fg_color(Color.yellow()),
+                            ),
+                    )
+                    .custom_label(ChartDataLabelSpec.new().hide())
+                    .trendline(ChartTrendlineKind.Poly, 3)
+                    .trendline_forecast(1.0, 0.5)
+                    .trendline_equation()
+                    .trendline_r_squared()
+                    .trendline_intercept(1.5)
+                    .trendline_name("Tendencia")
+                    .trendline_line(ChartLineSpec.new().dash(ChartLineDash.DashDot).color(Color.purple())),
+            ),
+    )
+
+    wb.insert_chart_opt_a1(
+        ws,
+        chart,
+        "D2",
+        ChartInsertSpec.new()
+            .offset(5, 5)
+            .scale(1.2, 0.9)
+            .position(ImageAnchor.MoveAndSize)
+            .description("Grafico avanzado")
+            .decorative(),
+    )?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 3000
+}
+
+test "facade chart dispersion con barras de error X e Y y chart sheet opciones" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    for i in 0..3 {
+        wb.write_number(ws, i, 0, (i + 1).to_f64(), .None)?
+        wb.write_number(ws, i, 1, ((i + 1) * 3).to_f64(), .None)?
+    }
+    let chart = wb.add_chart(
+        ChartSpec.new(ChartKind.Scatter)
+            .title("Dispersion")
+            .series(
+                ChartSeriesSpec.new()
+                    .categories_range("Datos", 0, 0, 2, 0)
+                    .values_range("Datos", 0, 1, 2, 1)
+                    .error_bars(
+                        ChartErrorAxis.X,
+                        ChartErrorBarsSpec.new(ChartErrorBarKind.Fixed, 0.5)
+                            .direction(ChartErrorBarDir.Plus)
+                            .endcap(ChartErrorBarCapStyle.NoCap)
+                            .line(ChartLineSpec.new().color(Color.red())),
+                    )
+                    .error_bars(
+                        ChartErrorAxis.Y,
+                        ChartErrorBarsSpec.new(ChartErrorBarKind.Percentage, 10.0)
+                            .direction(ChartErrorBarDir.Both)
+                            .endcap(ChartErrorBarCapStyle.EndCap),
+                    ),
+            ),
+    )
+
+    wb.insert_chart_opt(ws, chart, 0, 3, ChartInsertSpec.new().scale(1.0, 1.0))?
+    let cs = wb.add_chartsheet("Grafico")?
+    let chart2 = wb.add_chart(
+        ChartSpec.new(ChartKind.Pie)
+            .series(ChartSeriesSpec.new().values_range("Datos", 0, 1, 2, 1)),
+    )
+    wb.set_chartsheet_chart_opt(cs, chart2, ChartInsertSpec.new().description("Pastel"))?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 2500
+}

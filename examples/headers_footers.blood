@@ -1,0 +1,47 @@
+namespace bxlsxwriter
+
+// Traducción de `headers_footers.c`.
+pub fn ejemplo_headers_footers(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let preview = "Select Print Preview to see the header and footer"
+    let wb = Workbook.new()
+    let ws1 = wb.add_worksheet("Simple")?
+    wb.set_header(ws1, "&CHere is some centered text.")?
+    wb.set_footer(ws1, "&LHere is some left aligned text.")?
+    wb.set_column_width(ws1, 0, 50.0)?
+    wb.write_str(ws1, 0, 0, preview, .None)?
+
+    let ws2 = wb.add_worksheet("Image")?
+    wb.set_header_opt(
+        ws2,
+        "&L&[Picture]",
+        HeaderFooterSpec.new().image_left("examples/assets/logo_small.png"),
+    )?
+    wb.set_margins(ws2, -1.0, -1.0, 1.3, -1.0)?
+    wb.set_column_width(ws2, 0, 50.0)?
+    wb.write_str(ws2, 0, 0, preview, .None)?
+
+    let ws3 = wb.add_worksheet("Variables")?
+    wb.set_header(ws3, "&LPage &P of &N&CFilename: &F&RSheetname: &A")?
+    wb.set_footer(ws3, "&LCurrent date: &D&RCurrent time: &T")?
+    wb.set_column_width(ws3, 0, 50.0)?
+    wb.write_str(ws3, 0, 0, preview, .None)?
+    wb.set_h_pagebreaks(ws3, [20u64])?
+    wb.write_str(ws3, 20, 0, "Next page", .None)?
+
+    let ws4 = wb.add_worksheet("Mixed fonts")?
+    wb.set_header(ws4, "&C&\"Courier New,Bold\"Hello &\"Arial,Italic\"World")?
+    wb.set_footer(ws4, "&C&\"Symbol\"e&\"Arial\" = mc&X2")?
+    wb.set_column_width(ws4, 0, 50.0)?
+    wb.write_str(ws4, 0, 0, preview, .None)?
+
+    let ws5 = wb.add_worksheet("Word wrap")?
+    wb.set_header(ws5, "&CHeading 1\nHeading 2")?
+    wb.set_column_width(ws5, 0, 50.0)?
+    wb.write_str(ws5, 0, 0, preview, .None)?
+
+    let ws6 = wb.add_worksheet("Ampersand")?
+    wb.set_header(ws6, "&CCuriouser && Curiouser - Attorneys at Law")?
+    wb.set_column_width(ws6, 0, 50.0)?
+    wb.write_str(ws6, 0, 0, preview, .None)?
+    wb.save(ruta)?
+}

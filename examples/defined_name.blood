@@ -1,0 +1,19 @@
+namespace bxlsxwriter
+
+// Traducción de `defined_name.c`.
+pub fn ejemplo_defined_name(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let s1 = wb.add_worksheet("")?
+    let s2 = wb.add_worksheet("")?
+    wb.define_name("Exchange_rate", "=0.96")?
+    wb.define_name("Sales", r"=Sheet1!$G$1:$H$10")?
+    wb.define_name("Sheet2!Sales", r"=Sheet2!$G$1:$G$10")?
+    for sheet in [s1, s2] {
+        wb.set_column_width(sheet, 0, 45.0)?
+        wb.write_str(sheet, 0, 0, "This worksheet contains some defined names.", .None)?
+        wb.write_str(sheet, 1, 0, "See Formulas -> Name Manager above.", .None)?
+        wb.write_str(sheet, 2, 0, "Example formula in cell B3 ->", .None)?
+        wb.write_formula(sheet, 2, 1, "=Exchange_rate", .None)?
+    }
+    wb.save(ruta)?
+}

@@ -1,0 +1,10 @@
+namespace bxlsxwriter
+
+// Traducción de `gh491.c`: fecha inválida se rechaza sin corrupción.
+pub fn ejemplo_gh491() -> bool fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bad = ExcelDateTime.new(2024, 100, 1, 0, 0, 0.0)
+    let res = try wb.write_datetime(ws, 0, 0, bad, .None)
+    res.is_err()
+}

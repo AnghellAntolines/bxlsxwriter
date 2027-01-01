@@ -1,0 +1,15 @@
+namespace bxlsxwriter
+
+// Traducción de `demo.c`: texto, números e imagen.
+pub fn ejemplo_demo(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    wb.set_column_width(ws, 0, 20.0)?
+    wb.write_str(ws, 0, 0, "Hello", .None)?
+    wb.write_str(ws, 1, 0, "World", .Some(bold))?
+    wb.write_number(ws, 2, 0, 123.0, .None)?
+    wb.write_number(ws, 3, 0, 123.456, .None)?
+    wb.insert_image(ws, 1, 2, "examples/assets/logo.png", ImageSpec.new())?
+    wb.save(ruta)?
+}

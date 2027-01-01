@@ -1,0 +1,51 @@
+namespace bxlsxwriter
+
+// Traducción de `chart_bar.c`: barras simples, apiladas y porcentuales.
+priv fn cb_datos(mut wb: Workbook, ws: SheetId, bold: FormatId) fails { XlsxError } {
+    let data = [
+        [2u8, 10, 30], [3, 40, 60], [4, 50, 70],
+        [5, 20, 50], [6, 10, 40], [7, 50, 30],
+    ]
+    wb.write_str_a1(ws, "A1", "Number", .Some(bold))?
+    wb.write_str_a1(ws, "B1", "Batch 1", .Some(bold))?
+    wb.write_str_a1(ws, "C1", "Batch 2", .Some(bold))?
+    for row in 0..6u64 {
+        for col in 0..3u64 {
+            wb.write_number(ws, row + 1, col, data[row][col].to_f64(), .None)?
+        }
+    }
+}
+
+/// Crea un libro con los tres gráficos de barras de `chart_bar.c`.
+pub fn ejemplo_chart_bar(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    cb_datos(mut wb, ws, bold)?
+    let kinds = [ChartKind.Bar, ChartKind.BarStacked, ChartKind.BarStackedPercent]
+    let styles = [11u8, 12, 13]
+    let rows = ["E2", "E18", "E34"]
+    for i in 0..3u64 {
+        let chart = wb.add_chart(
+            ChartSpec.new(kinds[i])
+                .title("Results of sample analysis")
+                .style(styles[i])
+                .x_axis(ChartAxisSpec.new().name("Test number"))
+                .y_axis(ChartAxisSpec.new().name("Sample length (mm)"))
+                .series(
+                    ChartSeriesSpec.new()
+                        .categories(r"=Sheet1!$A$2:$A$7")
+                        .values(r"=Sheet1!$B$2:$B$7")
+                        .name(r"=Sheet1!$B$1"),
+                )
+                .series(
+                    ChartSeriesSpec.new()
+                        .categories(r"=Sheet1!$A$2:$A$7")
+                        .values(r"=Sheet1!$C$2:$C$7")
+                        .name(r"=Sheet1!$C$1"),
+                ),
+        )
+        wb.insert_chart_a1(ws, chart, rows[i])?
+    }
+    wb.save(ruta)?
+}

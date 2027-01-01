@@ -1,0 +1,10 @@
+namespace bxlsxwriter
+
+// Traducción de `comments1.c`.
+pub fn ejemplo_comments1(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.write_str(ws, 0, 0, "Hello", .None)?
+    wb.write_comment(ws, 0, 0, "This is a comment")?
+    wb.save(ruta)?
+}

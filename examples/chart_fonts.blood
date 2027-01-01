@@ -1,0 +1,39 @@
+namespace bxlsxwriter
+
+// Traducción de `chart_fonts.c`.
+pub fn ejemplo_chart_fonts(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let vals = [10.0f64, 40.0, 50.0, 20.0, 10.0, 50.0]
+    for i in 0..6u64 {
+        wb.write_number(ws, i, 0, vals[i], .None)?
+    }
+    let f1 = ChartFontSpec.new().name("Calibri").color(Color.blue())
+    let f2 = ChartFontSpec.new().name("Courier").color(Color.rgb_u32(0x92D050))
+    let f3 = ChartFontSpec.new().name("Arial").color(Color.rgb_u32(0x00B0F0))
+    let f4 = ChartFontSpec.new().name("Century").color(Color.red())
+    let f5 = ChartFontSpec.new().rotation(-30)
+    let f6 = ChartFontSpec.new().bold().italic().underline().color(Color.rgb_u32(0x7030A0))
+    let chart = wb.add_chart(
+        ChartSpec.new(ChartKind.Line)
+            .series(ChartSeriesSpec.new().values(r"=Sheet1!$A$1:$A$6"))
+            .title("Test Results")
+            .title_font(move f1)
+            .x_axis(
+                ChartAxisSpec.new()
+                    .name("Month")
+                    .name_font(move f4)
+                    .num_font(move f5),
+            )
+            .y_axis(
+                ChartAxisSpec.new()
+                    .name("Units")
+                    .name_font(move f2)
+                    .num_font(move f3),
+            )
+            .legend_position(ChartLegendPlacement.Bottom)
+            .legend_font(move f6),
+    )
+    wb.insert_chart_a1(ws, chart, "C1")?
+    wb.save(ruta)?
+}

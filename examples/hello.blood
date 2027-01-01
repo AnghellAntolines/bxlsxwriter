@@ -1,0 +1,10 @@
+namespace bxlsxwriter
+
+// Traducción de `hello.c`: libro mínimo con texto y número.
+pub fn ejemplo_hello(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    wb.write_str(ws, 0, 0, "Hello", .None)?
+    wb.write_number(ws, 1, 0, 123.0, .None)?
+    wb.save(ruta)?
+}

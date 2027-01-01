@@ -1,0 +1,133 @@
+namespace bxlsxwriter
+
+// Traducción de `data_validate.c`: todos los tipos de validación de datos.
+pub fn ejemplo_data_validate(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let fmt = wb.add_format(
+        FormatSpec.new()
+            .border(BorderStyle.Thin)
+            .fg_color(Color.rgb_u32(0xC6EFCE))
+            .bold()
+            .text_wrap()
+            .valign(Align.VerticalCenter)
+            .indent(1),
+    )
+    wb.write_str_a1(ws, "A1", "Some examples of data validation in libxlsxwriter", .Some(fmt))?
+    wb.write_str_a1(ws, "B1", "Enter values in this column", .Some(fmt))?
+    wb.write_str_a1(ws, "D1", "Sample Data", .Some(fmt))?
+    wb.write_str_a1(ws, "D3", "Integers", .None)?
+    wb.write_number_a1(ws, "E3", 1.0, .None)?
+    wb.write_number_a1(ws, "F3", 10.0, .None)?
+    wb.write_str_a1(ws, "D4", "List data", .None)?
+    wb.write_str_a1(ws, "E4", "open", .None)?
+    wb.write_str_a1(ws, "F4", "high", .None)?
+    wb.write_str_a1(ws, "G4", "close", .None)?
+    wb.write_str_a1(ws, "D5", "Formula", .None)?
+    wb.write_formula_a1(ws, "E5", "=AND(F5=50,G5=60)", .None)?
+    wb.write_number_a1(ws, "F5", 50.0, .None)?
+    wb.write_number_a1(ws, "G5", 60.0, .None)?
+    wb.set_column_width(ws, 0, 55.0)?
+    wb.set_column_width(ws, 1, 15.0)?
+    wb.set_column_width(ws, 3, 15.0)?
+    wb.set_row_height(ws, 0, 36.0)?
+
+    wb.write_str_a1(ws, "A3", "Enter an integer between 1 and 10", .None)?
+    wb.add_validation_a1(ws, "B3", ValidationSpec.integer_between(1.0, 10.0))?
+
+    wb.write_str_a1(ws, "A5", "Enter an integer that is not between 1 and 10 (using cell references)", .None)?
+    wb.add_validation_a1(
+        ws,
+        "B5",
+        ValidationSpec.of(ValidationType.IntegerFormula)
+            .criteria(ValidationCriteria.NotBetween)
+            .minimum_formula("=E3")
+            .maximum_formula("=F3"),
+    )?
+
+    wb.write_str_a1(ws, "A7", "Enter an integer greater than 0", .None)?
+    wb.add_validation_a1(
+        ws,
+        "B7",
+        ValidationSpec.of(ValidationType.Integer).criteria(ValidationCriteria.GreaterThan).value(0.0),
+    )?
+
+    wb.write_str_a1(ws, "A9", "Enter an integer less than 10", .None)?
+    wb.add_validation_a1(
+        ws,
+        "B9",
+        ValidationSpec.of(ValidationType.Integer).criteria(ValidationCriteria.LessThan).value(10.0),
+    )?
+
+    wb.write_str_a1(ws, "A11", "Enter a decimal between 0.1 and 0.5", .None)?
+    wb.add_validation_a1(ws, "B11", ValidationSpec.decimal_between(0.1, 0.5))?
+
+    wb.write_str_a1(ws, "A13", "Select a value from a dropdown list", .None)?
+    wb.add_validation_a1(ws, "B13", ValidationSpec.list(["open", "high", "close"]))?
+
+    wb.write_str_a1(ws, "A15", "Select a value from a dropdown list (using a cell range)", .None)?
+    wb.add_validation_a1(ws, "B15", ValidationSpec.list_formula(r"=$E$4:$G$4"))?
+
+    wb.write_str_a1(ws, "A17", "Enter a date between 1/1/2024 and 12/12/2024", .None)?
+    wb.add_validation_a1(
+        ws,
+        "B17",
+        ValidationSpec.date_between(
+            ExcelDateTime.date(2024, 1, 1),
+            ExcelDateTime.date(2024, 12, 12),
+        ),
+    )?
+
+    wb.write_str_a1(ws, "A19", "Enter a time between 6:00 and 12:00", .None)?
+    wb.add_validation_a1(
+        ws,
+        "B19",
+        ValidationSpec.time_between(
+            ExcelDateTime.time(6, 0, 0.0),
+            ExcelDateTime.time(12, 0, 0.0),
+        ),
+    )?
+
+    wb.write_str_a1(ws, "A21", "Enter a string longer than 3 characters", .None)?
+    wb.add_validation_a1(
+        ws,
+        "B21",
+        ValidationSpec.of(ValidationType.Length).criteria(ValidationCriteria.GreaterThan).value(3.0),
+    )?
+
+    wb.write_str_a1(ws, "A23", "Enter a value if the following is true \"=AND(F5=50,G5=60)\"", .None)?
+    wb.add_validation_a1(ws, "B23", ValidationSpec.custom("=AND(F5=50,G5=60)"))?
+
+    wb.write_str_a1(ws, "A25", "Displays a message when you select the cell", .None)?
+    wb.add_validation_a1(
+        ws,
+        "B25",
+        ValidationSpec.integer_between(1.0, 100.0)
+            .input_title("Enter an integer:")
+            .input_message("between 1 and 100"),
+    )?
+
+    wb.write_str_a1(ws, "A27", "Display a custom error message when integer isn't between 1 and 100", .None)?
+    wb.add_validation_a1(
+        ws,
+        "B27",
+        ValidationSpec.integer_between(1.0, 100.0)
+            .input_title("Enter an integer:")
+            .input_message("between 1 and 100")
+            .error_title("Input value is not valid!")
+            .error_message("It should be an integer between 1 and 100"),
+    )?
+
+    wb.write_str_a1(ws, "A29", "Display a custom info message when integer isn't between 1 and 100", .None)?
+    wb.add_validation_a1(
+        ws,
+        "B29",
+        ValidationSpec.integer_between(1.0, 100.0)
+            .input_title("Enter an integer:")
+            .input_message("between 1 and 100")
+            .error_title("Input value is not valid!")
+            .error_message("It should be an integer between 1 and 100")
+            .error_style(ValidationErrorStyle.Information),
+    )?
+    wb.save(ruta)?
+}

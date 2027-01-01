@@ -1,0 +1,142 @@
+namespace bxlsxwriter
+
+// Fachada pública de utilidades de coordenadas, fechas y textos expuestas por
+// `utility.h` en `libxlsxwriter`.
+
+/// Convierte `(row, col)` base 0 en una referencia `A1`.
+pub fn cell_name(row: u64, col: u64) -> str fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    rowcol_to_cell(r, c)
+}
+
+/// Convierte `(row, col)` base 0 en una referencia absoluta `$A$1`.
+pub fn cell_name_abs(row: u64, col: u64) -> str fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    rowcol_to_cell_abs(r, c, true, true)
+}
+
+/// Convierte un índice de columna base 0 en su letra de columna (`A`, `B`, ...).
+pub fn column_name(col: u64, absolute: bool) -> str fails { XlsxError } {
+    let c = to_col(col)?
+    col_to_name(c, absolute)
+}
+
+/// Convierte un rango base 0 en notación `A1:C5` (o celda única).
+pub fn range_name(r1: u64, c1: u64, r2: u64, c2: u64) -> str fails { XlsxError } {
+    let rr1 = to_row(r1)?
+    let cc1 = to_col(c1)?
+    let rr2 = to_row(r2)?
+    let cc2 = to_col(c2)?
+    rowcol_to_range(rr1, cc1, rr2, cc2)
+}
+
+/// Convierte un rango base 0 en notación absoluta `$A$1:$C$5`.
+pub fn range_name_abs(r1: u64, c1: u64, r2: u64, c2: u64) -> str fails { XlsxError } {
+    let rr1 = to_row(r1)?
+    let cc1 = to_col(c1)?
+    let rr2 = to_row(r2)?
+    let cc2 = to_col(c2)?
+    rowcol_to_range_abs(rr1, cc1, rr2, cc2)
+}
+
+/// Construye una fórmula de rango absoluto con nombre de hoja (`Hoja!$A$1:$B$2`).
+pub fn formula_range_abs(
+    sheet: str,
+    r1: u64,
+    c1: u64,
+    r2: u64,
+    c2: u64,
+) -> str fails { XlsxError } {
+    let rr1 = to_row(r1)?
+    let cc1 = to_col(c1)?
+    let rr2 = to_row(r2)?
+    let cc2 = to_col(c2)?
+    rowcol_to_formula_abs(sheet, rr1, cc1, rr2, cc2)
+}
+
+/// Extrae la fila base 0 de una referencia `A1` o `A1:B2`.
+pub fn row_from_a1(a1: str) -> u64 {
+    name_to_row(a1).to_u64()
+}
+
+/// Extrae la columna base 0 de una referencia `A1` o `A1:B2`.
+pub fn col_from_a1(a1: str) -> u64 {
+    name_to_col(a1).to_u64()
+}
+
+/// Extrae la fila final base 0 de un rango `A1:B2`.
+pub fn row_end_from_a1(range: str) -> u64 {
+    name_to_row_2(range).to_u64()
+}
+
+/// Extrae la columna final base 0 de un rango `A1:B2`.
+pub fn col_end_from_a1(range: str) -> u64 {
+    name_to_col_2(range).to_u64()
+}
+
+/// Entrecomilla un nombre de hoja si es necesario (`'Hoja 1'`).
+pub fn quoted_sheetname(name: str) -> str {
+    quote_sheetname(name)
+}
+
+/// Convierte una fecha/hora civil a serial Excel en la época 1900.
+pub fn datetime_serial(dt: ExcelDateTime) -> f64 {
+    datetime_to_excel_datetime(excel_datetime_to_core(dt))
+}
+
+/// Convierte una fecha/hora civil a serial Excel en la época 1904.
+pub fn datetime_serial_1904(dt: ExcelDateTime) -> f64 {
+    datetime_to_excel_date_with_epoch(excel_datetime_to_core(dt), true)
+}
+
+/// Valida componentes de fecha/hora respecto a las reglas de Excel.
+pub fn datetime_is_valid(dt: ExcelDateTime) -> bool {
+    datetime_validate(excel_datetime_to_core(dt)) == LxwErrorCode.NoError
+}
+
+/// Convierte un timestamp Unix a serial Excel en la época 1900.
+pub fn unixtime_serial(unixtime: i64) -> f64 {
+    unixtime_to_excel_date(unixtime)
+}
+
+/// Convierte un timestamp Unix a serial Excel en la época indicada.
+pub fn unixtime_serial_epoch(unixtime: i64, use_1904: bool) -> f64 {
+    unixtime_to_excel_date_with_epoch(unixtime, use_1904)
+}
+
+/// Calcula el hash de contraseña de protección de hoja/libro (ECMA-376).
+pub fn password_hash(password: str) -> u16 {
+    hash_password(password)
+}
+
+/// Devuelve la versión textual de `libxlsxwriter` portada (`"1.2.5"`).
+pub fn library_version() -> str {
+    version()
+}
+
+/// Devuelve el identificador numérico de versión (`125`).
+pub fn library_version_id() -> u16 {
+    version_id()
+}
+
+/// Cuenta caracteres UTF-8 (puntos de código) de una cadena.
+pub fn utf8_length(text: str) -> u64 {
+    utf8_strlen(text)
+}
+
+/// Cuenta unidades UTF-16 de una cadena (largo usado por Excel).
+pub fn utf16_length(text: str) -> u64 {
+    utf16_strlen(text)
+}
+
+/// Convierte letras ASCII mayúsculas a minúsculas.
+pub fn ascii_lower(text: str) -> str {
+    str_tolower(text)
+}
+
+/// Indica si una cadena es vacía.
+pub fn text_is_empty(text: str) -> bool {
+    str_is_empty(text)
+}

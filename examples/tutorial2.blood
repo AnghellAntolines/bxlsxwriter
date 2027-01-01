@@ -1,0 +1,21 @@
+namespace bxlsxwriter
+
+// Traducción de `tutorial2.c`: formato de encabezado y moneda.
+pub fn ejemplo_tutorial2(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let items = ["Rent", "Gas", "Food", "Gym"]
+    let costs = [1000.0f64, 100.0, 300.0, 50.0]
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    let money = wb.add_format(FormatSpec.new().num_format("$#,##0"))
+    wb.write_str(ws, 0, 0, "Item", .Some(bold))?
+    wb.write_str(ws, 0, 1, "Cost", .Some(bold))?
+    for i in 0..4 {
+        let row = i + 1
+        wb.write_str(ws, row, 0, items[i], .None)?
+        wb.write_number(ws, row, 1, costs[i], .Some(money))?
+    }
+    wb.write_str(ws, 5, 0, "Total", .Some(bold))?
+    wb.write_formula(ws, 5, 1, "=SUM(B2:B5)", .Some(money))?
+    wb.save(ruta)?
+}

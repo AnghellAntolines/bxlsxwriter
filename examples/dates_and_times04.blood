@@ -1,0 +1,25 @@
+namespace bxlsxwriter
+
+// Traducción de `dates_and_times04.c`: variedad de formatos de fecha.
+pub fn ejemplo_dates_and_times04(ruta: str) needs { std.sys.Fs } fails { XlsxError } {
+    let formats = [
+        "dd/mm/yy", "mm/dd/yy", "dd m yy", "d mm yy", "d mmm yy",
+        "d mmmm yy", "d mmmm yyy", "d mmmm yyyy", "dd/mm/yy hh:mm",
+        "dd/mm/yy hh:mm:ss", "dd/mm/yy hh:mm:ss.000", "hh:mm",
+        "hh:mm:ss", "hh:mm:ss.000",
+    ]
+    let dt = ExcelDateTime.new(2013, 1, 23, 12, 30, 5.123)
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("")?
+    let bold = wb.add_format(FormatSpec.new().bold())
+    wb.write_str(ws, 0, 0, "Formatted date", .Some(bold))?
+    wb.write_str(ws, 0, 1, "Format", .Some(bold))?
+    wb.set_column_width_range(ws, 0, 1, 20.0)?
+    for i in 0..14 {
+        let row = i + 1
+        let fmt = wb.add_format(FormatSpec.new().num_format(formats[i]).align(Align.Left))
+        wb.write_datetime(ws, row, 0, dt, .Some(fmt))?
+        wb.write_str(ws, row, 1, formats[i], .None)?
+    }
+    wb.save(ruta)?
+}

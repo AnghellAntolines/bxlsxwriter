@@ -1,0 +1,89 @@
+namespace bxlsxwriter
+
+// Pruebas de la fachada ampliada de hoja: visibilidad, impresión, píxeles,
+// fórmulas matriciales/dinámicas y opciones de libro restantes.
+
+test "facade hoja: hojas activa/oculta/seleccionada y primera pestaña" {
+    let wb = Workbook.new()
+    let s1 = wb.add_worksheet("Uno")?
+    let s2 = wb.add_worksheet("Dos")?
+    let s3 = wb.add_worksheet("Tres")?
+
+    wb.select(s1)?
+    wb.activate(s2)?
+    wb.hide(s3)?
+    wb.set_first_sheet(s2)?
+    wb.gridlines(s1, GridlinesOption.ShowAll)?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 1000
+}
+
+test "facade hoja: columnas repetidas, area de impresion y pixeles" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Layout")?
+    let fmt = wb.add_format(FormatSpec.new().bold())
+
+    wb.write_str_a1(ws, "A1", "Hola", .Some(fmt))?
+    wb.repeat_columns(ws, 0, 1)?
+    wb.print_area(ws, 0, 0, 10, 3)?
+    wb.set_row(ws, 0, 22.0, .Some(fmt))?
+    wb.set_row_pixels(ws, 1, 30, .None)?
+    wb.set_row_pixels_opt(ws, 2, 32, .Some(fmt), RowColumnOptions.new().level(1))?
+    wb.set_column_pixels(ws, 0, 1, 120, .None)?
+    wb.set_column_pixels_opt(
+        ws,
+        2,
+        3,
+        140,
+        .Some(fmt),
+        RowColumnOptions.new().hidden().collapsed(),
+    )?
+
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 1000
+}
+
+test "facade hoja: formulas matriciales, dinamicas y variantes A1" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Formulas")?
+    wb.write_number_a1(ws, "A1", 2.0, .None)?
+    wb.write_number_a1(ws, "A2", 3.0, .None)?
+    wb.write_array_formula(ws, 0, 1, 1, 1, "=A1:A2*2", .None)?
+    wb.write_array_formula_num(ws, 2, 1, 3, 1, "=A1:A2*3", .None, 6.0)?
+    wb.write_array_formula_a1(ws, "B5:B6", "=A1:A2+1", .None)?
+    wb.write_array_formula_num_a1(ws, "B8:B9", "=A1:A2+2", .None, 4.0)?
+    wb.write_dynamic_array_formula(ws, 0, 3, 1, 3, "=A1:A2*4", .None)?
+    wb.write_dynamic_array_formula_num(ws, 2, 3, 3, 3, "=A1:A2*5", .None, 10.0)?
+    wb.write_dynamic_array_formula_a1(ws, "D5:D6", "=A1:A2+3", .None)?
+    wb.write_dynamic_array_formula_num_a1(ws, "D8:D9", "=A1:A2+4", .None, 6.0)?
+    wb.write_dynamic_formula_a1(ws, "E1", "=UNIQUE(A1:A2)", .None)?
+    wb.write_dynamic_formula_num_a1(ws, "E2", "=SUM(A1:A2)", .None, 5.0)?
+    wb.write_dynamic_formula(ws, 2, 4, "=A1*A2", .None)?
+    wb.write_dynamic_formula_num(ws, 3, 4, "=A1+A2", .None, 5.0)?
+    wb.set_error_cell(ws, 5, 4, .None, 1)?
+
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 1500
+}
+
+test "facade hoja: variantes A1 y utilidades de libro" {
+    let wb = Workbook.new()
+        .constant_memory(true)
+        .use_zip64(true)
+    let ws = wb.add_worksheet("A1")?
+    wb.validate_sheet_name("Valido")?
+
+    let invalid = try wb.validate_sheet_name("Hoja[1]")
+    assert invalid.is_err()
+
+    wb.write_string_a1(ws, "A1", "texto", .None)?
+    wb.write_boolean_a1(ws, "A2", true, .None)?
+    wb.write_blank_a1(ws, "A3", .None)?
+    wb.write_unixtime_a1(ws, "A4", 1704067200, .None)?
+    wb.write_formula_num_a1(ws, "A5", "=1+2", .None, 3.0)?
+    wb.write_formula_str_a1(ws, "A6", "=UPPER(\"a\")", .None, "A")?
+    wb.write_url_opt_a1(ws, "A7", "https://example.com", .None, .Some("Ejemplo"), .Some("Tip"))?
+
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 1000
+}
