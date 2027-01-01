@@ -1,0 +1,59 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias de proyectos VBA y nombres clave.
+
+test "workbook_add_vba_project y firmado registran bytes y validan parametros" {
+    let wb = workbook_new("")
+    let bin: [u8] = [1, 2, 3, 4]
+    let sig: [u8] = [5, 6]
+
+    assert workbook_add_vba_project(mut wb, "", bin) == LxwErrorCode.NullParameterIgnored
+    assert wb.vba_project.is_none()
+
+    assert workbook_add_vba_project(mut wb, "proyecto.bin", bin) == LxwErrorCode.NoError
+    assert wb.vba_project is .Some(n) && n == "proyecto.bin"
+    assert wb.vba_project_data is .Some(d) && d.len() == 4
+
+    // Firmar sin nombre de firma conserva el proyecto ya añadido.
+    assert workbook_add_signed_vba_project(mut wb, "otro.bin", bin, "", sig) == LxwErrorCode.NullParameterIgnored
+    assert wb.vba_project is .Some(n2) && n2 == "otro.bin"
+    assert wb.vba_project_signature.is_none()
+
+    assert workbook_add_signed_vba_project(mut wb, "otro.bin", bin, "firma.bin", sig) == LxwErrorCode.NoError
+    assert wb.vba_project_signature is .Some(s) && s == "firma.bin"
+    assert wb.vba_project_signature_data is .Some(sd) && sd.len() == 2
+}
+
+test "worksheet_set_vba_name guarda el codename y workbook_set_vba_name valida" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    assert worksheet_set_vba_name(mut ws, "MiHoja") == LxwErrorCode.NoError
+    assert ws.vba_codename is .Some(n) && n == "MiHoja"
+
+    let wb = workbook_new("")
+    assert workbook_set_vba_name(mut wb, "") == LxwErrorCode.ParameterIsEmpty
+    assert workbook_set_vba_name(mut wb, "ThisWorkbook") == LxwErrorCode.NoError
+    assert wb.vba_codename is .Some(c) && c == "ThisWorkbook"
+}
+
+test "cierre con proyecto VBA asigna nombres por defecto y empaqueta bin" {
+    let wb = workbook_new("")
+    let _ = workbook_add_worksheet(mut wb, .Some("Foo")) catch { _ => { assert false; return } }
+    let bin: [u8] = [0x50, 0x4B, 0x03, 0x04, 1, 2, 3]
+    assert workbook_add_vba_project(mut wb, "proyecto.bin", bin) == LxwErrorCode.NoError
+    let pkg = workbook_package(mut wb) catch { _ => { assert false; return } }
+    assert pkg.len() > 1000
+    assert wb.vba_codename is .Some(c) && c == "ThisWorkbook"
+    let .Some(ws) = workbook_worksheet(wb, sheet_id_new(0)) else { assert false; return }
+    assert ws.vba_codename is .Some(sc) && sc == "Sheet1"
+}
+
+test "fachada add_vba_project_bytes, firmado y nombres VBA" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    wb.write_number_a1(ws, "A1", 123.0, .None)?
+    wb.add_vba_project_bytes([0x50, 0x4B, 0x03, 0x04])?
+    wb.set_vba_name("LibroMacro")?
+    wb.set_worksheet_vba_name(ws, "HojaMacro")?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 1000
+}

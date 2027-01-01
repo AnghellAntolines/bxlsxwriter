@@ -561,6 +561,12 @@ priv fn worksheet_set_default_row(mut ws: WorksheetData, height: f64, hide_unuse
     ws.default_row_set = true
 }
 
+/// Establece el nombre clave VBA de la hoja (`worksheet.c: worksheet_set_vba_name`).
+priv fn worksheet_set_vba_name(mut ws: WorksheetData, name: str) -> LxwErrorCode {
+    ws.vba_codename = .Some(name.clone())
+    LxwErrorCode.NoError
+}
+
 /// Establece el autor por defecto para los comentarios de la hoja (`worksheet.c: worksheet_set_comments_author`).
 priv fn worksheet_set_comments_author(mut ws: WorksheetData, author: str) {
     ws.comment_author = .Some(author.clone())

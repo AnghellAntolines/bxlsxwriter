@@ -81,6 +81,24 @@ priv fn workbook_prepare_for_close(mut wb: WorkbookData) -> LxwErrorCode {
         })
     }
 
+    // Nombres VBA por defecto cuando hay proyecto
+    // (`workbook.c: workbook_close`).
+    if wb.vba_project is .Some(_) {
+        if wb.vba_codename.is_none() {
+            wb.vba_codename = .Some("ThisWorkbook")
+        }
+        for i in 0..wb.sheets.len() {
+            if wb.sheets.get_view(i) is .Some(sheet_ref) {
+                if sheet_ref is SheetRef.Worksheet(ws) && ws.vba_codename.is_none() {
+                    let default_name = "Sheet${ws.index + 1}"
+                    let _ = workbook_with_worksheet_mut(mut wb, sheet_id_new(i), { ws =>
+                        ws.vba_codename = .Some(default_name.clone())
+                    })
+                }
+            }
+        }
+    }
+
     let used_ids = Vec.new<FormatId>()
     let dxf_ids = Vec.new<FormatId>()
     let has_dynamic = false
@@ -196,6 +214,11 @@ priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
     }
 
     if wb.vba_project is .Some(_) {
+        content_types_add_default(
+            mut ct,
+            "bin",
+            "application/vnd.ms-office.vbaProject",
+        )
         content_types_add_override(
             mut ct,
             "/xl/workbook.xml",
@@ -206,6 +229,14 @@ priv fn write_content_types_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
             mut ct,
             "/xl/workbook.xml",
             "${LXW_APP_DOCUMENT}spreadsheetml.sheet.main+xml",
+        )
+    }
+
+    if wb.vba_project_signature is .Some(_) {
+        content_types_add_override(
+            mut ct,
+            "/xl/vbaProjectSignature.bin",
+            "application/vnd.ms-office.vbaProjectSignature",
         )
     }
 
@@ -361,6 +392,10 @@ priv fn write_workbook_rels_file(mut z: ZipWriter, wb: WorkbookData) fails { Lxw
 
     if sst_string_count(wb.sst) > 0 {
         relationships_add_document(mut rels, "/sharedStrings", "sharedStrings.xml")
+    }
+
+    if wb.vba_project is .Some(_) {
+        relationships_add_ms_package(mut rels, "/vbaProject", "vbaProject.bin")
     }
 
     if wb.has_metadata {
@@ -1033,6 +1068,29 @@ priv fn write_image_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCo
     }
 }
 
+/// Agrega `xl/vbaProject.bin`, `xl/vbaProjectSignature.bin` y sus relaciones
+/// (`packager.c: _add_vba_project`, `_add_vba_project_signature`, `_write_vba_project_rels_file`).
+priv fn write_vba_project_files(mut z: ZipWriter, wb: WorkbookData) fails { LxwErrorCode } {
+    if wb.vba_project is .Some(_) {
+        if wb.vba_project_data is .Some(data) {
+            zip_add_or_fail(mut z, "xl/vbaProject.bin", data.view_of())?
+        }
+    }
+    if wb.vba_project_signature is .Some(_) {
+        if wb.vba_project_signature_data is .Some(data) {
+            zip_add_or_fail(mut z, "xl/vbaProjectSignature.bin", data.view_of())?
+        }
+        let rels = relationships_new()
+        relationships_add_ms_package(
+            mut rels,
+            "/vbaProjectSignature",
+            "vbaProjectSignature.bin",
+        )
+        let bytes = relationships_assemble_xml_file(rels)
+        zip_add_or_fail(mut z, "xl/_rels/vbaProject.bin.rels", bytes.view_of())?
+    }
+}
+
 /// Prepara y empaqueta el libro completo como un archivo `.xlsx` (ZIP OOXML) en memoria
 /// (`packager.c: lxw_create_package`).
 priv fn workbook_package(mut wb: WorkbookData) -> std.bytes.Bytes fails { LxwErrorCode } {
@@ -1062,6 +1120,7 @@ priv fn workbook_package(mut wb: WorkbookData) -> std.bytes.Bytes fails { LxwErr
     write_chartsheet_rels_files(mut z, wb)?
     write_drawing_rels_files(mut z, wb)?
     write_image_files(mut z, wb)?
+    write_vba_project_files(mut z, wb)?
     write_core_file(mut z, wb)?
     write_metadata_file(mut z, wb)?
     write_rich_value_files(mut z, wb)?

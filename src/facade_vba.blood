@@ -1,0 +1,107 @@
+namespace bxlsxwriter
+
+// Fachada pública para proyectos VBA y nombres clave.
+
+/// Registra un proyecto VBA leyendo el binario desde `path`.
+pub fn Workbook.add_vba_project(
+    mut wb: Workbook,
+    path: str,
+) needs { std.sys.Fs } fails { XlsxError } {
+    if path.is_empty() {
+        fail xlsx_error(
+            LxwErrorCode.NullParameterIgnored,
+            "La ruta del proyecto VBA no puede estar vacía",
+        )
+    }
+    let raw = std.sys.Fs.read(path) catch {
+        io_err => fail xlsx_error(
+            LxwErrorCode.ParameterValidation,
+            "No se pudo leer el proyecto VBA '${path}': ${io_err}",
+        ),
+    }
+    let err = workbook_add_vba_project(mut wb.inner, path, raw.view_of())
+    check_lxw_error(err, "Error al agregar proyecto VBA '${path}'")?
+}
+
+/// Registra un proyecto VBA desde un buffer en memoria.
+pub fn Workbook.add_vba_project_bytes(
+    mut wb: Workbook,
+    data: [u8],
+) fails { XlsxError } {
+    let err = workbook_add_vba_project(mut wb.inner, "vbaProject.bin", data)
+    check_lxw_error(err, "Error al agregar proyecto VBA desde bytes")?
+}
+
+/// Registra un proyecto VBA firmado leyendo ambos binarios desde disco.
+pub fn Workbook.add_signed_vba_project(
+    mut wb: Workbook,
+    vba_path: str,
+    signature_path: str,
+) needs { std.sys.Fs } fails { XlsxError } {
+    if vba_path.is_empty() {
+        fail xlsx_error(
+            LxwErrorCode.NullParameterIgnored,
+            "La ruta del proyecto VBA no puede estar vacía",
+        )
+    }
+    let vba_raw = std.sys.Fs.read(vba_path) catch {
+        io_err => fail xlsx_error(
+            LxwErrorCode.ParameterValidation,
+            "No se pudo leer el proyecto VBA '${vba_path}': ${io_err}",
+        ),
+    }
+    if signature_path.is_empty() {
+        fail xlsx_error(
+            LxwErrorCode.NullParameterIgnored,
+            "La ruta de la firma VBA no puede estar vacía",
+        )
+    }
+    let sig_raw = std.sys.Fs.read(signature_path) catch {
+        io_err => fail xlsx_error(
+            LxwErrorCode.ParameterValidation,
+            "No se pudo leer la firma VBA '${signature_path}': ${io_err}",
+        ),
+    }
+    let err = workbook_add_signed_vba_project(
+        mut wb.inner,
+        vba_path,
+        vba_raw.view_of(),
+        signature_path,
+        sig_raw.view_of(),
+    )
+    check_lxw_error(err, "Error al agregar proyecto VBA firmado")?
+}
+
+/// Registra un proyecto VBA firmado desde buffers en memoria.
+pub fn Workbook.add_signed_vba_project_bytes(
+    mut wb: Workbook,
+    vba_data: [u8],
+    signature_data: [u8],
+) fails { XlsxError } {
+    let err = workbook_add_signed_vba_project(
+        mut wb.inner,
+        "vbaProject.bin",
+        vba_data,
+        "vbaProjectSignature.bin",
+        signature_data,
+    )
+    check_lxw_error(err, "Error al agregar proyecto VBA firmado desde bytes")?
+}
+
+/// Establece el nombre clave VBA del libro.
+pub fn Workbook.set_vba_name(mut wb: Workbook, name: str) fails { XlsxError } {
+    let err = workbook_set_vba_name(mut wb.inner, name)
+    check_lxw_error(err, "Error al establecer nombre VBA del libro")?
+}
+
+/// Establece el nombre clave VBA de una hoja.
+pub fn Workbook.set_worksheet_vba_name(
+    mut wb: Workbook,
+    sheet: SheetId,
+    name: str,
+) fails { XlsxError } {
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_set_vba_name(mut ws, name)
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al establecer nombre VBA de la hoja")?
+}

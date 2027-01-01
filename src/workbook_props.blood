@@ -119,6 +119,46 @@ priv fn workbook_set_custom_property_datetime(
     LxwErrorCode.NoError
 }
 
+/// Registra un proyecto VBA en memoria con su nombre lógico
+/// (`workbook.c: workbook_add_vba_project`).
+priv fn workbook_add_vba_project(
+    mut wb: WorkbookData,
+    filename: str,
+    data: [u8],
+) -> LxwErrorCode {
+    if filename.is_empty() {
+        return LxwErrorCode.NullParameterIgnored
+    }
+    let buf = std.bytes.Bytes.with_capacity(data.len())
+    buf.push_bytes(data)
+    wb.vba_project = .Some(filename.clone())
+    wb.vba_project_data = .Some(move buf)
+    LxwErrorCode.NoError
+}
+
+/// Registra un proyecto VBA firmado en memoria
+/// (`workbook.c: workbook_add_signed_vba_project`).
+priv fn workbook_add_signed_vba_project(
+    mut wb: WorkbookData,
+    vba_filename: str,
+    vba_data: [u8],
+    sig_filename: str,
+    sig_data: [u8],
+) -> LxwErrorCode {
+    let err = workbook_add_vba_project(mut wb, vba_filename, vba_data)
+    if err != LxwErrorCode.NoError {
+        return err
+    }
+    if sig_filename.is_empty() {
+        return LxwErrorCode.NullParameterIgnored
+    }
+    let buf = std.bytes.Bytes.with_capacity(sig_data.len())
+    buf.push_bytes(sig_data)
+    wb.vba_project_signature = .Some(sig_filename.clone())
+    wb.vba_project_signature_data = .Some(move buf)
+    LxwErrorCode.NoError
+}
+
 /// Establece el nombre clave VBA del libro (`workbook.c: workbook_set_vba_name`).
 priv fn workbook_set_vba_name(mut wb: WorkbookData, name: str) -> LxwErrorCode {
     if name.is_empty() {

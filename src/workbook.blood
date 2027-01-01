@@ -96,6 +96,8 @@ priv struct WorkbookData {
     priv vba_project: Option<str>,
     priv vba_project_signature: Option<str>,
     priv vba_codename: Option<str>,
+    priv vba_project_data: Option<std.bytes.Bytes>,
+    priv vba_project_signature_data: Option<std.bytes.Bytes>,
 }
 
 /// Crea un libro nuevo con opciones por defecto (`workbook.c: workbook_new`).
@@ -171,6 +173,8 @@ priv fn workbook_new_opt(
         vba_project: .None,
         vba_project_signature: .None,
         vba_codename: .None,
+        vba_project_data: .None,
+        vba_project_signature_data: .None,
     }
 
     // Formato 0 por defecto: celda normal con xf_index = 0.
