@@ -44,7 +44,7 @@ Total de código fuente C en `upstream/libxlsxwriter/src/`: **34,552 líneas** e
 
 | Archivo C (`upstream`) | Líneas C | Módulo destino (`src/`) | Responsabilidad principal | Estado | Notas de rendimiento en Blood |
 |---|---:|---|---|---|---|
-| `src/format.c` | 832 | `src/format.blood` | Propiedades de formato de celda (fuente, borde, relleno, alineación, número) | `[ ] Pendiente` | Structs compactos `Copy`/valor con hash rápido |
+| `src/format.c` | 832 | `src/format.blood` | Propiedades de formato de celda (fuente, borde, relleno, alineación, número) | `[x] Portado` | F1-01/F1-02: `Format`, claves font/border/fill y todos los setters con validaciones; accessors xf/dxf sin hash C; pruebas en `format_tests.blood` |
 | `src/styles.c` | 1,454 | `src/styles.blood` | Generación de `xl/styles.xml` (`fonts`, `fills`, `borders`, `cellXfs`, `dxfs`) | `[x] Portado` | F1-03/F1-04a: `Styles` con `Vec<Format>`, fuentes/rellenos/bordes/xf/alineación/protección/dxfs/tableStyles y ensamblado completo; pruebas exactas de upstream en `styles_tests.blood` |
 | `src/theme.c` | 349 | `src/theme.blood` | Generación de `xl/theme/theme1.xml` | `[x] Portado` | F1-04b: XML exacto de 6995 bytes verificado por SHA-256 contra `theme.c`; pruebas en `theme_tests.blood` |
 | `src/relationships.c` | 269 | `src/relationships.blood` | Archivos `.rels` de paquete, workbook y hojas | `[x] Portado` | F1-05a: `Relationships` con `Vec<RelTuple>`, rId secuencial y rich values; pruebas en `relationships_tests.blood` |
