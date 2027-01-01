@@ -879,7 +879,9 @@ pub fn Workbook.write_comment_author(
     let r = to_row(row)?
     let c = to_col(col)?
     let ws = take_worksheet(mut wb, sheet)?
-    let err = worksheet_write_comment_opt(mut ws, r, c, text, .Some(author.clone()))
+    let opts = comment_options_default()
+    opts.author = .Some(author.clone())
+    let err = worksheet_write_comment_opt(mut ws, r, c, text, .Some(opts))
     put_worksheet(mut wb, sheet, move ws)
     check_lxw_error(err, "Error al escribir comentario con autor")?
 }

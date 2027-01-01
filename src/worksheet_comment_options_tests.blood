@@ -1,0 +1,127 @@
+namespace bxlsxwriter
+
+// Pruebas unitarias de opciones avanzadas de comentarios (`CommentOptions`).
+
+test "comment_obj_with_options aplica tamaño, escala, offsets, fuente y visibilidad" {
+    let opts = comment_options_default()
+    opts.width = 200
+    opts.height = 100
+    opts.x_scale = 2.0
+    opts.y_scale = 1.5
+    opts.x_offset = 7
+    opts.y_offset = 9
+    opts.start_row = Row(5)
+    opts.start_col = Col(4)
+    opts.font_name = .Some("Arial")
+    opts.font_size = 12.0
+    opts.font_family = 1
+    opts.color = ColorRgb(0x98FE97)
+    opts.visible = CommentDisplayType.Visible
+    opts.author = .Some("Ana")
+
+    let c = comment_obj_with_options(10, 3, "Hola", opts)
+    assert c.start_row == 5 && c.start_col == 4
+    assert c.x_offset == 7 && c.y_offset == 9
+    assert c.width == 400 && c.height == 150
+    assert c.font_name is .Some("Arial")
+    assert c.font_size == 12.0
+    assert c.font_family == 1
+    assert c.color == 0x98FE97
+    assert c.visible == CommentDisplayType.Visible
+    assert c.author is .Some("Ana")
+}
+
+test "comment_obj_with_options usa geometría por defecto en bordes y opciones parciales" {
+    let opts = comment_options_default()
+    // Esquina inferior derecha: start_row = max-5, start_col = max-4.
+    let c = comment_obj_with_options(LXW_ROW_MAX - 1, LXW_COL_MAX - 1, "Edge", opts)
+    assert c.start_row == LXW_ROW_MAX - 5
+    assert c.start_col == LXW_COL_MAX - 4
+    assert c.x_offset == 49 && c.y_offset == 14
+    assert c.width == 128 && c.height == 74
+
+    // Si solo se define ancho, alto por defecto.
+    let opts2 = comment_options_default()
+    opts2.width = 64
+    let c2 = comment_obj_with_options(1, 1, "Ancho", opts2)
+    assert c2.width == 64 && c2.height == 74
+    assert c2.start_row == 0 && c2.start_col == 2
+    assert c2.x_offset == 15 && c2.y_offset == 10
+}
+
+test "worksheet_write_comment_opt propaga opciones hasta CommentObj/VmlObj preparados" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let opts = comment_options_default()
+    opts.width = 200
+    opts.height = 100
+    opts.x_scale = 2.0
+    opts.y_scale = 1.5
+    opts.visible = CommentDisplayType.Visible
+    opts.color = ColorRgb(0x98FE97)
+    opts.font_name = .Some("Arial")
+    opts.font_size = 11.0
+    opts.font_family = 1
+    opts.author = .Some("Perl")
+
+    assert worksheet_write_comment_opt(mut ws, 1, 1, "Texto", .Some(opts)) == LxwErrorCode.NoError
+    let _ = worksheet_prepare_vml_objects(mut ws, 1, 1024, 1, 1)
+
+    let c = ws.comment_objs[0]
+    assert c.width == 400 && c.height == 150
+    assert c.font_name is .Some("Arial")
+    assert c.font_size == 11.0
+    assert c.font_family == 1
+    assert c.author is .Some("Perl")
+    assert c.visible == CommentDisplayType.Visible
+
+    let v = ws.vml_comment_objs[0]
+    assert v.width == 400 && v.height == 150
+    assert v.color == 0x98FE97
+    assert v.visible == CommentDisplayType.Visible
+    assert v.font_name is .Some("Arial")
+}
+
+test "show_comments y opciones Hidden/Visible controlan la visibilidad VML" {
+    let ws = worksheet_data_new(0, "Sheet1", "Sheet1")
+    let opts = comment_options_default()
+    opts.visible = CommentDisplayType.Hidden
+    assert worksheet_write_comment(mut ws, 0, 0, "A") == LxwErrorCode.NoError
+    assert worksheet_write_comment_opt(mut ws, 1, 0, "B", .Some(opts)) == LxwErrorCode.NoError
+    worksheet_show_comments(mut ws)
+    assert ws.comment_display_default == CommentDisplayType.Visible
+
+    let _ = worksheet_prepare_vml_objects(mut ws, 1, 1024, 1, 1)
+    let vml = vml_new()
+    for i in 0..ws.vml_comment_objs.len() {
+        if ws.vml_comment_objs.get_cloned(i) is .Some(obj) {
+            vml.comment_objs.push(move obj)
+        }
+    }
+    vml.comment_display_default = ws.comment_display_default
+    let xml = std.bytes.Bytes.into_str_lossy(vml_assemble_xml_file(vml))
+    // Primer comentario hereda Visible; segundo tiene Hidden explícito.
+    assert xml.contains("visibility:visible")
+    assert xml.contains("visibility:hidden")
+    assert xml.contains("<x:Visible/>")
+}
+
+test "fachada CommentSpec escribe comentario con autor, color y visibilidad" {
+    let wb = Workbook.new()
+    let ws = wb.add_worksheet("Datos")?
+    wb.write_str_a1(ws, "A1", "Foo", .None)?
+    wb.write_comment_spec_a1(
+        ws,
+        "B2",
+        "Comentario avanzado",
+        CommentSpec.new()
+            .author("Ana")
+            .color(Color.hex("#98FE97"))
+            .visible(CommentVisibility.Visible)
+            .size(200, 100)
+            .scale(1.5, 1.5)
+            .offset(5, 6)
+            .font("Arial", 10.0, 1),
+    )?
+    let bytes = wb.to_bytes()?
+    assert bytes.len() > 1000
+}

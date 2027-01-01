@@ -67,6 +67,50 @@ priv struct CommentObj {
     priv text: str,
 }
 
+/// Calcula la posición y offsets por defecto de un comentario respecto a su celda
+/// (`worksheet.c: _get_comment_params`).
+priv fn default_comment_geometry(row: Row, col: Col) -> (Row, Col, i32, i32) {
+    let y_offset: i32 = if row == 0 {
+        2
+    } else if row == LXW_ROW_MAX - 3 || row == LXW_ROW_MAX - 2 {
+        16
+    } else if row == LXW_ROW_MAX - 1 {
+        14
+    } else {
+        10
+    }
+
+    let x_offset: i32 = if col >= LXW_COL_MAX - 3 {
+        49
+    } else {
+        15
+    }
+
+    let start_row: Row = if row == 0 {
+        0
+    } else if row == LXW_ROW_MAX - 3 {
+        LXW_ROW_MAX - 7
+    } else if row == LXW_ROW_MAX - 2 {
+        LXW_ROW_MAX - 6
+    } else if row == LXW_ROW_MAX - 1 {
+        LXW_ROW_MAX - 5
+    } else {
+        row - 1
+    }
+
+    let start_col: Col = if col == LXW_COL_MAX - 3 {
+        LXW_COL_MAX - 6
+    } else if col == LXW_COL_MAX - 2 {
+        LXW_COL_MAX - 5
+    } else if col == LXW_COL_MAX - 1 {
+        LXW_COL_MAX - 4
+    } else {
+        col + 1
+    }
+
+    (start_row, start_col, x_offset, y_offset)
+}
+
 /// Crea un `CommentObj` con valores por defecto de Excel/libxlsxwriter (`worksheet.c: _get_comment_params`).
 priv fn comment_obj_new(row: Row, col: Col, text: str) -> CommentObj {
     CommentObj {
@@ -96,18 +140,37 @@ priv fn comment_obj_new(row: Row, col: Col, text: str) -> CommentObj {
 
 /// Crea un `CommentObj` aplicando las opciones indicadas (`worksheet.c: _get_comment_params`).
 priv fn comment_obj_with_options(row: Row, col: Col, text: str, opts: CommentOptions) -> CommentObj {
-    let width = if opts.width > 0 { opts.width } else { 128 }
-    let height = if opts.height > 0 { opts.height } else { 74 }
+    let (def_start_row, def_start_col, def_x_offset, def_y_offset) =
+        default_comment_geometry(row, col)
+
+    let width_base = if opts.width > 0 { opts.width } else { 128 }
+    let height_base = if opts.height > 0 { opts.height } else { 74 }
+    let x_scale = if opts.x_scale > 0.0 { opts.x_scale } else { 1.0 }
+    let y_scale = if opts.y_scale > 0.0 { opts.y_scale } else { 1.0 }
+    let x_offset = if opts.x_offset != 0 { opts.x_offset } else { def_x_offset }
+    let y_offset = if opts.y_offset != 0 { opts.y_offset } else { def_y_offset }
+    let start_row = if opts.start_row > 0 || opts.start_col > 0 {
+        opts.start_row
+    } else {
+        def_start_row
+    }
+    let start_col = if opts.start_row > 0 || opts.start_col > 0 {
+        opts.start_col
+    } else {
+        def_start_col
+    }
+    let width = (0.5 + x_scale * width_base.to_f64()).to_u32()
+    let height = (0.5 + y_scale * height_base.to_f64()).to_u32()
     let font_size = if opts.font_size > 0.0 { opts.font_size } else { 8.0 }
     let font_family = if opts.font_family > 0 { opts.font_family } else { 2 }
 
     CommentObj {
         row: row,
         col: col,
-        start_row: opts.start_row,
-        start_col: opts.start_col,
-        x_offset: opts.x_offset,
-        y_offset: opts.y_offset,
+        start_row: start_row,
+        start_col: start_col,
+        x_offset: x_offset,
+        y_offset: y_offset,
         col_absolute: 0,
         row_absolute: 0,
         width: width,

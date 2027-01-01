@@ -189,7 +189,7 @@ test "worksheet_write_comment y _opt crean comentarios, placeholder y actualizan
 
     let .Some(c1) = find_comment_cell(ws, 2, 3) else { assert false; return }
     match c1.value {
-        CellValue.Comment { text, author } => {
+        CellValue.Comment { text, author, .. } => {
             assert text == "Nota en D3"
             assert author == .Some("AutorHoja")
         },
@@ -198,7 +198,9 @@ test "worksheet_write_comment y _opt crean comentarios, placeholder y actualizan
 
     // Si ya existe una celda con valor, no la sobrescribe el placeholder
     assert worksheet_write_number(mut ws, 4, 1, 99.5, .None) == LxwErrorCode.NoError
-    assert worksheet_write_comment_opt(mut ws, 4, 1, "Nota con autor", .Some("María")) == LxwErrorCode.NoError
+    let nota_opts = comment_options_default()
+    nota_opts.author = .Some("María")
+    assert worksheet_write_comment_opt(mut ws, 4, 1, "Nota con autor", .Some(nota_opts)) == LxwErrorCode.NoError
 
     let .Some(num_cell) = worksheet_find_cell(ws, 4, 1) else { assert false; return }
     match num_cell.value {
@@ -208,7 +210,7 @@ test "worksheet_write_comment y _opt crean comentarios, placeholder y actualizan
 
     let .Some(c2) = find_comment_cell(ws, 4, 1) else { assert false; return }
     match c2.value {
-        CellValue.Comment { text, author } => {
+        CellValue.Comment { text, author, .. } => {
             assert text == "Nota con autor"
             assert author == .Some("María")
         },

@@ -151,50 +151,6 @@ priv fn worksheet_position_vml_object(ws: WorksheetData, mut vml_obj: VmlObj) {
     vml_obj.row_absolute = y_abs
 }
 
-/// Calcula los parámetros de posición por defecto de un comentario respecto a su celda
-/// (`worksheet.c: _get_comment_params`).
-priv fn default_comment_geometry(row: Row, col: Col) -> (Row, Col, i32, i32) {
-    let y_offset: i32 = if row == 0 {
-        2
-    } else if row == LXW_ROW_MAX - 3 || row == LXW_ROW_MAX - 2 {
-        16
-    } else if row == LXW_ROW_MAX - 1 {
-        14
-    } else {
-        10
-    }
-
-    let x_offset: i32 = if col >= LXW_COL_MAX - 3 {
-        49
-    } else {
-        15
-    }
-
-    let start_row: Row = if row == 0 {
-        0
-    } else if row == LXW_ROW_MAX - 3 {
-        LXW_ROW_MAX - 7
-    } else if row == LXW_ROW_MAX - 2 {
-        LXW_ROW_MAX - 6
-    } else if row == LXW_ROW_MAX - 1 {
-        LXW_ROW_MAX - 5
-    } else {
-        row - 1
-    }
-
-    let start_col: Col = if col == LXW_COL_MAX - 3 {
-        LXW_COL_MAX - 6
-    } else if col == LXW_COL_MAX - 2 {
-        LXW_COL_MAX - 5
-    } else if col == LXW_COL_MAX - 1 {
-        LXW_COL_MAX - 4
-    } else {
-        col + 1
-    }
-
-    (start_row, start_col, x_offset, y_offset)
-}
-
 /// Construye `CommentObj` y `VmlObj` posicionados para una celda de comentario.
 priv fn build_comment_and_vml(
     ws: WorksheetData,
@@ -202,26 +158,25 @@ priv fn build_comment_and_vml(
     col: Col,
     text: str,
     author: Option<str>,
+    options: CommentOptions,
 ) -> (CommentObj, VmlObj) {
-    let (start_row, start_col, x_offset, y_offset) = default_comment_geometry(row, col)
-
-    let c_obj = comment_obj_new(row, col, text)
-    c_obj.start_row = start_row
-    c_obj.start_col = start_col
-    c_obj.x_offset = x_offset
-    c_obj.y_offset = y_offset
-    c_obj.author = author.clone()
+    let opts = options
+    opts.author = author.clone()
+    let c_obj = comment_obj_with_options(row, col, text, opts)
 
     let v_obj = vml_obj_new_comment(row, col, text)
-    v_obj.start_row = start_row
-    v_obj.start_col = start_col
-    v_obj.x_offset = x_offset
-    v_obj.y_offset = y_offset
-    v_obj.width = 128
-    v_obj.height = 74
-    v_obj.font_size = 8.0
-    v_obj.font_family = 2
-    v_obj.author = author.clone()
+    v_obj.start_row = c_obj.start_row
+    v_obj.start_col = c_obj.start_col
+    v_obj.x_offset = c_obj.x_offset
+    v_obj.y_offset = c_obj.y_offset
+    v_obj.width = c_obj.width
+    v_obj.height = c_obj.height
+    v_obj.font_size = c_obj.font_size
+    v_obj.font_family = c_obj.font_family
+    v_obj.color = c_obj.color
+    v_obj.visible = c_obj.visible
+    v_obj.font_name = c_obj.font_name.clone()
+    v_obj.author = c_obj.author.clone()
 
     worksheet_position_vml_object(ws, mut v_obj)
     (c_obj, v_obj)
@@ -244,13 +199,14 @@ priv fn worksheet_prepare_vml_objects(
     for r_idx in 0..ws.comments.len() {
         for c_idx in 0..ws.comments[r_idx].cells.len() {
             let cell = ws.comments[r_idx].cells[c_idx]
-            if cell.value is CellValue.Comment { text, author } {
+            if cell.value is CellValue.Comment { text, author, options } {
                 let (c_obj, v_obj) = build_comment_and_vml(
                     ws,
                     cell.row_num,
                     cell.col_num,
                     text,
                     author,
+                    options,
                 )
                 ws.comment_objs.push(move c_obj)
                 ws.vml_comment_objs.push(move v_obj)

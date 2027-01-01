@@ -80,7 +80,7 @@ priv enum CellValue {
     HyperlinkUrl { url: str, display: Option<str>, tooltip: Option<str> },
     HyperlinkInternal { url: str, display: Option<str>, tooltip: Option<str> },
     HyperlinkExternal { url: str, display: Option<str>, tooltip: Option<str> },
-    Comment { text: str, author: Option<str> },
+    Comment { text: str, author: Option<str>, options: CommentOptions },
 }
 
 /// Celda individual dentro de una fila (`worksheet.h: struct lxw_cell`).

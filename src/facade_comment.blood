@@ -1,0 +1,176 @@
+namespace bxlsxwriter
+
+// Fachada pública de comentarios de celda con opciones completas.
+
+/// Visibilidad inicial de un comentario.
+@derive(Copy, Eq)
+pub enum CommentVisibility {
+    Default,
+    Hidden,
+    Visible,
+}
+
+/// Especificación fluida de opciones de un comentario de celda.
+pub struct CommentSpec {
+    priv visible: CommentVisibility,
+    priv author: Option<str>,
+    priv width: u32,
+    priv height: u32,
+    priv x_scale: f64,
+    priv y_scale: f64,
+    priv x_offset: i32,
+    priv y_offset: i32,
+    priv start_row: u64,
+    priv start_col: u64,
+    priv color: Option<Color>,
+    priv font_name: Option<str>,
+    priv font_size: f64,
+    priv font_family: u8,
+}
+
+/// Crea una especificación de comentario con valores por defecto.
+pub fn CommentSpec.new() -> CommentSpec {
+    CommentSpec {
+        visible: CommentVisibility.Default,
+        author: .None,
+        width: 0,
+        height: 0,
+        x_scale: 1.0,
+        y_scale: 1.0,
+        x_offset: 0,
+        y_offset: 0,
+        start_row: 0,
+        start_col: 0,
+        color: .None,
+        font_name: .None,
+        font_size: 0.0,
+        font_family: 0,
+    }
+}
+
+/// Define la visibilidad inicial del comentario.
+pub fn CommentSpec.visible(move spec: CommentSpec, vis: CommentVisibility) -> CommentSpec {
+    spec.visible = vis
+    spec
+}
+
+/// Define el autor del comentario.
+pub fn CommentSpec.author(move spec: CommentSpec, author: str) -> CommentSpec {
+    spec.author = .Some(author.clone())
+    spec
+}
+
+/// Define el tamaño explícito del cuadro de comentario en píxeles.
+pub fn CommentSpec.size(move spec: CommentSpec, width: u32, height: u32) -> CommentSpec {
+    spec.width = width
+    spec.height = height
+    spec
+}
+
+/// Define la escala del cuadro de comentario.
+pub fn CommentSpec.scale(move spec: CommentSpec, x: f64, y: f64) -> CommentSpec {
+    spec.x_scale = x
+    spec.y_scale = y
+    spec
+}
+
+/// Define los desplazamientos en píxeles del comentario.
+pub fn CommentSpec.offset(move spec: CommentSpec, x: i32, y: i32) -> CommentSpec {
+    spec.x_offset = x
+    spec.y_offset = y
+    spec
+}
+
+/// Define la celda inicial del comentario `(row, col)` base 0.
+pub fn CommentSpec.start_cell(move spec: CommentSpec, row: u64, col: u64) -> CommentSpec {
+    spec.start_row = row
+    spec.start_col = col
+    spec
+}
+
+/// Define el color de fondo del comentario.
+pub fn CommentSpec.color(move spec: CommentSpec, color: Color) -> CommentSpec {
+    spec.color = .Some(color)
+    spec
+}
+
+/// Define la fuente del comentario.
+pub fn CommentSpec.font(
+    move spec: CommentSpec,
+    name: str,
+    size: f64,
+    family: u8,
+) -> CommentSpec {
+    spec.font_name = .Some(name.clone())
+    spec.font_size = size
+    spec.font_family = family
+    spec
+}
+
+/// Convierte la especificación pública en opciones del núcleo.
+priv fn comment_spec_to_options(spec: CommentSpec) -> CommentOptions fails { XlsxError } {
+    let opts = comment_options_default()
+    match spec.visible {
+        CommentVisibility.Default => opts.visible = CommentDisplayType.Default,
+        CommentVisibility.Hidden => opts.visible = CommentDisplayType.Hidden,
+        CommentVisibility.Visible => opts.visible = CommentDisplayType.Visible,
+    }
+    opts.author = spec.author.clone()
+    if spec.width > 0 || spec.height > 0 {
+        opts.width = spec.width
+        opts.height = spec.height
+    }
+    if spec.x_scale > 0.0 {
+        opts.x_scale = spec.x_scale
+    }
+    if spec.y_scale > 0.0 {
+        opts.y_scale = spec.y_scale
+    }
+    opts.x_offset = spec.x_offset
+    opts.y_offset = spec.y_offset
+    if spec.start_row > 0 || spec.start_col > 0 {
+        opts.start_row = to_row(spec.start_row)?
+        opts.start_col = to_col(spec.start_col)?
+    }
+    if spec.color is .Some(c) {
+        opts.color = c.raw
+    }
+    opts.font_name = spec.font_name.clone()
+    if spec.font_size > 0.0 {
+        opts.font_size = spec.font_size
+    }
+    if spec.font_family > 0 {
+        opts.font_family = spec.font_family
+    }
+    opts
+}
+
+/// Escribe un comentario con especificación completa en `(row, col)`.
+pub fn Workbook.write_comment_spec(
+    mut wb: Workbook,
+    sheet: SheetId,
+    row: u64,
+    col: u64,
+    text: str,
+    spec: CommentSpec,
+) fails { XlsxError } {
+    let r = to_row(row)?
+    let c = to_col(col)?
+    let opts = comment_spec_to_options(spec)?
+    let ws = take_worksheet(mut wb, sheet)?
+    let err = worksheet_write_comment_opt(mut ws, r, c, text, .Some(opts))
+    put_worksheet(mut wb, sheet, move ws)
+    check_lxw_error(err, "Error al escribir comentario en (${row}, ${col})")?
+}
+
+/// Escribe un comentario con especificación completa en notación `A1`.
+pub fn Workbook.write_comment_spec_a1(
+    mut wb: Workbook,
+    sheet: SheetId,
+    a1: str,
+    text: str,
+    spec: CommentSpec,
+) fails { XlsxError } {
+    let (r, c) = parse_a1(a1)?
+    wb.write_comment_spec(sheet, r.to_u64(), c.to_u64(), text, spec)?
+}

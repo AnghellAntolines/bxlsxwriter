@@ -212,16 +212,14 @@ priv fn worksheet_write_url(
     worksheet_write_url_opt(mut ws, mut sst, row, col, url, format, .None, .None)
 }
 
-/// Escribe un comentario básico en `(row, col)` con texto y autor opcional
+/// Escribe un comentario en `(row, col)` con opciones completas
 /// (`worksheet.c: worksheet_write_comment_opt`).
-/// Nota: en la Fase 3 (lotes `F3-08`/`F3-10`) se ampliará con `CommentOptions`
-/// completas (dimensiones, visibilidad, color, desplazamientos y fuente).
 priv fn worksheet_write_comment_opt(
     mut ws: WorksheetData,
     row: Row,
     col: Col,
     text: str,
-    author: Option<str>,
+    options: Option<CommentOptions>,
 ) -> LxwErrorCode {
     let err = worksheet_check_dimensions(mut ws, row, col, false, false)
     if err != LxwErrorCode.NoError {
@@ -236,8 +234,13 @@ priv fn worksheet_write_comment_opt(
         return LxwErrorCode.MaxStringLengthExceeded
     }
 
-    // Si no se especifica autor por celda, hereda `ws.comment_author` (en C por defecto vacío `""`).
-    let resolved_author: Option<str> = if author is .Some(a) {
+    let opts = match options {
+        .Some(o) => o.clone(),
+        .None => comment_options_default(),
+    }
+
+    // Si la opción no aporta autor, hereda el autor por defecto de la hoja.
+    let resolved_author: Option<str> = if opts.author is .Some(a) {
         .Some(a.clone())
     } else {
         ws.comment_author.clone()
@@ -249,6 +252,7 @@ priv fn worksheet_write_comment_opt(
         CellValue.Comment {
             text: text.clone(),
             author: resolved_author,
+            options: opts,
         },
         .None,
     )
